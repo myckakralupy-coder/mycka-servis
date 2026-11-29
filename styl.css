@@ -314,6 +314,7 @@ textarea.vstup { min-height: 90px; resize: vertical; }
 .pruh.info { background: var(--modra-bg); color: #1e3a8a; }
 .pruh.varovani { background: var(--oranzova-bg); color: #7c3a06; }
 .pruh.chyba { background: var(--cervena-bg); color: #8f1520; }
+.pruh.ok { background: var(--zelena-bg, #e7f6ec); color: #14532d; }
 .pruh.ukazka { background: #fff8db; color: #6b5300; }
 
 /* ---------- Záložky ---------- */
@@ -487,6 +488,12 @@ body { background: linear-gradient(180deg, #eef0f4 0, var(--bg) 320px); backgrou
 .nav .odznak { top: 4px; left: calc(50% + 8px); }
 .vstup.hledat { margin-bottom: 10px; background: var(--karta); box-shadow: var(--stin); border-color: transparent; }
 .vstup.hledat:focus { border-color: var(--antracit); }
+.hledani-ukonu { display: grid; gap: 8px; margin-bottom: 6px; }
+.hledani-ukonu .vstup.hledat { margin-bottom: 0; }
+@media (min-width: 700px) {
+  .hledani-ukonu { grid-template-columns: 1fr auto; align-items: stretch; }
+  .hledani-ukonu .tl { width: auto; padding: 0 18px; white-space: nowrap; max-width: 22em; overflow: hidden; text-overflow: ellipsis; }
+}
 .filtry { display: flex; gap: 6px; overflow-x: auto; margin: 0 -12px 10px; padding: 2px 12px 4px; scrollbar-width: none; }
 .filtry::-webkit-scrollbar { display: none; }
 .filtry button {
@@ -1200,3 +1207,8 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   :root { --sirka: 1480px; }
   .karty-sloupce { columns: 3; }
 }
+
+/* Propojení s webem (Správa → Nastavení) */
+.web-stav { margin-bottom: 12px; }
+.web-kroky { margin: 0 0 12px; padding-left: 1.3em; line-height: 1.55; }
+.web-kroky li { margin-bottom: 4px; }

@@ -1,6 +1,6 @@
 // Správa (jen správce): lidé a jejich účty, sazby, nastavení.
 import { h, panel, toast, vyber, potvrd } from '../ui.js';
-import { formatKc, NAROCNOSTI, narocnost } from '../logika.js';
+import { formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
 import { zkontrolujHlaseni } from './hlaseni.js';
 import { zapomenHlaskyPosypu } from './posyp.js';
@@ -141,6 +141,66 @@ async function upravit(ctx, o, sazbaRadek) {
   } catch (e) { ctx.chyba(e); }
 }
 
+// Propojení s webem myckakralupy.cz: vypnutý box nebo vysavač se hned ukáže na webu.
+// Klíč ze správy webu se vloží sem a uloží do trezoru v databázi; appka ho zpátky nikdy nedostane.
+function kartaWebu(ctx) {
+  const stav = h('div', { class: 'web-stav' }, '⏳ Zjišťuji stav…');
+  const vstup = h('input', {
+    class: 'vstup', type: 'text', autocomplete: 'off', spellcheck: false, autocapitalize: 'off',
+    placeholder: 'Sem vlož zkopírovanou hlavičku (Bearer …)', 'aria-label': 'Hlavička z webu',
+  });
+  const casText = (ts) => (ts ? `${formatDatum(ts)} v ${formatCas(ts)}` : '');
+  const ukazStav = async () => {
+    try {
+      const s = await ctx.data.stavPropojeniWebu();
+      const posledni = (s?.odpovedi || [])[0];
+      let text;
+      let trida = 'info';
+      if (s?.ukazka) text = 'V ukázce se na web nic neposílá.';
+      else if (!s?.nastaveno) { text = '⚠️ Klíč z webu ještě není vložený, web o vypnutých boxech neví.'; trida = 'varovani'; }
+      else if (!posledni) text = `✅ Klíč je uložený (${casText(s.zmeneno)}). Web zatím žádnou zprávu nedostal – pošle se při nejbližším vypnutí nebo zapnutí.`;
+      else if (posledni.kod >= 200 && posledni.kod < 300) { text = `✅ Funguje. Web poslední zprávu přijal ${casText(posledni.cas)}.`; trida = 'ok'; }
+      else if (posledni.kod === 401 || posledni.kod === 403) { text = `❌ Web klíč odmítl (${casText(posledni.cas)}). Zkopíruj ho ve správě webu znovu a vlož sem.`; trida = 'chyba'; }
+      else { text = `❌ Web zprávu nepřijal (${casText(posledni.cas)}): ${posledni.kod || posledni.chyba || 'neznámá chyba'}.`; trida = 'chyba'; }
+      stav.className = `web-stav pruh ${trida}`;
+      stav.textContent = text;
+    } catch (e) {
+      stav.className = 'web-stav pruh varovani';
+      stav.textContent = 'Stav propojení teď nejde zjistit (možná chybí signál).';
+    }
+  };
+  const ulozit = h('button', {
+    class: 'tl zelene plne',
+    onclick: async () => {
+      if (!vstup.value.trim()) { toast('Nejdřív vlož hlavičku z webu.', 'chyba'); vstup.focus(); return; }
+      ulozit.disabled = true;
+      try {
+        const v = await ctx.data.nastavPropojeniWebu(vstup.value);
+        vstup.value = '';
+        toast(v?.ukazka ? 'V ukázce se nic neukládá.' : `Uloženo. Webu jsem poslal ${v?.poslano ?? 0} × aktuální vypnutí.`);
+        stav.className = 'web-stav pruh info';
+        stav.textContent = '⏳ Čekám, co odpoví web…';
+        setTimeout(ukazStav, 4000);
+      } catch (e) { ctx.chyba(e); }
+      ulozit.disabled = false;
+    },
+  }, 'Uložit a vyzkoušet');
+  ukazStav();
+  return h('section', { class: 'karta' },
+    h('h2', null, '🌐 Propojení s webem'),
+    h('p', { class: 'popis', style: { marginBottom: '12px' } },
+      'Když v appce vypneš box nebo vysavač, web myckakralupy.cz to hned ukáže zákazníkům jako „mimo provoz“.'),
+    stav,
+    h('ol', { class: 'web-kroky' },
+      h('li', null, 'Ve správě webu otevři záložku ', h('b', null, 'Systém'), ' a klikni na ', h('b', null, 'Zkopírovat hlavičku'), '.'),
+      h('li', null, 'Klikni do pole níže a vlož (Ctrl+V, na telefonu podrž prst → Vložit).'),
+      h('li', null, 'Klikni na ', h('b', null, 'Uložit a vyzkoušet'), '.')),
+    h('div', { class: 'pole' }, vstup),
+    ulozit,
+    h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+      'Klíč se uloží do trezoru v databázi. Appka ho už nikomu neukáže, ani tobě – při změně ho prostě vložíš znovu.'));
+}
+
 function nastaveni(ctx) {
   const n = ctx.zaklad.nastaveni;
   const { obed_placeny: _bezObeda, ...v } = { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: false, ...(n.vyplata || {}) };
@@ -183,6 +243,7 @@ function nastaveni(ctx) {
   });
 
   return h('div', null,
+    kartaWebu(ctx),
     h('section', { class: 'karta' },
       h('h2', null, 'Provoz'),
       h('label', { class: 'prepinac' }, h('span', null, h('b', null, 'Zimní provoz ❄️'), h('br'),

@@ -1,7 +1,7 @@
 // Servis: co je k řešení, závady a úkoly, servisní kniha, plány. Zápis úkonu a nahlášení závady.
 import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
 import {
-  kReseni, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
+  kReseni, bezDiakritiky, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
   posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti,
 } from '../logika.js';
 import {
@@ -416,7 +416,7 @@ export async function obrazovkaZapsat(ctx) {
   const mistaPlanu = jiny ? ctx.zaklad.mista.map((m) => m.id) : plan.mista;
   const predvybrano = par.get('mista') ? par.get('mista').split(',') : mistaPlanu.length === 1 ? mistaPlanu : [];
   const mista = vyber(mistaPlanu.map((m) => [m, ctx.misto(m)]), { vybrane: predvybrano });
-  const nazev = jiny ? h('input', { class: 'vstup', type: 'text', placeholder: 'např. Výměna zelené hadice' }) : null;
+  const nazev = jiny ? h('input', { class: 'vstup', type: 'text', placeholder: 'např. Výměna zelené hadice', value: par.get('nazev') || '' }) : null;
   const vcera = pridejDny(ctx.dnes, -1);
   const datumVolba = vyber([[ctx.dnes, 'Dnes'], [vcera, 'Včera'], ['jiny', 'Jiný den']], { vybrane: [ctx.dnes], jednaJedina: true });
   const datumVstup = h('input', { class: 'vstup skryte', type: 'date', max: ctx.dnes, value: pridejDny(ctx.dnes, -2), style: { marginTop: '10px' } });
@@ -465,7 +465,7 @@ export async function obrazovkaZapsat(ctx) {
   }, 'Uložit');
 
   return h('div', null,
-    hlavicka(ctx, jiny ? 'Jiný úkon' : plan.nazev, { pod: 'zápis do servisní knihy', zpet: true }),
+    hlavicka(ctx, jiny ? 'Ruční zápis' : plan.nazev, { pod: 'zápis do servisní knihy', zpet: true }),
     obrazovka(
       pruhUkazky(ctx),
       plan ? h('div', { class: 'narocnost-radek' }, stitekNarocnosti(plan.narocnost), odkazNavodu(plan)) : null,
@@ -488,25 +488,64 @@ async function vyberUkonu(ctx) {
   const { stavy } = await nactiStavy(ctx);
   const skupiny = kReseni(stavy);
   const naRade = new Set(skupiny.map((g) => g.plan.id));
-  const polozka = (p, mista, stitek) => h('li', null, h('a', {
-    class: 'radek karta-odkaz', href: `#/servis/zapsat?plan=${p.id}${mista ? `&mista=${mista.join(',')}` : ''}`,
-  }, h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, teckaNarocnosti(p.narocnost), p.nazev),
-    h('div', { class: 'vedlejsi' }, ctx.mistaText(mista || p.mista))),
-  hlidaniNarocnosti(ctx.ja, p.narocnost, ctx.zaklad.nastaveni) === 'blokovat'
-    ? h('span', { class: 'stitek', title: 'Na tenhle úkon nemáš oprávnění' }, '🔒') : stitek,
-  ikona('sipka', 20)));
+  const rucneOdkaz = (text) => `#/servis/zapsat?plan=jiny${text ? `&nazev=${encodeURIComponent(text)}` : ''}`;
+  // Každá položka si pamatuje text, podle kterého se hledá (název úkonu i místa, např. „sítko box 5“).
+  const polozka = (p, mista, stitek) => {
+    const li = h('li', null, h('a', {
+      class: 'radek karta-odkaz', href: `#/servis/zapsat?plan=${p.id}${mista ? `&mista=${mista.join(',')}` : ''}`,
+    }, h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, teckaNarocnosti(p.narocnost), p.nazev),
+      h('div', { class: 'vedlejsi' }, ctx.mistaText(mista || p.mista))),
+    hlidaniNarocnosti(ctx.ja, p.narocnost, ctx.zaklad.nastaveni) === 'blokovat'
+      ? h('span', { class: 'stitek', title: 'Na tenhle úkon nemáš oprávnění' }, '🔒') : stitek,
+    ikona('sipka', 20)));
+    li.dataset.hledat = bezDiakritiky(`${p.nazev} ${ctx.mistaText(mista || p.mista)}`);
+    return li;
+  };
+  const sekce = (titulek, polozky) => {
+    const nadpis = h('h2', { class: 'sekce-titulek' }, titulek);
+    const karta = h('section', { class: 'karta' }, h('ul', { class: 'seznam' }, polozky));
+    return { polozky, uzly: [nadpis, karta], ukaz: (ano) => { nadpis.hidden = !ano; karta.hidden = !ano; } };
+  };
+  const sekce1 = sekce('Na řadě', skupiny.map((g) => polozka(g.plan, g.polozky.map((s) => s.misto_id), stitekStavu(g.polozky[0]))));
+  const sekce2 = sekce('Všechny úkony', ctx.zaklad.plany.filter((p) => p.aktivni !== false && !naRade.has(p.id)).map((p) => polozka(p)));
+
+  const rucneTlacitko = h('a', { class: 'tl svetle plne', href: rucneOdkaz('') }, '✍️ Zapsat ručně');
+  const nic = prazdne('🔎', '');
+  nic.hidden = true;
+  const nicText = h('span');
+  nic.append(nicText);
+  const filtruj = (hodnota) => {
+    const slova = bezDiakritiky(hodnota).split(/\s+/).filter(Boolean);
+    let nalezeno = 0;
+    for (const s of [sekce1, sekce2]) {
+      let vSekci = 0;
+      for (const li of s.polozky) {
+        const ano = slova.every((w) => li.dataset.hledat.includes(w));
+        li.hidden = !ano;
+        if (ano) vSekci += 1;
+      }
+      s.ukaz(vSekci > 0);
+      nalezeno += vSekci;
+    }
+    const text = hodnota.trim();
+    rucneTlacitko.href = rucneOdkaz(text);
+    rucneTlacitko.textContent = text ? `✍️ Zapsat ručně „${text}“` : '✍️ Zapsat ručně';
+    nic.hidden = nalezeno > 0;
+    nicText.textContent = `„${text}“ v seznamu úkonů není. Zapiš to ručně.`;
+  };
+  const hledani = h('input', {
+    class: 'vstup hledat', type: 'search', placeholder: '🔎 Hledat úkon nebo box…', 'aria-label': 'Hledat úkon',
+    oninput: (e) => filtruj(e.target.value),
+  });
+  filtruj('');
+
   return h('div', null,
     hlavicka(ctx, 'Zapsat úkon', { pod: 'Co se udělalo?', zpet: true }),
     obrazovka(
-      skupiny.length ? h('h2', { class: 'sekce-titulek' }, 'Na řadě') : null,
-      skupiny.length ? h('section', { class: 'karta' }, h('ul', { class: 'seznam' },
-        skupiny.map((g) => polozka(g.plan, g.polozky.map((s) => s.misto_id), stitekStavu(g.polozky[0]))))) : null,
-      h('h2', { class: 'sekce-titulek' }, 'Všechny úkony'),
-      h('section', { class: 'karta' }, h('ul', { class: 'seznam' },
-        ctx.zaklad.plany.filter((p) => p.aktivni !== false && !naRade.has(p.id)).map((p) => polozka(p)),
-        h('li', null, h('a', { class: 'radek karta-odkaz', href: '#/servis/zapsat?plan=jiny' },
-          h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, 'Jiný úkon…'), h('div', { class: 'vedlejsi' }, 'Něco, co není v seznamu')),
-          ikona('sipka', 20)))))));
+      h('div', { class: 'hledani-ukonu' }, hledani, rucneTlacitko),
+      nic,
+      ...(sekce1.polozky.length ? sekce1.uzly : []),
+      ...sekce2.uzly));
 }
 
 // ---------- Nahlásit závadu ----------

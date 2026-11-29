@@ -595,6 +595,9 @@ function supabaseData({ url, klic }) {
   d.ulozSazbu = (osoba_id, { sazba_kc_h, vyplata = 'tyden' }) =>
     sb.insert('osoba_sazba', { osoba_id, sazba_kc_h, vyplata }, { upsert: true, naKonfliktu: 'osoba_id' });
   d.ulozNastaveni = (klic, hodnota) => sb.insert('nastaveni', { klic, hodnota }, { upsert: true, naKonfliktu: 'klic' });
+  // Propojení s webem: klíč se uloží do trezoru v databázi (Vault), appka ho zpátky nikdy nedostane.
+  d.nastavPropojeniWebu = (hlavicka) => sb.rpc('nastav_propojeni_webu', { hlavicka });
+  d.stavPropojeniWebu = () => sb.rpc('stav_propojeni_webu', {});
   d.ulozPlan = (plan) => sb.insert('plan', plan, { upsert: true, naKonfliktu: 'id' });
   d.upravOsobu = (id, zmeny) => sb.update('osoba', `id=eq.${id}`, zmeny);
   d.pridatOsobu = (o) => sb.funkce('sprava-lidi', { akce: 'pridat', ...o });
@@ -982,6 +985,8 @@ function ukazkaData(config) {
     ulozit();
   };
   d.ulozNastaveni = async (klic, hodnota) => { st.nastaveni[klic] = hodnota; ulozit(); };
+  d.nastavPropojeniWebu = async () => ({ poslano: 0, ukazka: true });
+  d.stavPropojeniWebu = async () => ({ nastaveno: false, ukazka: true, odpovedi: [] });
   d.ulozPlan = async (plan) => {
     st.plany = [...st.plany.filter((p) => p.id !== plan.id), plan].sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
     ulozit();

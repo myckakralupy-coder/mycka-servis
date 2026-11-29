@@ -17,11 +17,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -276,6 +276,41 @@ over(r.rows?.[0]?.opravneni === 'oranzova', 'lide() vrací i oprávnění');
 r = await jako(A, "select narocnost, navod_id from public.plan where id = 'kloub'");
 over(r.rows?.[0]?.narocnost === 'oranzova' && r.rows[0].navod_id === 'kloub', 'plán má náročnost a návod');
 await jako(S, "update public.nastaveni set hodnota = '\"upozornit\"' where klic = 'narocnost_hlidani'");
+
+// Propojení s webem
+const odeslano = async () => (await db.query('select count(*)::int n from net.odeslane')).rows[0].n;
+let pred = await odeslano();
+await jako(S, "insert into public.odstavka (zarizeni, duvod) values ('vys3', 'test bez klíče')");
+over(await odeslano() === pred, 'bez klíče se na web nic neposílá');
+r = await jako(A, "select public.nastav_propojeni_webu('Bearer abcdefghijklmnopqrstuvwx')");
+over(r.chyba?.includes('jen správce'), 'klíč webu zaměstnanec nenastaví', r.chyba);
+r = await jako(A, "select public.web_poslat('INSERT', 'odstavka', '{}'::jsonb, null)");
+over(Boolean(r.chyba), 'web_poslat nejde volat z appky', r.chyba);
+r = await jako(null, "select public.stav_propojeni_webu()");
+over(Boolean(r.chyba), 'stav propojení veřejně nejde');
+r = await jako(S, "select public.nastav_propojeni_webu('ahoj')");
+over(r.chyba?.includes('nevypadá jako klíč'), 'nesmysl místo klíče se neuloží', r.chyba);
+pred = await odeslano();
+r = await jako(S, `select public.nastav_propojeni_webu('Authorization: Bearer abcdefghijklmnopqrstuvwx ') v`);
+over(r.rows?.[0]?.v?.poslano >= 1, 'po uložení klíče se pošlou aktuální vypnutí', r.chyba || JSON.stringify(r.rows));
+let posl = (await db.query('select body, headers from net.odeslane order by id desc limit 1')).rows[0];
+over(posl?.headers?.Authorization === 'Bearer abcdefghijklmnopqrstuvwx', 'hlavička se uloží ve tvaru Bearer …', JSON.stringify(posl?.headers));
+over(posl?.body?.type === 'INSERT' && posl.body.table === 'odstavka' && posl.body.record?.konec === null, 'tvar zprávy jako Supabase webhook', JSON.stringify(posl?.body));
+r = await jako(S, "select public.nastav_propojeni_webu('zzzzzzzzzzzzzzzzzzzzzzzz')");
+over((await db.query("select count(*)::int n from vault.secrets where name = 'web_servis_hlavicka'")).rows[0].n === 1
+  && (await db.query("select secret from vault.secrets where name = 'web_servis_hlavicka'")).rows[0].secret === 'Bearer zzzzzzzzzzzzzzzzzzzzzzzz',
+  'nový klíč přepíše starý', r.chyba);
+pred = await odeslano();
+r = await jako(B, "update public.odstavka set konec = now() where zarizeni = 'vys3' and konec is null");
+posl = (await db.query('select body from net.odeslane order by id desc limit 1')).rows[0];
+over(await odeslano() === pred + 1 && posl.body.type === 'UPDATE' && posl.body.old_record?.konec === null && posl.body.record?.konec,
+  'zapnutí vysavače odejde na web', r.chyba || JSON.stringify(posl?.body));
+r = await jako(S, "select public.stav_propojeni_webu() v");
+over(r.rows?.[0]?.v?.nastaveno === true && Array.isArray(r.rows[0].v.odpovedi), 'správce vidí stav propojení', r.chyba);
+r = await jako(A, "select public.stav_propojeni_webu() v");
+over(Boolean(r.chyba), 'stav propojení zaměstnanec nevidí');
+r = await jako(A, "select * from vault.decrypted_secrets");
+over(Boolean(r.chyba) || !r.rows?.length, 'klíč z trezoru zaměstnanec nepřečte', JSON.stringify(r.rows));
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

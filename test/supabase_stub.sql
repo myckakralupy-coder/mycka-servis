@@ -33,3 +33,22 @@ grant usage on schema public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+
+-- Vault a pg_net jako v Supabase (zjednodušeně): trezor na klíče a odesílání HTTP požadavků.
+create schema if not exists vault;
+create table vault.secrets (
+  id uuid primary key default gen_random_uuid(), name text unique, secret text, description text,
+  updated_at timestamptz default now()
+);
+create view vault.decrypted_secrets as select s.*, s.secret as decrypted_secret from vault.secrets s;
+create function vault.create_secret(new_secret text, new_name text default null, new_description text default '')
+returns uuid language sql as $$ insert into vault.secrets (secret, name, description) values ($1, $2, $3) returning id $$;
+create function vault.update_secret(secret_id uuid, new_secret text default null, new_name text default null,
+  new_description text default null) returns void language sql as $$
+  update vault.secrets set secret = coalesce($2, secret), updated_at = now() where id = $1 $$;
+create schema if not exists net;
+create table net.odeslane (id bigserial primary key, url text, body jsonb, headers jsonb);
+create table net._http_response (id bigint, status_code int, content text, error_msg text, created timestamptz default now());
+create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}',
+  timeout_milliseconds int default 5000) returns bigint language sql as $$
+  insert into net.odeslane (url, body, headers) values ($1, $2, $4) returning id $$;
