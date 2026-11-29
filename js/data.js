@@ -200,6 +200,16 @@ function supabaseData({ url, klic }) {
     d.ja = { ...d.ja, heslo_zmeneno: true };
     uloz('mycka.ja', d.ja);
   };
+  // Změna vlastního hesla kdykoli (Michal 29. 11.): nejdřív ověřit současné heslo, aby ho nezměnil kdokoli s odemčeným telefonem.
+  d.zmenitHeslo = async (stare, nove) => {
+    try {
+      await sb.prihlasit(d.ja.email, stare);
+    } catch (e) {
+      if (e instanceof ChybaSite) throw e;
+      throw new ChybaApi('Současné heslo nesedí.', 400);
+    }
+    await d.nastavitHeslo(nove);
+  };
 
   // ---------- Čtení ----------
   d.zaklad = () => cti('zaklad', async () => {
@@ -565,6 +575,7 @@ function ukazkaData(config) {
   };
   d.odhlasit = async () => { d.ja = null; uloz(KLIC_JA, null); };
   d.nastavitHeslo = async () => {};
+  d.zmenitHeslo = async () => {};
   d.reset = () => {
     try { localStorage.removeItem(KLIC); localStorage.removeItem(KLIC_JA); } catch { /* bez úložiště */ }
   };

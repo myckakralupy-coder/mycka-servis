@@ -55,14 +55,51 @@ async function menuUctu(ctx) {
     podtitulek: ctx.spravce ? 'Správce – vidíš všechno' : 'Zaměstnanec',
     obsah: (zavrit) => h('div', null,
       ctx.data.rezim === 'ukazka' ? h('div', { class: 'pruh ukazka' }, 'Ukázkový režim: data jsou jen v tomhle telefonu.') : null,
+      h('button', { class: 'tl svetle plne velke', onclick: () => zavrit('heslo') }, '🔑 Změnit heslo'),
+      h('div', { class: 'mezera' }),
       h('button', { class: 'tl svetle plne velke', onclick: () => zavrit('odhlasit') }, ikona('odhlasit', 20), 'Odhlásit se')),
   });
+  if (akce === 'heslo') { await zmenitHeslo(ctx); return; }
   if (akce === 'odhlasit' && await potvrd('Odhlásit se?', 'Pro další zápis se budeš muset znovu přihlásit.', { ano: 'Odhlásit' })) {
     await ctx.data.odhlasit();
     ctx.zaklad = null;
     ctx.prejdi('/');
     ctx.obnov();
   }
+}
+
+/** Změna vlastního hesla: současné heslo + nové dvakrát. */
+async function zmenitHeslo(ctx) {
+  const jmeno = h('input', { type: 'text', autocomplete: 'username', value: ctx.ja.email || '', hidden: true, readonly: true });
+  const stare = h('input', { class: 'vstup', type: 'password', id: 'heslo-stare', autocomplete: 'current-password' });
+  const a = h('input', { class: 'vstup', type: 'password', id: 'heslo-nove', autocomplete: 'new-password', minlength: 6 });
+  const b = h('input', { class: 'vstup', type: 'password', id: 'heslo-znovu', autocomplete: 'new-password', minlength: 6 });
+  const chyba = h('div', { class: 'chyba-text', role: 'alert' });
+  const ulozit = h('button', { class: 'tl plne velke', type: 'submit', style: { width: '100%' } }, 'Uložit nové heslo');
+  await panel({
+    titulek: '🔑 Změnit heslo',
+    podtitulek: 'Nové heslo budeš znát jen ty.',
+    obsah: (zavrit) => h('form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        chyba.textContent = '';
+        if (!stare.value) { chyba.textContent = 'Napiš současné heslo.'; return; }
+        if (a.value.length < 6) { chyba.textContent = 'Nové heslo musí mít aspoň 6 znaků.'; return; }
+        if (a.value !== b.value) { chyba.textContent = 'Nová hesla se neshodují.'; return; }
+        ulozit.disabled = true;
+        try {
+          await ctx.data.zmenitHeslo(stare.value, a.value);
+          toast('Heslo je změněné ✓');
+          zavrit(true);
+        } catch (err) { chyba.textContent = err.message; ulozit.disabled = false; }
+      },
+    },
+    jmeno,
+    h('div', { class: 'pole' }, h('label', { for: 'heslo-stare' }, 'Současné heslo'), stare),
+    h('div', { class: 'pole' }, h('label', { for: 'heslo-nove' }, 'Nové heslo'), a, h('div', { class: 'napoveda' }, 'Aspoň 6 znaků.')),
+    h('div', { class: 'pole' }, h('label', { for: 'heslo-znovu' }, 'Nové heslo ještě jednou'), b),
+    chyba, ulozit),
+  });
 }
 
 export function stitekStavu(s) {
