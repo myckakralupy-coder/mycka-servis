@@ -1137,3 +1137,66 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .mimo-provoz-karta h2 { color: var(--cervena); margin: 0 0 4px; }
 .mimo-provoz-karta p { margin: 0 0 4px; font-weight: 700; }
 .mimo-provoz-karta .vedlejsi { font-size: .82rem; color: #8f1520; opacity: .85; }
+
+/* ---------- Počítač (široká obrazovka): menu vlevo, širší obsah, karty ve sloupcích (Michal 29. 11.) ---------- */
+.nav-logo, .nav .nav-pod { display: none; }
+@media (min-width: 1100px) {
+  :root { --bok: 236px; --sirka: 1180px; }
+  #app { padding-left: var(--bok); }
+  .nav {
+    top: 0; bottom: 0; left: 0; right: auto; width: var(--bok); border-top: 0; border-right: 1px solid var(--cara);
+    padding: 16px 12px; overflow-y: auto; background: #fff;
+  }
+  .nav-vnitrek { flex-direction: column; max-width: none; gap: 2px; }
+  .nav-logo {
+    display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px; margin-bottom: 6px; border-bottom: 1px solid var(--cara);
+    text-decoration: none; color: var(--text); font-weight: 800; font-size: 1.02rem;
+  }
+  .nav a:not(.nav-logo) {
+    flex: none; height: 44px; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 12px;
+    font-size: .95rem; border-radius: 10px; color: var(--text2);
+  }
+  .nav a:not(.nav-logo):hover { background: var(--bg); color: var(--text); }
+  .nav a.aktivni { background: #fdecee; color: var(--znacka); }
+  .nav a.aktivni::before { display: none; }
+  .nav a.nav-vice { display: none; }
+  .nav .nav-pod { display: flex; height: 38px; font-size: .92rem; }
+  .nav .nav-pod:first-of-type { margin-top: 10px; }
+  .nav .odznak { position: static; margin-left: auto; }
+  .obrazovka { max-width: var(--sirka); padding: 22px 32px 48px; }
+  .hlava { padding-left: 32px; padding-right: 32px; }
+  .hlava-vnitrek { max-width: var(--sirka); }
+  .hlava.domu { border-radius: 0 0 0 18px; }
+  /* Úvod: karty ve dvou (na velké obrazovce třech) sloupcích. */
+  .karty-sloupce { columns: 2; column-gap: 18px; }
+  .karty-sloupce > * { break-inside: avoid; }
+  .karty-sloupce > .pruh, .karty-sloupce > .tlacitka { column-span: all; }
+  .karty-sloupce > .karta, .karty-sloupce > section, .karty-sloupce > a.karta { display: block; margin-top: 0; }
+  /* Servis, sklad, tržby: dlouhé seznamy karet ve dvou sloupcích. */
+  .zalozky { max-width: 640px; }
+  .nav a.nav-logo {
+    flex: none; height: auto; flex-direction: row; justify-content: flex-start; font-size: 1rem; gap: 10px; padding: 4px 12px 16px;
+  }
+  .nav .nav-pod { padding-left: 14px; }
+  /* Panely (formuláře) uprostřed obrazovky, ne vyjíždějící zespodu. */
+  .zaclona { align-items: center; }
+  .panel { border-radius: 18px; max-width: 600px; padding-bottom: 20px; }
+}
+/* Kalendář: na velké obrazovce celý týden vedle sebe (7 sloupců). */
+@media (min-width: 1400px) {
+  .kal-dny { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: start; }
+  .den-kal { padding: 10px 8px; min-height: 180px; margin: 0; }
+  .den-kal .den-hlava { flex-wrap: wrap; gap: 4px; align-items: flex-start; }
+  .den-kal .den-datum { flex-direction: column; gap: 0; }
+  .den-kal .den-hlava > .stitek { display: none; }
+  .den-kal .den-plus { width: 28px; height: 28px; font-size: 1.1rem; }
+  .den-kal .kal-polozka { flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; }
+  .den-kal .kal-cas { width: auto; }
+  .den-kal .kal-text, .den-kal .kal-text b { overflow-wrap: anywhere; }
+  .den-kal .stitek { white-space: normal; max-width: 100%; }
+  .den-kal .smena { font-size: .8rem; padding: 3px 8px 3px 6px; }
+}
+@media (min-width: 1600px) {
+  :root { --sirka: 1480px; }
+  .karty-sloupce { columns: 3; }
+}

@@ -4,7 +4,7 @@ import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
   formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne, odDne,
 } from '../logika.js';
-import { hlavickaDomu, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti } from './spolecne.js';
+import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
 import { kartaHlaseni } from './hlaseni.js';
 import { kartaProvozu } from './provoz.js';
@@ -111,7 +111,7 @@ export async function obrazovkaDnes(ctx) {
 
   return h('div', null,
     hlava,
-    obrazovka(
+    obrazovkaKaret(
       pruhUkazky(ctx, true),
       kartaHlaseni(ctx, ukoly),
       kartaMimoProvoz(ctx, odstavky),

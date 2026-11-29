@@ -114,6 +114,11 @@ export function obrazovka(...deti) {
   return h('main', { class: 'obrazovka' }, ...deti);
 }
 
+/** Obrazovka, jejíž karty se na počítači skládají do sloupců (úvod). */
+export function obrazovkaKaret(...deti) {
+  return h('main', { class: 'obrazovka karty-sloupce' }, ...deti);
+}
+
 export function pruhUkazky(ctx, podrobne = false) {
   if (ctx.data.rezim !== 'ukazka') return null;
   if (!podrobne) return h('div', { class: 'pruh ukazka', style: { padding: '8px 12px' } }, '👀 Ukázka – nic se neodesílá');

@@ -54,6 +54,11 @@ const NAV = [
   ['/vice', 'Více', 'vice'],
 ];
 const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava'];
+// Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
+const NAV_PC = [
+  ['/kalendar', '📅 Kalendář'], ['/navody', '📖 Návody'], ['/sklad', '🛒 Nákup a sklad'], ['/kontakty', '📇 Kontakty'],
+  ['/rim', '🧪 Ředění RIMu'], ['/sprava', '⚙️ Správa', true],
+];
 
 const ctx = {
   data,
@@ -100,12 +105,18 @@ function navigace() {
   const akt = cesta();
   return h('nav', { class: 'nav', 'aria-label': 'Hlavní nabídka' },
     h('div', { class: 'nav-vnitrek' },
+      h('a', { class: 'nav-logo', href: '#/', 'aria-hidden': 'true', tabindex: '-1' },
+        h('span', { class: 'logo-znak' }, 'MK'), h('span', null, 'Myčka Kralupy')),
       NAV.filter(([, , , jenSpravce]) => !jenSpravce || ctx.spravce).map(([c, text, ik]) => {
         const aktivni = c === '/' ? akt === '/' : c === '/vice' ? POD_VICE.some((x) => akt.startsWith(x)) : akt.startsWith(c);
         const odznak = ik === 'servis' && pocetHlaseni
           ? h('span', { class: 'odznak', 'aria-label': `${pocetHlaseni} hlášení od zákazníků` }, String(pocetHlaseni)) : null;
-        return h('a', { href: `#${c}`, class: aktivni ? 'aktivni' : '', 'aria-current': aktivni ? 'page' : null },
+        return h('a', { href: `#${c}`, class: `${aktivni ? 'aktivni' : ''}${c === '/vice' ? ' nav-vice' : ''}`, 'aria-current': aktivni ? 'page' : null },
           ikona(ik), text, odznak);
+      }),
+      NAV_PC.filter(([, , jenSpravce]) => !jenSpravce || ctx.spravce).map(([c, text]) => {
+        const aktivni = akt.startsWith(c);
+        return h('a', { href: `#${c}`, class: `nav-pod${aktivni ? ' aktivni' : ''}`, 'aria-current': aktivni ? 'page' : null }, text);
       })));
 }
 
