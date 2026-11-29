@@ -24,5 +24,5 @@ ani přímým dotazem. Podpisy (kdo a kdy) doplňuje databáze sama.
 
 ```sh
 npm install
-npm test        # migrace a pravidla přístupu v PGlite (Postgres v procesu)
+npm test        # migrace a pravidla přístupu v PGlite (Postgres v procesu) a service worker
 ```
