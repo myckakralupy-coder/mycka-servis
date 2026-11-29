@@ -169,16 +169,22 @@ export function terminMth(s) {
   const z = s.zbyvaMth;
   if (s.plan.soucet_boxu) return z >= 0 ? `zbývá ${mth(z)} (součet boxů)` : `${mth(-z)} po termínu (součet boxů)`;
   const cil = Number(s.mthTed) + z;
-  return `při ${mth(cil)} (${z >= 0 ? `zbývá ${cisloMth(z)}` : `${mth(-z)} po`})`;
+  // „další při“: počítadlo, při kterém je úkon na řadě příště (ne stav při posledním úkonu).
+  return `další při ${mth(cil)} (${z >= 0 ? `zbývá ${mth(z)}` : `${mth(-z)} po termínu`})`;
 }
 
-/** Co je potřeba udělat: plány po termínu nebo do týdne, seskupené podle plánu (nejnaléhavější nahoře). */
+/**
+ * Co je potřeba udělat: plány po termínu nebo do týdne, seskupené podle plánu a stavu (nejnaléhavější nahoře).
+ * Místa po termínu a místa, která jsou na řadě teprve za pár dní, jsou zvlášť – jinak by se např. 4 boxy,
+ * které mají ještě 2 dny, ukázaly pod „54 dní po termínu“ jednoho boxu (Michal 29. 11.).
+ */
 export function kReseni(stavy) {
   const skupiny = new Map();
   for (const s of stavy) {
     if (s.stav !== 'po_terminu' && s.stav !== 'blizi_se') continue;
-    if (!skupiny.has(s.plan.id)) skupiny.set(s.plan.id, { plan: s.plan, polozky: [] });
-    skupiny.get(s.plan.id).polozky.push(s);
+    const klic = `${s.plan.id}|${s.stav}`;
+    if (!skupiny.has(klic)) skupiny.set(klic, { plan: s.plan, stav: s.stav, polozky: [] });
+    skupiny.get(klic).polozky.push(s);
   }
   const vysl = [...skupiny.values()];
   for (const g of vysl) {
@@ -462,6 +468,9 @@ export function formatKc(n) {
 }
 const DNY = ['', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota', 'neděle'];
 export function nazevDne(iso) { return DNY[denVTydnu(iso)]; }
+// „od čtvrtka“ – 2. pád dne v týdnu do vět typu „od … ještě chybí“.
+const OD_DNE = ['', 'od pondělí', 'od úterý', 'od středy', 'od čtvrtka', 'od pátku', 'od soboty', 'od neděle'];
+export function odDne(iso) { return OD_DNE[denVTydnu(iso)]; }
 
 // ---------- Počasí (pocasi.json z ČHMÚ, viz scripts/pocasi.py) ----------
 const RAD = Math.PI / 180;

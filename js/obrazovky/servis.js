@@ -2,7 +2,7 @@
 import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
 import {
   kReseni, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
-  posledniDenOdectu, nazevDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti,
+  posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti,
 } from '../logika.js';
 import {
   hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
@@ -94,7 +94,7 @@ function kartaMotohodin(ctx, odecty) {
         h('h2', null, '⏱️ Motohodiny'),
         h('p', { class: 'popis' }, datum ? `naposledy ${formatDatum(datum)}` : 'zatím žádný odečet',
           chybi ? h('span', { style: { color: 'var(--oranzova)', fontWeight: 600 } },
-            denOdectu === ctx.dnes ? ' · dnes je den odečtu' : ` · od ${nazevDne(denOdectu)} ještě chybí`) : null)),
+            denOdectu === ctx.dnes ? ' · dnes je den odečtu' : ` · ${odDne(denOdectu)} ještě chybí`) : null)),
       h('span', { class: 'tl svetle' }, 'Zapsat')),
     posledni.length ? h('div', { class: 'stitky', style: { marginTop: '8px' } },
       posledni.map((x) => h('span', { class: 'stitek' }, `${ctx.misto(x.b)}: ${cislo(x.o.mth)}`))) : null);
@@ -150,7 +150,8 @@ function kartaMist(ctx, stavy) {
     h('div', { class: 'hlavni' },
       h('div', { class: 'nazev' }, ctx.misto(s.misto_id)),
       h('div', { class: 'vedlejsi' }, s.posledni
-        ? [`naposledy ${formatDatum(s.posledni.datum, true)}`, terminMth(s)].filter(Boolean).join(' · ')
+        ? [`naposledy ${formatDatum(s.posledni.datum, true)}${s.plan.typ === 'mth' && !s.plan.soucet_boxu && s.posledni.mth != null
+          ? ` při ${cislo(s.posledni.mth)} mth` : ''}`, terminMth(s)].filter(Boolean).join(' · ')
         : 'zatím bez záznamu')),
     s.stav === 'nezname' && ctx.spravce
       ? h('button', { class: 'tl svetle', onclick: () => vychoziStav(ctx, s) }, 'Zadat')

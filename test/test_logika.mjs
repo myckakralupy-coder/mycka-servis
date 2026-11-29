@@ -1,5 +1,5 @@
 // Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
-import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny } from '../js/logika.js';
+import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -87,6 +87,17 @@ over('plán podle potřeby ani servis daleko v budoucnu se neplánuje',
     smeny: [smena('z', d(0))], osoby, dnes,
   })),
   []);
+
+// ---------- K řešení a texty (Michal 29. 11.: „prošlé servisy se mi nezdají“) ----------
+const sitko = { id: 'sitko_cerpadlo', typ: 'dny', mista: ['box1', 'box2', 'box5'] };
+over('místa po termínu a místa „za pár dní“ jsou zvlášť (ne vše pod nejhorším stavem)',
+  kReseni([{ plan: sitko, misto_id: 'box5', stav: 'po_terminu', zbyvaDni: -54 },
+    { plan: sitko, misto_id: 'box1', stav: 'blizi_se', zbyvaDni: 2 }, { plan: sitko, misto_id: 'box2', stav: 'blizi_se', zbyvaDni: 2 }])
+    .map((g) => [g.stav, g.polozky.map((p) => p.misto_id)]),
+  [['po_terminu', ['box5']], ['blizi_se', ['box1', 'box2']]]);
+over('motohodiny: „další při“ = kdy je úkon na řadě příště', terminMth({ plan: { typ: 'mth' }, zbyvaMth: 125, mthTed: 2692 }),
+  'další při 2\u00a0817\u00a0mth (zbývá 125\u00a0mth)');
+over('od čtvrtka (2. pád)', odDne('2026-11-26'), 'od čtvrtka');
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

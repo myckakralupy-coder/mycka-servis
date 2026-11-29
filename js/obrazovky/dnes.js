@@ -2,7 +2,7 @@
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
-  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne,
+  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne, odDne,
 } from '../logika.js';
 import { hlavickaDomu, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
@@ -78,7 +78,7 @@ export async function obrazovkaDnes(ctx) {
       h('div', { class: 'hlavni' },
         h('h2', null, '⏱️ Zapsat motohodiny'),
         h('p', { class: 'popis' }, denOdectu === ctx.dnes ? `Dnes je ${nazevDne(ctx.dnes)} – opiš počítadla všech 5 boxů.`
-          : `Od ${nazevDne(denOdectu)} ještě chybí: ${ctx.mistaText(chybi)}.`)),
+          : `${odDne(denOdectu).replace(/^o/, 'O')} ještě chybí: ${ctx.mistaText(chybi)}.`)),
       ikona('sipka'))) : null;
 
   // K řešení
