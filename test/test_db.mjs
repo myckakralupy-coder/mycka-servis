@@ -253,5 +253,29 @@ await jako(S, "insert into storage.objects (bucket_id, name) values ('fotky', 's
 r = await jako(A, "select name from storage.objects");
 over(r.rows?.length === 1, 'fotky panelu zaměstnanec nevidí', JSON.stringify(r.rows));
 
+// Náročnost úkonů a oprávnění
+r = await jako(A, "insert into public.zaznam (plan_id, mista, datum) values ('olej', '{box2}', $1) returning mimo_opravneni", [dnes]);
+over(r.rows?.[0]?.mimo_opravneni === true, 'červený úkon bez oprávnění se v režimu upozornit zapíše a označí', r.chyba);
+r = await jako(S, "update public.nastaveni set hodnota = '\"blokovat\"' where klic = 'narocnost_hlidani'");
+r = await jako(A, "insert into public.zaznam (plan_id, mista, datum) values ('tryska', '{box2}', $1)", [dnes]);
+over(r.chyba?.includes('oranžový'), 'v režimu blokovat oranžový úkon bez oprávnění neprojde', r.chyba);
+r = await jako(A, "insert into public.zaznam (plan_id, mista, datum) values ('vys_filtr', '{vys1}', $1) returning mimo_opravneni", [dnes]);
+over(r.rows?.[0]?.mimo_opravneni === false, 'zelený úkon smí každý', r.chyba);
+r = await jako(A, "update public.osoba set opravneni = 'cervena' where id = $1", [A]);
+over(r.pocet === 0, 'oprávnění si zaměstnanec nezvýší');
+r = await jako(S, "update public.osoba set opravneni = 'oranzova' where id = $1 returning opravneni", [A]);
+over(r.rows?.[0]?.opravneni === 'oranzova', 'správce nastaví oprávnění');
+r = await jako(A, "insert into public.zaznam (plan_id, mista, datum) values ('tryska', '{box2}', $1) returning mimo_opravneni", [dnes]);
+over(r.rows?.[0]?.mimo_opravneni === false, 'po zaškolení oranžový úkon projde', r.chyba);
+r = await jako(A, "insert into public.zaznam (plan_id, mista, datum) values ('tlak_ventil', '{box2}', $1)", [dnes]);
+over(r.chyba?.includes('červený'), 'červený úkon pořád jen správce', r.chyba);
+r = await jako(S, "insert into public.zaznam (plan_id, mista, datum) values ('tlak_ventil', '{box2}', $1) returning mimo_opravneni", [dnes]);
+over(r.rows?.[0]?.mimo_opravneni === false, 'správce smí všechno', r.chyba);
+r = await jako(A, "select opravneni from public.lide() where id = $1", [A]);
+over(r.rows?.[0]?.opravneni === 'oranzova', 'lide() vrací i oprávnění');
+r = await jako(A, "select narocnost, navod_id from public.plan where id = 'kloub'");
+over(r.rows?.[0]?.narocnost === 'oranzova' && r.rows[0].navod_id === 'kloub', 'plán má náročnost a návod');
+await jako(S, "update public.nastaveni set hodnota = '\"upozornit\"' where klic = 'narocnost_hlidani'");
+
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

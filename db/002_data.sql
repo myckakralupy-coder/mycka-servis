@@ -14,27 +14,27 @@ insert into public.misto (id, nazev, druh, poradi) values
   ('mycka', 'Celá myčka', 'mycka', 20)
 on conflict (id) do nothing;
 
-insert into public.plan (id, nazev, typ, interval_hodnota, soucet_boxu, mista, poradi, aktivni, postup) values
-  ('olej', 'Výměna oleje v čerpadle', 'mth', 450, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 10, true, 'Interpump i Ehrle. Limit výrobce je 500 mth, 450 je záměrná rezerva.'),
-  ('tryska', 'Výměna trysky červené pistole', 'mth', 900, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 20, true, 'Červená pistole = pistole hlavního mytí.'),
-  ('osmoza', 'Výměna předfiltru osmózy 5 µm', 'mth', 1000, true, array['mycka']::text[], 30, true, 'Interval se počítá ze součtu motohodin všech 5 boxů. Filtr cca 100 Kč.'),
-  ('ventil_oplach', 'Čištění elektromagnetického ventilu oplachu', 'dny', 120, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 40, true, 'Zanáší se špinou z vody.'),
-  ('jimka_kontrola', 'Kontrola jímky', 'dny', 60, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 50, true, null),
-  ('sitko_cerpadlo', 'Čištění sítka u čerpadla', 'dny', 60, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 60, true, null),
-  ('prasek', 'Čištění nádoby na prášek a šneků', 'dny', 65, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 70, true, 'Čištění dávkovačů je součást vážení prášku.'),
-  ('vys_kontrola', 'Kontrola vysavače', 'dny', 60, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 80, false, null),
-  ('vys_filtr', 'Praní filtru vysavače', 'dny', 25, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 90, true, null),
-  ('vys_kos', 'Vysypání koše vysavače', 'dny', 36, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 100, true, null),
-  ('lapol', 'Kontrola lapolu a sedimentační nádrže', 'dny', 182, false, array['mycka']::text[], 110, true, null),
-  ('kloub', 'Repase kloubu červené pistole', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 200, true, 'Kloub červené pistole se nesmí míchat s RIM.'),
-  ('tlumic', 'Výměna tlumiče rázů / akumulátoru', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 210, true, null),
-  ('jimka_vyvoz', 'Vyvezení / čištění jímky', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 220, true, null),
-  ('tlak_ventil', 'Výměna tlakového ventilu', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 230, true, null),
-  ('sitko_pena', 'Sítko pěny (zelená pistole)', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 240, true, null),
-  ('vazeni_prasku', 'Vážení prášku', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 250, true, null),
-  ('filtr_privod', 'Čištění filtru přívodu vody', 'potreba', null, false, array['mycka']::text[], 260, true, null),
-  ('filtr_vodomer', 'Čištění filtru u vodoměru', 'potreba', null, false, array['mycka']::text[], 270, true, null),
-  ('redukcni_ventil', 'Čištění redukčního ventilu', 'potreba', null, false, array['mycka']::text[], 280, true, null)
+insert into public.plan (id, nazev, typ, interval_hodnota, soucet_boxu, mista, poradi, aktivni, postup, narocnost, navod_id) values
+  ('olej', 'Výměna oleje v čerpadle', 'mth', 450, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 10, true, 'Interpump i Ehrle. Limit výrobce je 500 mth, 450 je záměrná rezerva.', 'cervena', null),
+  ('tryska', 'Výměna trysky červené pistole', 'mth', 900, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 20, true, 'Červená pistole = pistole hlavního mytí.', 'oranzova', null),
+  ('osmoza', 'Výměna předfiltru osmózy 5 µm', 'mth', 1000, true, array['mycka']::text[], 30, true, 'Interval se počítá ze součtu motohodin všech 5 boxů. Filtr cca 100 Kč.', 'oranzova', null),
+  ('ventil_oplach', 'Čištění elektromagnetického ventilu oplachu', 'dny', 120, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 40, true, 'Zanáší se špinou z vody.', 'oranzova', null),
+  ('jimka_kontrola', 'Kontrola jímky', 'dny', 60, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 50, true, null, 'zelena', null),
+  ('sitko_cerpadlo', 'Čištění sítka u čerpadla', 'dny', 60, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 60, true, null, 'oranzova', null),
+  ('prasek', 'Čištění nádoby na prášek a šneků', 'dny', 65, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 70, true, 'Čištění dávkovačů je součást vážení prášku.', 'zelena', null),
+  ('vys_kontrola', 'Kontrola vysavače', 'dny', 60, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 80, false, null, 'zelena', null),
+  ('vys_filtr', 'Praní filtru vysavače', 'dny', 25, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 90, true, null, 'zelena', 'filtr_vysavace'),
+  ('vys_kos', 'Vysypání koše vysavače', 'dny', 36, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 100, true, null, 'zelena', null),
+  ('lapol', 'Kontrola lapolu a sedimentační nádrže', 'dny', 182, false, array['mycka']::text[], 110, true, null, 'zelena', null),
+  ('kloub', 'Repase kloubu červené pistole', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 200, true, 'Kloub červené pistole se nesmí míchat s RIM.', 'oranzova', 'kloub'),
+  ('tlumic', 'Výměna tlumiče rázů / akumulátoru', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 210, true, null, 'cervena', null),
+  ('jimka_vyvoz', 'Vyvezení / čištění jímky', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 220, true, null, 'cervena', null),
+  ('tlak_ventil', 'Výměna tlakového ventilu', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 230, true, null, 'cervena', 'ventil_vrt3'),
+  ('sitko_pena', 'Sítko pěny (zelená pistole)', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 240, true, null, 'zelena', 'pena'),
+  ('vazeni_prasku', 'Vážení prášku', 'potreba', null, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 250, true, null, 'zelena', null),
+  ('filtr_privod', 'Čištění filtru přívodu vody', 'potreba', null, false, array['mycka']::text[], 260, true, null, 'oranzova', null),
+  ('filtr_vodomer', 'Čištění filtru u vodoměru', 'potreba', null, false, array['mycka']::text[], 270, true, null, 'oranzova', 'sitko_vodomer'),
+  ('redukcni_ventil', 'Čištění redukčního ventilu', 'potreba', null, false, array['mycka']::text[], 280, true, null, 'oranzova', 'redukcni_ventil')
 on conflict (id) do nothing;
 
 insert into public.rutina_polozka (id, sekce, nazev, poradi, napoveda, napoveda_mista, pro_kazdy_box, dny, jen_zima, moznosti, jednotka, aktivni) values
@@ -66,6 +66,7 @@ insert into public.nastaveni (klic, hodnota) values
   ('blizi_se_dni', '7'::jsonb),
   ('dny_odectu', '[1,4]'::jsonb),
   ('limit_hodin_den', '8'::jsonb),
+  ('narocnost_hlidani', '"upozornit"'::jsonb),
   ('vyplata', '{"tyden_konci":5,"zaokrouhleni_min":0,"potvrzeno":true}'::jsonb),
   ('spravce_odkaz_report', '"https://myckacam.nextup.workers.dev/report"'::jsonb)
 on conflict (klic) do nothing;

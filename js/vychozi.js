@@ -23,6 +23,8 @@ export const NASTAVENI = {
   dny_odectu: [1, 4],
   // Za den nejvýš 8 hodin pro všechny zaměstnance dohromady (správce se nepočítá), pokud se neřeší problém.
   limit_hodin_den: 8,
+  // Náročnost servisních úkonů: 'upozornit' = úkon nad oprávnění se zapíše a označí pro správce, 'blokovat' = nejde zapsat.
+  narocnost_hlidani: 'upozornit',
   // Pravidla výplaty (Michal 28. 11.): týden končí pátkem, nezaokrouhluje se. Sazba a týdně/měsíčně je u každého člověka.
   vyplata: { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: true },
   // Nastavení s názvem „spravce_…“ vidí jen správce (hlídá databáze). Report provozu z kamer je jen pro Michala.
@@ -39,8 +41,23 @@ export const KAMERY = {
 
 const B = ['box1', 'box2', 'box3', 'box4', 'box5'];
 const V = ['vys1', 'vys2', 'vys3', 'vys4'];
+// Náročnost úkonu (návrh 29. 11., čeká na potvrzení Michalem): zelená = zvládne každý po krátkém ukázání,
+// oranžová = po zaškolení (rozebírá se vodní nebo tlaková cesta), červená = jen správce nebo technik
+// (vysoký tlak, drahá oprava, hrozí škoda). Co není v seznamu, je zelené.
+export const NAROCNOST_PLANU = {
+  olej: 'cervena', tlumic: 'cervena', tlak_ventil: 'cervena', jimka_vyvoz: 'cervena',
+  tryska: 'oranzova', osmoza: 'oranzova', ventil_oplach: 'oranzova', sitko_cerpadlo: 'oranzova', kloub: 'oranzova',
+  filtr_privod: 'oranzova', filtr_vodomer: 'oranzova', redukcni_ventil: 'oranzova',
+};
+// Návod „Jak na to“ u plánu (id z návodů převzatých z Notionu). Další přiřadí správce v Servisu u plánu.
+export const NAVOD_PLANU = {
+  vys_filtr: 'filtr_vysavace', kloub: 'kloub', tlak_ventil: 'ventil_vrt3', sitko_pena: 'pena',
+  filtr_vodomer: 'sitko_vodomer', redukcni_ventil: 'redukcni_ventil',
+};
+
 const p = (id, nazev, typ, interval_hodnota, mista, poradi, postup = null, soucet_boxu = false) =>
-  ({ id, nazev, typ, interval_hodnota, soucet_boxu, mista, poradi, aktivni: true, postup });
+  ({ id, nazev, typ, interval_hodnota, soucet_boxu, mista, poradi, aktivni: true, postup,
+     narocnost: NAROCNOST_PLANU[id] || 'zelena', navod_id: NAVOD_PLANU[id] || null });
 
 export const PLANY = [
   p('olej', 'Výměna oleje v čerpadle', 'mth', 450, B, 10, 'Interpump i Ehrle. Limit výrobce je 500 mth, 450 je záměrná rezerva.'),

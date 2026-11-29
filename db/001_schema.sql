@@ -71,8 +71,12 @@ create table if not exists public.osoba (
   role text not null default 'zamestnanec' check (role in ('spravce', 'zamestnanec')),
   aktivni boolean not null default true,
   heslo_zmeneno boolean not null default false,
+  -- nejvyšší náročnost servisních úkonů, kterou smí dělat (správce smí všechno)
+  opravneni text not null default 'zelena' check (opravneni in ('zelena', 'oranzova', 'cervena')),
   vytvoreno timestamptz not null default now()
 );
+alter table public.osoba add column if not exists opravneni text not null default 'zelena'
+  check (opravneni in ('zelena', 'oranzova', 'cervena'));
 
 -- Správce si sám nevezme práva ani se nevypne (zamkl by se z appky).
 create or replace function public.osoba_kontrola() returns trigger
@@ -99,10 +103,11 @@ create table if not exists public.osoba_sazba (
 );
 
 -- Jména pro podpisy (bez e-mailů) – pro všechny ze směny.
+drop function if exists public.lide();
 create or replace function public.lide()
-returns table (id uuid, jmeno text, role text, aktivni boolean)
+returns table (id uuid, jmeno text, role text, aktivni boolean, opravneni text)
 language sql stable security definer set search_path = '' as $$
-  select o.id, o.jmeno, o.role, o.aktivni from public.osoba o
+  select o.id, o.jmeno, o.role, o.aktivni, o.opravneni from public.osoba o
   where public.je_clen()
   order by o.jmeno
 $$;
@@ -133,8 +138,14 @@ create table if not exists public.plan (
   poradi int not null default 0,
   aktivni boolean not null default true,
   postup text,
+  -- zelená = zvládne každý, oranžová = po zaškolení, červená = jen správce (nebo technik); kdo co smí, je u osoby
+  narocnost text not null default 'zelena' check (narocnost in ('zelena', 'oranzova', 'cervena')),
+  navod_id text,                    -- návod „Jak na to“ (tabulka navod); bez vazby, ať jde návod smazat i přidat později
   check (typ = 'potreba' or interval_hodnota is not null)
 );
+alter table public.plan add column if not exists narocnost text not null default 'zelena'
+  check (narocnost in ('zelena', 'oranzova', 'cervena'));
+alter table public.plan add column if not exists navod_id text;
 
 create table if not exists public.rutina_polozka (
   id text primary key,
@@ -306,8 +317,10 @@ create table if not exists public.zaznam (
   zapsano timestamptz not null default now(),
   notion_id text,
   notion_autor text,
+  mimo_opravneni boolean not null default false,   -- úkon udělal někdo bez oprávnění na jeho náročnost
   check (plan_id is not null or nazev is not null)
 );
+alter table public.zaznam add column if not exists mimo_opravneni boolean not null default false;
 create index if not exists zaznam_datum on public.zaznam (datum desc, zapsano desc);
 create index if not exists zaznam_plan on public.zaznam (plan_id);
 
@@ -335,13 +348,37 @@ begin
   return null;
 end $$;
 
+-- Smí člověk dělat úkon dané náročnosti? Správce vždy, ostatní podle svého oprávnění.
+create or replace function public.smi_narocnost(p_osoba uuid, p_narocnost text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select o.role = 'spravce'
+        or array_position(array['zelena', 'oranzova', 'cervena'], o.opravneni)
+           >= array_position(array['zelena', 'oranzova', 'cervena'], coalesce(p_narocnost, 'zelena'))
+    from public.osoba o where o.id = p_osoba and o.aktivni), false)
+$$;
+
 create or replace function public.zaznam_vlozeni() returns trigger
 language plpgsql set search_path = '' as $$
+declare
+  barva text;
+  hlidani text;
 begin
   if public.z_appky() then
     new.provedl := auth.uid();
     new.zapsano := now();
+    new.mimo_opravneni := false;
     if new.datum > public.dnes() then raise exception 'Datum úkonu nemůže být v budoucnosti.'; end if;
+    -- Náročnost: podle nastavení „narocnost_hlidani“ úkon bez oprávnění odmítne, nebo zapíše a označí pro správce.
+    select p.narocnost into barva from public.plan p where p.id = new.plan_id;
+    if barva is not null and not public.smi_narocnost(auth.uid(), barva) then
+      select coalesce(n.hodnota #>> '{}', 'upozornit') into hlidani from public.nastaveni n where n.klic = 'narocnost_hlidani';
+      if coalesce(hlidani, 'upozornit') = 'blokovat' then
+        raise exception 'Tenhle úkon je % – na ten ještě nemáš oprávnění. Ozvi se správci.',
+          case barva when 'oranzova' then 'oranžový' else 'červený' end;
+      end if;
+      new.mimo_opravneni := true;
+    end if;
   end if;
   if new.mth is null and new.plan_id is not null then
     new.mth := public.mth_zaznamu(new.plan_id, new.mista, new.datum);
@@ -1306,9 +1343,21 @@ grant execute on function
   public.lide(), public.heslo_nastaveno(), public.dochazka_akce(text, timestamptz), public.dochazka_duvod(text),
   public.dochazka_limit_dnes(), public.sklad_pohyb(uuid, numeric, text, uuid), public.je_clen(), public.je_spravce(),
   public.dnes(), public.z_appky(), public.primy_zapis(), public.mth_k_datu(text, date), public.tempo_mth(text),
-  public.mth_zaznamu(text, text[], date), public.rutina_spocitej(public.rutina_den)
+  public.mth_zaznamu(text, text[], date), public.rutina_spocitej(public.rutina_den),
+  public.smi_narocnost(uuid, text)
   to authenticated;
 
 -- Tabulky: přímý přístup jen přihlášeným (pravidla výše); veřejný klíč nevidí nic.
 revoke all on all tables in schema public from anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
+
+-- Funkce triggerů se volají jen samy při zápisu (spuštění triggeru oprávnění nepotřebuje), přímo přes API je nevolá nikdo.
+do $$
+declare
+  f record;
+begin
+  for f in select p.oid::regprocedure as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.prorettype = 'trigger'::regtype loop
+    execute format('revoke execute on function %s from public, anon, authenticated', f.fn);
+  end loop;
+end $$;

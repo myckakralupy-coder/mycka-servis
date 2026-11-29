@@ -24,9 +24,9 @@ radky.push('insert into public.misto (id, nazev, druh, poradi) values');
 radky.push(MISTA.map((m) => `  (${text(m.id)}, ${text(m.nazev)}, ${text(m.druh)}, ${cislo(m.poradi)})`).join(',\n'));
 radky.push('on conflict (id) do nothing;', '');
 
-radky.push('insert into public.plan (id, nazev, typ, interval_hodnota, soucet_boxu, mista, poradi, aktivni, postup) values');
+radky.push('insert into public.plan (id, nazev, typ, interval_hodnota, soucet_boxu, mista, poradi, aktivni, postup, narocnost, navod_id) values');
 radky.push(PLANY.map((p) => `  (${[text(p.id), text(p.nazev), text(p.typ), cislo(p.interval_hodnota), bool(p.soucet_boxu),
-  pole(p.mista), cislo(p.poradi), bool(p.aktivni !== false), text(p.postup)].join(', ')})`).join(',\n'));
+  pole(p.mista), cislo(p.poradi), bool(p.aktivni !== false), text(p.postup), text(p.narocnost || 'zelena'), text(p.navod_id)].join(', ')})`).join(',\n'));
 radky.push('on conflict (id) do nothing;', '');
 
 radky.push('insert into public.rutina_polozka (id, sekce, nazev, poradi, napoveda, napoveda_mista, pro_kazdy_box, dny, jen_zima, moznosti, jednotka, aktivni) values');
