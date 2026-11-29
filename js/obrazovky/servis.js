@@ -515,7 +515,9 @@ async function vyberUkonu(ctx) {
   const nicText = h('span');
   nic.append(nicText);
   const filtruj = (hodnota) => {
-    const slova = bezDiakritiky(hodnota).split(/\s+/).filter(Boolean);
+    // Bez koncovek, ať „sítko“ najde i „sítka“ a „výměna“ i „výměny“.
+    const slova = bezDiakritiky(hodnota).split(/\s+/).filter(Boolean)
+      .map((w) => (w.length >= 5 ? w.replace(/[aeiouy]+$/, '') : w));
     let nalezeno = 0;
     for (const s of [sekce1, sekce2]) {
       let vSekci = 0;
