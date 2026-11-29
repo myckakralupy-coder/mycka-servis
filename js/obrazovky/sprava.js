@@ -43,6 +43,9 @@ async function pridat(ctx) {
   const jmeno = h('input', { class: 'vstup', type: 'text', autocomplete: 'off' });
   const email = h('input', { class: 'vstup', type: 'email', inputmode: 'email', autocomplete: 'off' });
   const role = vyber([['zamestnanec', 'Zaměstnanec'], ['spravce', 'Správce']], { vybrane: ['zamestnanec'], jednaJedina: true });
+  const opravneni = vyber(NAROCNOSTI.map((n) => [n.id, `${n.emoji} ${n.opravneni}`]), { vybrane: ['zelena'], jednaJedina: true });
+  const poleOpravneni = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Servisní úkony – co smí dělat'), opravneni.uzel);
+  role.uzel.addEventListener('change', () => { poleOpravneni.hidden = role.hodnoty()[0] === 'spravce'; });
   const chyba = h('div', { class: 'chyba-text' });
   const udaje = await panel({
     titulek: 'Přidat člověka',
@@ -50,12 +53,14 @@ async function pridat(ctx) {
       h('div', { class: 'pole' }, h('label', null, 'Jméno'), jmeno),
       h('div', { class: 'pole' }, h('label', null, 'E-mail (bude to jeho přihlášení)'), email),
       h('div', { class: 'pole' }, role.uzel),
+      poleOpravneni,
       chyba,
       h('button', {
         class: 'tl plne velke',
         onclick: () => {
           if (!jmeno.value.trim() || !/^\S+@\S+\.\S+$/.test(email.value.trim())) { chyba.textContent = 'Vyplň jméno a platný e-mail.'; return; }
-          zavrit({ jmeno: jmeno.value.trim(), email: email.value.trim().toLowerCase(), role: role.hodnoty()[0] });
+          zavrit({ jmeno: jmeno.value.trim(), email: email.value.trim().toLowerCase(), role: role.hodnoty()[0],
+            opravneni: role.hodnoty()[0] === 'spravce' ? 'cervena' : opravneni.hodnoty()[0] || 'zelena' });
         },
       }, 'Vytvořit účet')),
   });

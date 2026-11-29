@@ -8,7 +8,7 @@ import {
   hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
 } from './spolecne.js';
 import { nactiStavy } from './dnes.js';
-import { naplanovatServis, kdyDen } from './kalendar.js';
+import { naplanovatServis, kdyDen, rozplanovatServis } from './kalendar.js';
 import { kartaZarizeni, tlacitkaZavady, vypnout, zapnout, mimoProvoz, zarizeniZavady } from './odstavky.js';
 
 const ZALOZKY = [['reseni', 'K řešení'], ['zavady', 'Závady'], ['kniha', 'Kniha']];
@@ -66,6 +66,8 @@ async function kResenu(ctx) {
     kartaMotohodin(ctx, odecty),
     h('p', { class: 'tlumene', style: { margin: '0 4px 8px', fontSize: '.9rem' } },
       'Všechny opakované servisy v jedné tabulce, i olej a další na motohodiny. Nahoře je to, co je na řadě.'),
+    ctx.spravce ? h('button', { class: 'tl svetle plne', type: 'button', style: { marginBottom: '12px' }, onclick: () => rozplanovatServis(ctx) },
+      '🔧 Rozplánovat servis do směn') : null,
     nicNaRade ? h('section', { class: 'karta' }, prazdne('👍', 'Nic není po termínu ani na tento týden.')) : null,
     SKUPINY_PLANU.map(([stav, nazev]) => {
       const vSkupine = zapnute.filter((x) => x.n.stav === stav);

@@ -1,0 +1,92 @@
+// Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
+import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny } from '../js/logika.js';
+
+let chyb = 0;
+let ok = 0;
+const over = (popis, skutecnost, ocekavano) => {
+  const a = JSON.stringify(skutecnost);
+  const b = JSON.stringify(ocekavano);
+  if (a === b) { ok += 1; return; }
+  chyb += 1;
+  console.log(`✗ ${popis}\n   je:     ${a}\n   má být: ${b}`);
+};
+
+// ---------- Náročnost ----------
+const spravce = { id: 's', jmeno: 'Správce', role: 'spravce', opravneni: 'zelena', aktivni: true };
+const oranzovy = { id: 'o', jmeno: 'Oranžový', role: 'zamestnanec', opravneni: 'oranzova', aktivni: true };
+const zeleny = { id: 'z', jmeno: 'Zelený', role: 'zamestnanec', opravneni: 'zelena', aktivni: true };
+over('správce smí červené', smiNarocnost(spravce, 'cervena'), true);
+over('oranžový smí oranžové', smiNarocnost(oranzovy, 'oranzova'), true);
+over('oranžový nesmí červené', smiNarocnost(oranzovy, 'cervena'), false);
+over('bez oprávnění jen zelené', smiNarocnost({ role: 'zamestnanec' }, 'oranzova'), false);
+over('úkon bez barvy je zelený', smiNarocnost(zeleny, null), true);
+over('hlídání: výchozí upozornit', hlidaniNarocnosti(zeleny, 'cervena', {}), 'upozornit');
+over('hlídání: blokovat', hlidaniNarocnosti(zeleny, 'cervena', { narocnost_hlidani: 'blokovat' }), 'blokovat');
+over('hlídání: smí → nic', hlidaniNarocnosti(oranzovy, 'oranzova', { narocnost_hlidani: 'blokovat' }), null);
+
+// ---------- Rozplánování servisu ----------
+const dnes = '2026-12-01'; // úterý
+const d = (n) => pridejDny(dnes, n);
+const olej = { id: 'olej', nazev: 'Olej', typ: 'mth', narocnost: 'cervena', mista: ['box1', 'box2'], poradi: 10 };
+const kloub = { id: 'kloub', nazev: 'Kloub', typ: 'dny', narocnost: 'oranzova', mista: ['box1', 'box2', 'box3'], poradi: 20 };
+const prasek = { id: 'prasek', nazev: 'Prášek', typ: 'dny', narocnost: 'zelena', mista: ['box1', 'box2', 'box3'], poradi: 30 };
+const osoby = [spravce, oranzovy, zeleny];
+const stav = (plan, misto_id, zbyvaDni) => ({ plan, misto_id, zbyvaDni, stav: zbyvaDni < 0 ? 'po_terminu' : 'blizi_se' });
+const smena = (osoba_id, den) => ({ osoba_id, den, zacatek: '08:00:00', konec: '16:00:00' });
+const kratce = (r) => r.navrhy.map((n) => [n.plan.id, n.mista, n.den, n.osoba_id, n.posun, n.bezSmeny]);
+
+over('zelený servis dnes → zelený, který má dnes směnu',
+  kratce(rozplanujServis({ stavy: [stav(prasek, 'box1', 0)], smeny: [smena('z', d(0)), smena('o', d(1))], osoby, dnes })),
+  [['prasek', ['box1'], d(0), 'z', 0, false]]);
+
+over('oranžový servis: den nejblíž termínu (o den později je blíž než o 3 dny dřív)',
+  kratce(rozplanujServis({ stavy: [stav(kloub, 'box2', 4)], smeny: [smena('o', d(1)), smena('o', d(5)), smena('z', d(4))], osoby, dnes })),
+  [['kloub', ['box2'], d(5), 'o', 1, false]]);
+
+over('shoda vzdálenosti od termínu → raději dřív (posun záporný)',
+  kratce(rozplanujServis({ stavy: [stav(kloub, 'box1', 3)], smeny: [smena('o', d(1)), smena('o', d(5))], osoby, dnes })),
+  [['kloub', ['box1'], d(1), 'o', -2, false]]);
+
+over('oranžový servis: nikdo s oprávněním v okně (skluz max 2 dny) → správce v den termínu',
+  kratce(rozplanujServis({ stavy: [stav(kloub, 'box2', 4)], smeny: [smena('o', d(7)), smena('z', d(4))], osoby, dnes })),
+  [['kloub', ['box2'], d(4), 's', 0, true]]);
+
+over('červený olej: správce bez směn → správce v den termínu',
+  kratce(rozplanujServis({ stavy: [stav(olej, 'box1', 2)], smeny: [smena('o', d(2))], osoby, dnes })),
+  [['olej', ['box1'], d(2), 's', 0, true]]);
+
+over('po termínu: nejdřív možný den od dneška',
+  kratce(rozplanujServis({ stavy: [stav(prasek, 'box3', -3)], smeny: [smena('z', d(1)), smena('z', d(2))], osoby, dnes })),
+  [['prasek', ['box3'], d(1), 'z', 4, false]]);
+
+over('už naplánovaný (nezapsaný) servis se přeskočí',
+  kratce(rozplanujServis({
+    stavy: [stav(prasek, 'box1', 0), stav(prasek, 'box2', 0)], smeny: [smena('z', d(0))], osoby, dnes,
+    akce: [{ plan_id: 'prasek', mista: ['box1'], den: d(0), zalozeno: `${d(-1)}T10:00:00Z` }], posledni: [],
+  })),
+  [['prasek', ['box2'], d(0), 'z', 0, false]]);
+
+over('okno až po poslední zadané směně → čeká na směny',
+  rozplanujServis({ stavy: [stav(prasek, 'box1', 12)], smeny: [smena('z', d(3))], osoby, dnes }).cekaNaSmeny.map((s) => s.misto_id),
+  ['box1']);
+
+over('stejný plán, den a člověk → jeden návrh s více místy',
+  kratce(rozplanujServis({ stavy: [stav(kloub, 'box3', 1), stav(kloub, 'box1', 1)], smeny: [smena('o', d(1))], osoby, dnes })),
+  [['kloub', ['box1', 'box3'], d(1), 'o', 0, false]]);
+
+over('práce se rozdělí: zelené úkony nejdřív zelenému, další tomu, kdo má míň',
+  kratce(rozplanujServis({
+    stavy: [stav(prasek, 'box1', 0), { ...stav({ ...prasek, id: 'vysavac', poradi: 40 }, 'box2', 0) }],
+    smeny: [smena('z', d(0)), smena('o', d(0)), smena('s', d(0))], osoby, dnes,
+  })),
+  [['prasek', ['box1'], d(0), 'z', 0, false], ['vysavac', ['box2'], d(0), 'o', 0, false]]);
+
+over('plán podle potřeby ani servis daleko v budoucnu se neplánuje',
+  kratce(rozplanujServis({
+    stavy: [{ ...stav({ ...prasek, typ: 'potreba' }, 'box1', null), zbyvaDni: null }, stav(prasek, 'box2', 30)],
+    smeny: [smena('z', d(0))], osoby, dnes,
+  })),
+  []);
+
+console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
+if (chyb) process.exitCode = 1;

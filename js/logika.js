@@ -1474,3 +1474,78 @@ export function hlidaniNarocnosti(osoba, narocnostUkonu, nastaveni = {}) {
   if (smiNarocnost(osoba, narocnostUkonu)) return null;
   return nastaveni.narocnost_hlidani === 'blokovat' ? 'blokovat' : 'upozornit';
 }
+
+// ---------- Rozplánování servisu do směn (Michal 29. 11.) ----------
+/**
+ * Navrhne, kdy a kdo udělá servis, který je po termínu nebo na řadě do `horizont` dní:
+ * - den, kdy má směnu někdo s oprávněním na barvu úkonu, co nejblíž termínu (při shodě dřív),
+ * - termín se smí posunout nejvýš o `skluz` dny („o den nebo dva nevadí“), dřív než `predem` dny před ním se neplánuje,
+ * - ze stejného dne dostane servis zaměstnanec před správcem, pak ten, kdo má zatím nejmíň práce,
+ * - když vhodný člověk v okně směnu nemá, dostane servis správce v den termínu (`bezSmeny`),
+ * - servis, jehož okno začíná až po poslední zadané směně, se zatím neplánuje (`cekaNaSmeny`),
+ * - už naplánovaný a nezapsaný servis se přeskočí.
+ * Návrhy jsou po plánu, dni a člověku: { plan, mista, den, osoba_id, termin, posun, bezSmeny }.
+ */
+export function rozplanujServis({ stavy, smeny = [], osoby = [], akce = [], posledni = [], dnes, horizont = 14, predem = 3, skluz = 2 }) {
+  const naplanovano = new Set();
+  for (const a of akce) {
+    if (!a.plan_id || hotovyServis(a, posledni)) continue;
+    const mista = a.mista?.length ? a.mista : (stavy.find((s) => s.plan.id === a.plan_id)?.plan.mista || []);
+    for (const m of mista) naplanovano.add(`${a.plan_id}|${m}`);
+  }
+  const lide = osoby.filter((o) => o.aktivni !== false);
+  const spravce = lide.find((o) => o.role === 'spravce') || null;
+  const smenyDne = new Map();
+  for (const s of smeny) {
+    if (!smenyDne.has(s.den)) smenyDne.set(s.den, new Set());
+    smenyDne.get(s.den).add(s.osoba_id);
+  }
+  const posledniSmena = smeny.reduce((m, s) => (s.den > m ? s.den : m), '');
+  const zatez = new Map();
+  const navrhy = new Map();
+  const cekaNaSmeny = [];
+  const kandidati = stavy
+    .filter((s) => s.plan.aktivni !== false && s.plan.typ !== 'potreba' && s.zbyvaDni != null && s.zbyvaDni <= horizont
+      && !naplanovano.has(`${s.plan.id}|${s.misto_id}`))
+    .sort((a, b) => a.zbyvaDni - b.zbyvaDni || (a.plan.poradi || 0) - (b.plan.poradi || 0));
+  for (const s of kandidati) {
+    const terminSkutecny = pridejDny(dnes, s.zbyvaDni);
+    const termin = s.zbyvaDni < 0 ? dnes : terminSkutecny;
+    const od = s.zbyvaDni < 0 ? dnes : [dnes, pridejDny(termin, -predem)].sort()[1];
+    const doDne = pridejDny(termin, skluz);
+    const smi = lide.filter((o) => smiNarocnost(o, s.plan.narocnost));
+    const jenSpravce = smi.every((o) => o.role === 'spravce');
+    if (!jenSpravce && od > posledniSmena) { cekaNaSmeny.push(s); continue; }
+    let nejlepsi = null;
+    for (let d = od; d <= doDne; d = pridejDny(d, 1)) {
+      const kdo = smi.filter((o) => smenyDne.get(d)?.has(o.id));
+      if (!kdo.length) continue;
+      const vzdalenost = Math.abs(rozdilDni(termin, d));
+      if (!nejlepsi || vzdalenost < nejlepsi.vzdalenost) nejlepsi = { den: d, kdo, vzdalenost };
+    }
+    let den = termin;
+    let osoba = spravce;
+    if (nejlepsi) {
+      den = nejlepsi.den;
+      osoba = [...nejlepsi.kdo].sort((a, b) => (a.role === 'spravce') - (b.role === 'spravce')
+        || (zatez.get(a.id) || 0) - (zatez.get(b.id) || 0)
+        || (UROVEN_NAROCNOSTI[a.opravneni] ?? 0) - (UROVEN_NAROCNOSTI[b.opravneni] ?? 0)
+        || String(a.jmeno).localeCompare(String(b.jmeno), 'cs'))[0];
+    }
+    if (osoba) zatez.set(osoba.id, (zatez.get(osoba.id) || 0) + 1);
+    const klic = `${s.plan.id}|${den}|${osoba?.id || ''}`;
+    if (!navrhy.has(klic)) {
+      navrhy.set(klic, { plan: s.plan, mista: [], den, osoba_id: osoba?.id || null, termin: terminSkutecny, posun: null, bezSmeny: !nejlepsi });
+    }
+    const n = navrhy.get(klic);
+    n.mista.push(s.misto_id);
+    if (terminSkutecny < n.termin) n.termin = terminSkutecny;
+    // Posun proti termínu (kladný = po termínu, záporný = dřív); u více míst ten nejhorší.
+    const posun = rozdilDni(terminSkutecny, den);
+    n.posun = n.posun == null ? posun : Math.max(n.posun, posun);
+  }
+  const vysledek = [...navrhy.values()].sort((a, b) => (a.den < b.den ? -1 : a.den > b.den ? 1 : 0)
+    || (a.plan.poradi || 0) - (b.plan.poradi || 0));
+  for (const n of vysledek) n.mista.sort((a, b) => n.plan.mista.indexOf(a) - n.plan.mista.indexOf(b));
+  return { navrhy: vysledek, cekaNaSmeny };
+}

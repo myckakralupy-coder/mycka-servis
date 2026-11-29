@@ -2,10 +2,10 @@
 // (dny i motohodiny podle tempa), servis jde naplánovat na den a člověka a hotový je, jakmile se zapíše
 // do servisní knihy. Směny plánuje správce, akci přidá každý (mění ji ten, kdo ji založil, a správce).
 import { h, panel, potvrd, toast, vyber, nahrad } from '../ui.js';
-import { hlavicka, obrazovka, pruhUkazky, stitekStavu } from './spolecne.js';
+import { hlavicka, obrazovka, pruhUkazky, stitekStavu, teckaNarocnosti } from './spolecne.js';
 import {
   dnyTydne, kalendarDni, hotovyServis, formatRozsah, minutySmeny, stavyPlanu, pridejDny, formatDatum, nazevDne, dnesISO,
-  formatZbyva, terminMth, okamzikVPraze, narocnost, smiNarocnost,
+  formatZbyva, terminMth, okamzikVPraze, narocnost, smiNarocnost, rozplanujServis,
 } from '../logika.js';
 
 const BARVY = ['#d0202e', '#1d4ed8', '#15803d', '#b45309', '#7c3aed', '#0e7490', '#be185d', '#4d7c0f'];
@@ -78,6 +78,8 @@ export async function obrazovkaKalendar(ctx) {
         filtry,
         tentoTyden ? null : h('a', { class: 'tl svetle', href: '#/kalendar' }, 'Dnes')),
       h('button', { class: 'tl plne velke', type: 'button', onclick: () => pridat(ctx, tentoTyden ? ctx.dnes : dny[0]) }, '+ Přidat do kalendáře'),
+      ctx.spravce ? h('button', { class: 'tl svetle plne', type: 'button', style: { marginTop: '10px' }, onclick: () => rozplanovatServis(ctx) },
+        '🔧 Rozplánovat servis do směn') : null,
       h('div', { class: 'mezera' }),
       seznam,
       ctx.spravce ? h('button', { class: 'tl svetle plne', type: 'button', onclick: () => kopirovatTyden(ctx, dny) },
@@ -375,6 +377,66 @@ async function formularAkce(ctx, { akce = null, den = ctx.dnes, servis = false, 
       plan_id: p ? p.id : null, mista: p ? mistaVyber.hodnoty() : [], osoba_id: kdo.hodnoty()[0] || null,
     });
     toast(jeServis ? `Naplánováno na ${kdyDen(datum.value, ctx.dnes)} 📅` : 'Uloženo do kalendáře 📅');
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+// ---------- Rozplánovat servis do směn (jen správce, Michal 29. 11.) ----------
+// Servis po termínu a do 14 dní dostane den, kdy má směnu někdo, kdo ho smí dělat. Termín se posune nejvýš o 2 dny.
+const HORIZONT_ROZPLANOVANI = 14;
+const pocetDni = (n) => `${n} ${n === 1 ? 'den' : n < 5 ? 'dny' : 'dní'}`;
+function poznamkaNavrhu(n) {
+  if (n.bezSmeny && narocnost(n.plan.narocnost).id !== 'cervena') return '⚠️ nikdo s oprávněním nemá v těch dnech směnu';
+  if (n.posun > 0) return `o ${pocetDni(n.posun)} po termínu`;
+  if (n.posun < 0) return `o ${pocetDni(-n.posun)} dřív`;
+  return null;
+}
+
+export async function rozplanovatServis(ctx) {
+  let vysledek;
+  try {
+    const [posledni, odecty, akce, smeny] = await Promise.all([
+      ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) }),
+      ctx.data.akce(pridejDny(ctx.dnes, -60), pridejDny(ctx.dnes, 180)),
+      ctx.data.smeny(ctx.dnes, pridejDny(ctx.dnes, HORIZONT_ROZPLANOVANI + 2)),
+    ]);
+    const stavy = stavyPlanu({
+      plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes, bliziSeDni: Number(ctx.zaklad.nastaveni.blizi_se_dni ?? 7),
+    });
+    vysledek = rozplanujServis({
+      stavy, smeny, osoby: ctx.zaklad.osoby, akce, posledni, dnes: ctx.dnes, horizont: HORIZONT_ROZPLANOVANI,
+    });
+  } catch (e) { ctx.chyba(e); return; }
+  const { navrhy, cekaNaSmeny } = vysledek;
+  const cekani = cekaNaSmeny.length
+    ? `Dalších ${cekaNaSmeny.length} ${cekaNaSmeny.length === 1 ? 'servis čeká' : 'servisů čeká'}, až budou zadané směny na další dny.` : null;
+  if (!navrhy.length) {
+    toast(cekani || 'Není co plánovat – servis na příštích 14 dní už je naplánovaný.');
+    return;
+  }
+  const zaskrtnuti = navrhy.map(() => h('input', { type: 'checkbox', checked: true, 'aria-label': 'Naplánovat' }));
+  const ok = await panel({
+    titulek: '🔧 Rozplánovat servis',
+    podtitulek: 'Podle směn a toho, kdo co smí dělat. Termín se posune nejvýš o 2 dny.',
+    obsah: (zavrit) => h('div', null,
+      h('ul', { class: 'seznam rozplanovani' }, navrhy.map((n, i) => h('li', null, h('label', { class: 'radek' },
+        zaskrtnuti[i],
+        h('div', { class: 'hlavni' },
+          h('div', { class: 'nazev' }, teckaNarocnosti(n.plan.narocnost), n.plan.nazev),
+          h('div', { class: 'vedlejsi' }, [kdyDen(n.den, ctx.dnes), n.osoba_id ? ctx.jmeno(n.osoba_id) : 'kdokoli', ctx.mistaText(n.mista)].join(' · ')),
+          poznamkaNavrhu(n) ? h('div', { class: 'vedlejsi', style: { color: 'var(--oranzova)', fontWeight: 600 } }, poznamkaNavrhu(n)) : null))))),
+      cekani ? h('p', { class: 'tlumene', style: { fontSize: '.9rem' } }, cekani) : null,
+      h('button', { class: 'tl plne velke', style: { width: '100%' }, onclick: () => zavrit(true) }, 'Naplánovat vybrané')),
+  });
+  if (!ok) return;
+  const vybrane = navrhy.filter((_, i) => zaskrtnuti[i].checked);
+  try {
+    for (const n of vybrane) {
+      await ctx.data.ulozAkci({
+        den: n.den, zacatek: null, konec: null, nazev: n.plan.nazev, popis: null, plan_id: n.plan.id, mista: n.mista, osoba_id: n.osoba_id,
+      });
+    }
+    toast(`Naplánováno: ${vybrane.length} 📅`);
     ctx.obnov();
   } catch (e) { ctx.chyba(e); }
 }

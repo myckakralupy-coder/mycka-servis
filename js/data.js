@@ -535,7 +535,7 @@ function ukazkaData(config) {
     p.narocnost ??= vychozi?.narocnost || 'zelena';
     if (p.navod_id === undefined) p.navod_id = vychozi?.navod_id ?? null;
   }
-  for (const o of st.osoby) o.opravneni ??= VYCHOZI_LIDE.find((x) => x.id === o.id)?.opravneni || 'zelena';
+  for (const o of st.osoby) o.opravneni ??= [...(zdroj?.osoby || []), ...VYCHOZI_LIDE].find((x) => x.id === o.id)?.opravneni || 'zelena';
   // Tržby, náklady a odvozy z Michalových tabulek; při novém převodu (verze) se ukázka tržeb načte znovu.
   if (st.trzbyVerze !== 2) {
     st.trzby = structuredClone(zdroj?.trzby || []);
@@ -731,8 +731,8 @@ function ukazkaData(config) {
     return [plan];
   };
   d.upravOsobu = async (id, zmeny) => { Object.assign(st.osoby.find((o) => o.id === id), zmeny); ulozit(); };
-  d.pridatOsobu = async ({ jmeno, email, role }) => {
-    st.osoby.push({ id: uuid(), jmeno, email, role, aktivni: true, opravneni: 'zelena' });
+  d.pridatOsobu = async ({ jmeno, email, role, opravneni = 'zelena' }) => {
+    st.osoby.push({ id: uuid(), jmeno, email, role, aktivni: true, opravneni });
     ulozit();
     return { heslo: 'ukazka-123' };
   };

@@ -2,7 +2,7 @@
 // Volá ji jen správce z appky (Více → Správa). Klíč service_role je jen tady na serveru Supabase
 // (proměnná SUPABASE_SERVICE_ROLE_KEY ji Supabase dává sám), v appce ani v repozitáři není.
 //
-// POST { akce: 'pridat', jmeno, email, role }  → { heslo }
+// POST { akce: 'pridat', jmeno, email, role, opravneni? }  → { heslo }   (opravneni: zelena | oranzova | cervena)
 // POST { akce: 'reset', osoba_id }              → { heslo }
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
@@ -70,6 +70,9 @@ Deno.serve(async (req) => {
       const jmeno = String(telo.jmeno || '').trim().slice(0, 60);
       const email = String(telo.email || '').trim().toLowerCase();
       const role = telo.role === 'spravce' ? 'spravce' : 'zamestnanec';
+      // Náročnost servisních úkonů, které smí dělat (správce smí vždy vše).
+      const opravneni = role === 'spravce' ? 'cervena'
+        : ['zelena', 'oranzova', 'cervena'].includes(telo.opravneni) ? telo.opravneni : 'zelena';
       if (!jmeno || !/^\S+@\S+\.\S+$/.test(email)) return chyba('Vyplň jméno a platný e-mail.');
       const heslo = docasneHeslo();
       let uzivatel;
@@ -80,7 +83,7 @@ Deno.serve(async (req) => {
         throw e;
       }
       try {
-        await rest('osoba', 'POST', { id: uzivatel.id, jmeno, email, role, aktivni: true, heslo_zmeneno: false });
+        await rest('osoba', 'POST', { id: uzivatel.id, jmeno, email, role, opravneni, aktivni: true, heslo_zmeneno: false });
       } catch (e) {
         await admin(`users/${uzivatel.id}`, 'DELETE').catch(() => {});
         throw e;

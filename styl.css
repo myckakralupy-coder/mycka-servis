@@ -163,6 +163,8 @@ a { color: var(--modra); }
 .stitek-narocnost.oranzova { background: var(--oranzova-bg); color: var(--oranzova); }
 .stitek-narocnost.cervena { background: var(--cervena-bg); color: var(--cervena); }
 .narocnost-radek { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; }
+.rozplanovani .radek { gap: 12px; align-items: flex-start; cursor: pointer; }
+.rozplanovani input[type=checkbox] { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--antracit); }
 .stitky { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- Seznamy ---------- */
