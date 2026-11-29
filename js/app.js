@@ -122,7 +122,7 @@ async function vykresli() {
   const moje = ++vykreslovani;
   ctx.dnes = dnesISO();
   if (!data.ja) {
-    koren.replaceChildren(await obrazovkaPrihlaseni(ctx, async () => { await nactiZaklad(); vykresli(); }));
+    koren.replaceChildren(await obrazovkaPrihlaseni(ctx, async () => { await nactiZaklad(); vykresli(); pripravOffline(); }));
     return;
   }
   if (!data.ja.heslo_zmeneno) {
@@ -158,8 +158,14 @@ data.priZmene(() => {
   else if (pruh) pruh.remove();
   else if (novy) koren.prepend(novy);
 });
+// Bez signálu: po startu a po návratu signálu stáhnout do telefonu vše potřebné (nejvýš jednou za 30 minut).
+function pripravOffline() {
+  if (data.ja && navigator.onLine !== false) data.pripravOffline?.().catch(() => {});
+}
+window.addEventListener('online', pripravOffline);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && data.ja) {
+    pripravOffline();
     data.fronta.odesli();
     if (dnesISO() !== ctx.dnes) vykresli();
     else zkontrolujHlaseni(ctx, { hned: true });
@@ -173,6 +179,7 @@ setInterval(() => { if (document.visibilityState === 'visible' && data.ja) zkont
   await data.obnovit();
   vykresli();
   data.fronta.odesli();
+  setTimeout(pripravOffline, 4000);
 })();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

@@ -3,6 +3,7 @@
 import { klient, ChybaSite, ChybaApi } from './supabase.js';
 import { MISTA, PLANY, RUTINA, NASTAVENI, KAMERY } from './vychozi.js';
 import { fotkaNavodu as fotkaZDatabaze } from './fotky-navodu.js';
+import { ulozFotku, fotkaZFronty, smazFotku } from './fotky-fronta.js';
 import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
@@ -67,21 +68,204 @@ function supabaseData({ url, klic }) {
   const posluchaci = new Set();
   const oznam = () => posluchaci.forEach((f) => f());
 
-  // Čtení: ze sítě, bez signálu z uložené kopie.
+  // ---------- Bez signálu (Michal 29. 11.: „udělej appku offline“) ----------
+  // Každé čtení se uloží do telefonu pod klíčem dotazu. Pro „rodinu“ dotazů (část klíče před první tečkou)
+  // se pamatuje posledních pár klíčů, takže bez signálu jde použít i kopie jiného rozsahu (směny z širšího stažení,
+  // odečty od jiného dne…) vyfiltrovaná na to, co se chce. Zápisy čekající ve frontě se do výsledku hned promítnou.
+  const MAX_KOPII = 8;
+  function ulozKopii(klic, v) {
+    uloz(`mycka.cache.${klic}`, v);
+    const index = nacti('mycka.cache.index', {});
+    const rodina = klic.split('.')[0];
+    const klice = [...(index[rodina] || []).filter((k) => k !== klic), klic];
+    while (klice.length > MAX_KOPII) {
+      const stary = klice.shift();
+      try { localStorage.removeItem(`mycka.cache.${stary}`); } catch { /* bez úložiště */ }
+    }
+    index[rodina] = klice;
+    uloz('mycka.cache.index', index);
+  }
+
+  const mezi = (x, od, do_) => Boolean(x) && (!od || x >= od) && (!do_ || x <= do_);
+  // Jak z jiné uložené kopie (stejné nebo příbuzné rodiny) odpovědět na dotaz, který v telefonu uložený není.
+  const NAHRADY = {
+    odecty: { z: ['odecty'], f: (v, [od]) => v.filter((r) => mezi(r.datum, od || null)) },
+    zaznamy: { z: ['zaznamy'], f: (v) => v },
+    zaznamyOd: { z: ['zaznamyOd', 'zaznamy'], f: (v, [od, do_]) => v.filter((r) => mezi(r.datum, od, do_)).sort((a, b) => (a.datum < b.datum ? -1 : 1)) },
+    rutina: { z: ['rutinaOd'], f: (v, [den]) => v.filter((r) => r.den === den), prazdne: true },
+    rutinaOd: { z: ['rutinaOd'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
+    rutinaDen: { z: ['rutinaDny'], f: (v, [den]) => v.filter((r) => r.den === den), prazdne: true },
+    rutinaDny: { z: ['rutinaDny'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
+    smeny: { z: ['smeny'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
+    akce: { z: ['akce'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
+    dochazka: { z: ['dochazka'], f: (v, [kdo, od]) => v.filter((r) => (kdo === 'vse' || r.osoba_id === kdo) && mezi(r.den, od)) },
+    ukoly: { z: ['ukoly'], f: (v, [vsechny]) => (vsechny === 'true' ? v : v.filter((u) => u.stav !== 'hotovo')) },
+    hlaseni: { prazdne: true },
+    pohyby: { prazdne: true },
+    trzbaHistorie: { prazdne: true },
+  };
+  function nahrada(klic) {
+    const [rodina, ...par] = klic.split('.');
+    const n = NAHRADY[rodina];
+    if (!n) return null;
+    const index = nacti('mycka.cache.index', {});
+    for (const zdroj of n.z || []) {
+      for (const k of [...(index[zdroj] || [])].reverse()) {
+        const v = nacti(`mycka.cache.${k}`);
+        if (Array.isArray(v)) return n.f(v, par);
+      }
+    }
+    return n.prazdne ? [] : null;
+  }
+
+  // Zápisy ve frontě se ukazují tak, jako by už prošly (s příznakem vFronte), dokud neodejdou.
+  const ja = () => d.ja?.id || null;
+  const zFronty = (fronta, typ) => fronta.filter((p) => p.typ === typ);
+  const nahradRadek = (seznam, radek, shoda) => [...seznam.filter((x) => !shoda(x)), radek];
+  const sestupne = (k) => (a, b) => (a[k] < b[k] ? 1 : a[k] > b[k] ? -1 : 0);
+  const vzestupne = (k) => (a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0);
+  const zaznamyZFronty = (fronta) => zFronty(fronta, 'ulozZaznam').map((p) => ({
+    plan_id: null, ukol_id: null, nazev: null, mista: [], mth: null, mth_odhad: false, naklady: null, poznamka: null, fotky: [],
+    ...p.args, provedl: ja(), zapsano: p.cas, vFronte: true }));
+  const podleId = (seznam, fronta, ulozit, smazat, novy, patri = () => true) => {
+    let vysl = [...seznam];
+    for (const p of fronta) {
+      if (p.typ === ulozit && patri(p.args)) {
+        const stary = vysl.find((x) => x.id === p.args.id);
+        vysl = nahradRadek(vysl, { ...(stary || novy(p)), ...p.args, vFronte: true }, (x) => x.id === p.args.id);
+      } else if (p.typ === smazat) vysl = vysl.filter((x) => x.id !== p.args.id);
+    }
+    return vysl;
+  };
+  function rutinaZFronty(v, fronta, patri) {
+    let vysl = v;
+    const shoda = (a) => (x) => x.den === a.den && x.polozka_id === a.polozka_id && (x.misto_id || 'mycka') === (a.misto_id || 'mycka');
+    for (const p of fronta) {
+      if (p.typ === 'ulozRutinu') {
+        for (const r of [].concat(p.args)) {
+          if (!patri(r)) continue;
+          vysl = nahradRadek(vysl, { vysledek: 'ok', poznamka: null, ukol_id: null, misto_id: 'mycka', ...r,
+            zapsal: ja(), zapsano: r.odklik || p.cas, vFronte: true }, shoda(r));
+        }
+      } else if (p.typ === 'smazRutinu' && patri(p.args)) {
+        vysl = vysl.filter((x) => !shoda(p.args)(x));
+      }
+    }
+    return vysl;
+  }
+  const PREKRYTI = {
+    zaznamy: (v, fr) => [...zaznamyZFronty(fr).filter((z) => !v.some((x) => x.id === z.id)), ...v]
+      .sort((a, b) => sestupne('datum')(a, b) || sestupne('zapsano')(a, b)),
+    zaznamyOd: (v, fr, [od, do_]) => [...v, ...zaznamyZFronty(fr).filter((z) => mezi(z.datum, od, do_) && !v.some((x) => x.id === z.id))]
+      .sort(vzestupne('datum')),
+    posledni: (v, fr) => {
+      let vysl = v;
+      for (const z of zaznamyZFronty(fr)) {
+        if (!z.plan_id) continue;
+        for (const m of z.mista) {
+          const stary = vysl.find((p) => p.plan_id === z.plan_id && p.misto_id === m);
+          if (stary && stary.datum > z.datum) continue;
+          vysl = nahradRadek(vysl, { plan_id: z.plan_id, misto_id: m, datum: z.datum, mth: z.mth, provedl: z.provedl, zaznam_id: z.id, vFronte: true },
+            (p) => p.plan_id === z.plan_id && p.misto_id === m);
+        }
+      }
+      return vysl;
+    },
+    odecty: (v, fr, [od]) => {
+      let vysl = v;
+      for (const p of zFronty(fr, 'ulozOdecty')) {
+        for (const r of [].concat(p.args)) {
+          if (od && r.datum < od) continue;
+          vysl = nahradRadek(vysl, { fotky: [], ...r, zapsal: ja(), vFronte: true }, (x) => x.misto_id === r.misto_id && x.datum === r.datum);
+        }
+      }
+      return vysl.sort(vzestupne('datum'));
+    },
+    ukoly: (v, fr, [vsechny]) => {
+      let vysl = [...v];
+      for (const p of fr) {
+        if (p.typ === 'ulozUkol' && !vysl.some((u) => u.id === p.args.id)) {
+          vysl.push({ stav: 'otevreno', druh: 'zavada', mista: [], fotky: [], urgentni: false, popis: null, od_zakaznika: false,
+            ...p.args, zalozil: ja(), zalozeno: p.cas, vFronte: true });
+        } else if (p.typ === 'zmenUkol') {
+          vysl = vysl.map((u) => (u.id === p.args.id ? { ...u, ...p.args.zmeny, vFronte: true } : u));
+        }
+      }
+      if (vsechny !== 'true') vysl = vysl.filter((u) => u.stav !== 'hotovo');
+      return vysl.sort((a, b) => Number(Boolean(b.urgentni)) - Number(Boolean(a.urgentni)) || sestupne('zalozeno')(a, b));
+    },
+    rutina: (v, fr, [den]) => rutinaZFronty(v, fr, (r) => r.den === den),
+    rutinaOd: (v, fr, [od, do_]) => rutinaZFronty(v, fr, (r) => mezi(r.den, od, do_)),
+    rutinaDen: (v, fr, [den]) => {
+      const r = zFronty(fr, 'ulozDenRutiny').map((p) => p.args).filter((x) => x.den === den).at(-1);
+      return r ? [{ ...(v[0] || {}), ...r, vFronte: true }] : v;
+    },
+    rutinaDny: (v, fr, [od, do_]) => {
+      let vysl = v;
+      for (const r of zFronty(fr, 'ulozDenRutiny').map((p) => p.args).filter((x) => mezi(x.den, od, do_))) {
+        vysl = nahradRadek(vysl, { ...(vysl.find((x) => x.den === r.den) || {}), ...r, vFronte: true }, (x) => x.den === r.den);
+      }
+      return vysl.sort(sestupne('den'));
+    },
+    nakup: (v, fr) => podleId(v, fr, 'pridejNakup', 'smazNakup', (p) => ({ stav: 'k_nakupu', kategorie: 'dil', urgentni: false, zalozil: ja(), zalozeno: p.cas }))
+      .map((n) => {
+        const zmeny = zFronty(fr, 'zmenNakup').filter((p) => p.args.id === n.id).map((p) => p.args.zmeny);
+        return zmeny.length ? Object.assign({ ...n, vFronte: true }, ...zmeny) : n;
+      })
+      .sort(sestupne('zalozeno')),
+    smeny: (v, fr, [od, do_]) => podleId(v, fr, 'ulozSmenu', 'smazSmenu', () => ({ poznamka: null }), (s) => mezi(s.den, od, do_))
+      .sort((a, b) => vzestupne('den')(a, b) || vzestupne('zacatek')(a, b)),
+    akce: (v, fr, [od, do_]) => podleId(v, fr, 'ulozAkci', 'smazAkci', (p) => ({ mista: [], plan_id: null, osoba_id: null, popis: null,
+      zalozil: ja(), zalozeno: p.cas }), (a) => mezi(a.den, od, do_))
+      .sort((a, b) => vzestupne('den')(a, b) || String(a.zacatek || '').localeCompare(String(b.zacatek || ''))),
+    kontakty: (v, fr) => podleId(v, fr, 'ulozKontakt', 'smazKontakt', () => ({})),
+    dily: (v, fr) => podleId(v, fr, 'ulozDil', null, () => ({ aktivni: true }))
+      .map((x) => {
+        const zmena = zFronty(fr, 'skladPohyb').filter((p) => p.args.dil === x.id).reduce((s, p) => s + Number(p.args.zmena || 0), 0);
+        return zmena ? { ...x, skladem: Number(x.skladem || 0) + zmena, vFronte: true } : x;
+      }),
+    posypy: (v, fr) => podleId(v, fr, 'zapisPosyp', 'zrusPosyp', () => ({ zapsal: ja() })).sort(sestupne('kdy')),
+    dochazka: (v, fr, [kdo, od]) => {
+      if (kdo !== 'vse' && kdo !== ja()) return v;
+      let vysl = [...v];
+      for (const p of zFronty(fr, 'dochazkaAkce')) {
+        const cas = p.args.cas;
+        const den = dnesISO(new Date(cas));
+        if (od && den < od) continue;
+        const otevreny = vysl.filter((u) => u.osoba_id === ja() && !u.odchod).sort(sestupne('prichod'))[0];
+        if (p.args.akce === 'prichod' && !otevreny) {
+          vysl.push({ id: `fronta-${p.id}`, osoba_id: ja(), den, prichod: cas, odchod: null, odeslano: {}, vFronte: true });
+        } else if (p.args.akce === 'odchod' && otevreny) {
+          vysl = vysl.map((u) => (u === otevreny ? { ...u, odchod: cas, vFronte: true } : u));
+        }
+      }
+      return vysl.sort(sestupne('prichod'));
+    },
+  };
+  function prekryj(klic, v) {
+    if (!Array.isArray(v)) return v;
+    const fronta = nacti('mycka.fronta', []);
+    if (!fronta.length) return v;
+    const [rodina, ...par] = klic.split('.');
+    const f = PREKRYTI[rodina];
+    return f ? f(v, fronta, par) : v;
+  }
+
+  // Čtení: ze sítě, bez signálu z uložené kopie (případně náhrady); čekající zápisy se promítnou vždy.
   async function cti(klic, fn) {
+    let v;
     try {
-      const v = await fn();
-      uloz(`mycka.cache.${klic}`, v);
+      v = await fn();
+      ulozKopii(klic, v);
       d.offline = false;
-      return v;
     } catch (e) {
       if (!(e instanceof ChybaSite)) throw e;
       d.offline = true;
       oznam();
-      const v = nacti(`mycka.cache.${klic}`);
+      v = nacti(`mycka.cache.${klic}`) ?? nahrada(klic);
       if (v == null) throw e;
-      return v;
     }
+    return prekryj(klic, v);
   }
 
   // Zápisy, které umí počkat na signál.
@@ -142,13 +326,35 @@ function supabaseData({ url, klic }) {
 
   let synchronizuji = false;
   d.fronta = {
-    pocet: () => nacti('mycka.fronta', []).length,
+    pocet: () => nacti('mycka.fronta', []).length + nacti('mycka.fronta.fotky', []).length,
     chyby: () => nacti('mycka.fronta.chyby', []),
     zahodChyby: () => uloz('mycka.fronta.chyby', []),
     async odesli() {
       if (synchronizuji || !d.ja) return;
       synchronizuji = true;
       try {
+        // Nejdřív fotky pořízené bez signálu, ať zápisy, které na ně odkazují, mají hned obrázek.
+        let fotky = nacti('mycka.fronta.fotky', []);
+        while (fotky.length) {
+          const cesta = fotky[0];
+          const blob = await fotkaZFronty(cesta);
+          if (blob) {
+            try {
+              await sb.nahraj('fotky', cesta, blob);
+            } catch (e) {
+              if (e instanceof ChybaSite) break;
+              // Už nahraná (odpověď se předtím ztratila) není chyba.
+              if (!/exist|duplicate/i.test(e.message)) {
+                uloz('mycka.fronta.chyby', [...nacti('mycka.fronta.chyby', []),
+                  { id: uuid(), typ: 'fotka', args: { cesta }, cas: new Date().toISOString(), chyba: e.message }]);
+              }
+            }
+          }
+          await smazFotku(cesta);
+          fotky = nacti('mycka.fronta.fotky', []).filter((c) => c !== cesta);
+          uloz('mycka.fronta.fotky', fotky);
+        }
+        if (fotky.length) { d.offline = true; return; }
         let fronta = nacti('mycka.fronta', []);
         while (fronta.length) {
           const polozka = fronta[0];
@@ -393,12 +599,51 @@ function supabaseData({ url, klic }) {
   d.upravOsobu = (id, zmeny) => sb.update('osoba', `id=eq.${id}`, zmeny);
   d.pridatOsobu = (o) => sb.funkce('sprava-lidi', { akce: 'pridat', ...o });
   d.resetHesla = (osoba_id) => sb.funkce('sprava-lidi', { akce: 'reset', osoba_id });
+  // Bez signálu se fotka uloží v telefonu a nahraje se při synchronizaci pod stejnou cestou (zápis ji má hned).
   d.nahrajFotky = async (bloby, slozka) => {
     const cesty = [];
-    for (const b of bloby) cesty.push(await sb.nahraj('fotky', `${slozka}/${dnesISO()}-${uuid()}.jpg`, b));
+    for (const b of bloby) {
+      const cesta = `${slozka}/${dnesISO()}-${uuid()}.jpg`;
+      try {
+        cesty.push(await sb.nahraj('fotky', cesta, b));
+      } catch (e) {
+        if (!(e instanceof ChybaSite)) throw e;
+        await ulozFotku(cesta, b);
+        uloz('mycka.fronta.fotky', [...nacti('mycka.fronta.fotky', []), cesta]);
+        d.offline = true;
+        oznam();
+        cesty.push(cesta);
+      }
+    }
     return cesty;
   };
-  d.urlFotky = (cesta) => sb.podepsanaUrl('fotky', cesta);
+  const nahledy = new Map();
+  d.urlFotky = async (cesta) => {
+    if (nacti('mycka.fronta.fotky', []).includes(cesta)) {
+      const blob = await fotkaZFronty(cesta);
+      if (blob) {
+        if (!nahledy.has(cesta)) nahledy.set(cesta, URL.createObjectURL(blob));
+        return nahledy.get(cesta);
+      }
+    }
+    return sb.podepsanaUrl('fotky', cesta);
+  };
+
+  // Předem stáhnout, co je potřeba bez signálu (po startu se signálem, nejvýš jednou za 30 minut):
+  // široké rozsahy, ze kterých se bez signálu odpoví i na užší dotazy obrazovek.
+  d.pripravOffline = async () => {
+    if (!d.ja || nacti('mycka.offline.pripraveno', 0) > Date.now() - 30 * 60e3) return;
+    const dnes = dnesISO();
+    const vysledky = await Promise.allSettled([
+      d.zaklad(), d.posledni(), d.odecty({ od: pridejDny(dnes, -400) }), d.ukoly(), d.ukoly({ vsechny: true }),
+      d.zaznamy({ limit: 120 }), d.zaznamyOd(pridejDny(dnes, -62), dnes),
+      d.rutina(dnes), d.rutinaDen(dnes), d.rutinaOd(pridejDny(dnes, -31), dnes), d.rutinaDny(pridejDny(dnes, -62), dnes),
+      d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)),
+      d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
+      d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
+    ]);
+    if (!d.offline && vysledky.every((r) => r.status === 'fulfilled')) uloz('mycka.offline.pripraveno', Date.now());
+  };
 
   if (typeof window !== 'undefined') {
     window.addEventListener('online', () => d.fronta.odesli());
@@ -575,6 +820,7 @@ function ukazkaData(config) {
   };
   d.odhlasit = async () => { d.ja = null; uloz(KLIC_JA, null); };
   d.nastavitHeslo = async () => {};
+  d.pripravOffline = async () => {};
   d.zmenitHeslo = async () => {};
   d.reset = () => {
     try { localStorage.removeItem(KLIC); localStorage.removeItem(KLIC_JA); } catch { /* bez úložiště */ }

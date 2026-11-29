@@ -1,0 +1,131 @@
+// Testy režimu bez signálu (ostrá datová vrstva proti falešnému Supabase): náhrady z kopií, čekající zápisy
+// vidět hned v seznamech, fotky bez signálu ve frontě a jejich odeslání, úklid starých kopií.
+const uloziste = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (uloziste.has(k) ? uloziste.get(k) : null),
+  setItem: (k, v) => uloziste.set(k, String(v)),
+  removeItem: (k) => uloziste.delete(k),
+  key: (i) => [...uloziste.keys()][i] ?? null,
+  get length() { return uloziste.size; },
+};
+
+const JA = '00000000-0000-4000-8000-000000000007';
+localStorage.setItem('mycka.relace', JSON.stringify({ access_token: 't', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 36000, user: { id: JA, email: 'ja@test' } }));
+
+// Falešný server: tabulky v paměti, filtry se ignorují (testy hlídají práci s kopiemi, ne PostgREST).
+let signal = true;
+const tabulky = {
+  osoba: [{ id: JA, jmeno: 'Já', email: 'ja@test', role: 'zamestnanec', aktivni: true, heslo_zmeneno: true, opravneni: 'zelena' }],
+  smena: [{ id: 's1', osoba_id: JA, den: '2026-11-30', zacatek: '08:00:00', konec: '16:00:00' },
+    { id: 's2', osoba_id: JA, den: '2026-12-08', zacatek: '08:00:00', konec: '16:00:00' }],
+  zaznam: [{ id: 'z1', plan_id: 'prasek', mista: ['box1'], datum: '2026-09-17', zapsano: '2026-09-17T12:00:00Z', fotky: [] }],
+  plan_posledni: [{ plan_id: 'prasek', misto_id: 'box1', datum: '2026-09-17', mth: null, provedl: null, zaznam_id: 'z1' }],
+  ukol: [{ id: 'u1', nazev: 'Stará závada', stav: 'otevreno', urgentni: false, zalozeno: '2026-11-01T10:00:00Z', mista: [] }],
+  dochazka: [],
+  rutina_zapis: [],
+};
+const prijato = [];
+globalThis.fetch = async (adresa, moznosti = {}) => {
+  if (!signal) throw new TypeError('Failed to fetch');
+  const u = new URL(adresa);
+  const metoda = moznosti.method || 'GET';
+  prijato.push(`${metoda} ${u.pathname}`);
+  const odpoved = (telo, status = 200) => new Response(JSON.stringify(telo), { status, headers: { 'Content-Type': 'application/json' } });
+  if (u.pathname.startsWith('/storage/v1/object/fotky/')) return odpoved({ Key: u.pathname });
+  const m = u.pathname.match(/^\/rest\/v1\/(?:rpc\/)?(\w+)/);
+  if (!m) return odpoved({ message: 'neznámé' }, 404);
+  if (u.pathname.includes('/rpc/')) return odpoved(m[1] === 'dochazka_akce' ? { id: 'd-server', osoba_id: JA } : null);
+  if (metoda === 'GET') return odpoved(structuredClone(tabulky[m[1]] || []));
+  if (metoda === 'POST') {
+    const radky = [].concat(JSON.parse(moznosti.body));
+    tabulky[m[1]] = [...(tabulky[m[1]] || []), ...radky];
+    return odpoved(radky);
+  }
+  return odpoved([]);
+};
+
+const { vytvorData } = await import('../js/data.js');
+const d = vytvorData({ supabaseUrl: 'https://test.supabase.co', supabaseKlic: 'anon' });
+
+let chyb = 0;
+let ok = 0;
+const over = (popis, je, ma) => {
+  const a = JSON.stringify(je);
+  const b = JSON.stringify(ma);
+  if (a === b) { ok += 1; return; }
+  chyb += 1;
+  console.log(`✗ ${popis}\n   je:     ${a}\n   má být: ${b}`);
+};
+
+await d.obnovit();
+over('přihlášený člověk', d.ja?.id, JA);
+
+// 1) Se signálem se uloží široké kopie.
+await d.smeny('2026-11-16', '2026-12-31');
+await d.zaznamy({ limit: 120 });
+await d.posledni();
+await d.ukoly();
+await d.dochazka({ osoba_id: JA, od: '2026-10-01' });
+
+// 2) Bez signálu: jiný rozsah směn se vezme z širší kopie a vyfiltruje.
+signal = false;
+const smeny = await d.smeny('2026-11-30', '2026-12-06');
+over('směny jiného týdne z širší kopie', smeny.map((s) => s.id), ['s1']);
+over('bez signálu se to pozná', d.offline, true);
+over('dnešní rutina bez kopie = zatím nic', await d.rutina('2026-11-30'), []);
+let chyba = null;
+try { await d.kontakty(); } catch (e) { chyba = e.name; }
+over('kontakty bez jediné kopie → chyba sítě (obrazovka řekne, že nic uloženého není)', chyba, 'ChybaSite');
+
+// 3) Zápis bez signálu je hned vidět v knize, v posledním úkonu (K řešení) i v rutině.
+const [z] = await d.ulozZaznam({ plan_id: 'prasek', mista: ['box1', 'box2'], datum: '2026-11-29', nazev: null });
+over('úkon čeká ve frontě', z.vFronte, true);
+const kniha = await d.zaznamy({ limit: 120 });
+over('úkon je hned v knize nahoře', [kniha[0].id === z.id, kniha[0].provedl === JA, kniha.length], [true, true, 2]);
+const posl = await d.posledni();
+over('K řešení počítá s novým úkonem', posl.filter((p) => p.plan_id === 'prasek').map((p) => [p.misto_id, p.datum]).sort(),
+  [['box1', '2026-11-29'], ['box2', '2026-11-29']]);
+await d.ulozRutinu({ den: '2026-11-30', polozka_id: 'tlak', misto_id: 'box1', vysledek: 'ok', poznamka: null, ukol_id: null, odklik: '2026-11-30T07:00:00Z' });
+over('odškrtnutá rutina je vidět i po návratu na obrazovku', (await d.rutina('2026-11-30')).map((r) => [r.polozka_id, r.misto_id, r.vFronte]),
+  [['tlak', 'box1', true]]);
+await d.smazRutinu({ den: '2026-11-30', polozka_id: 'tlak', misto_id: 'box1' });
+over('zrušené odškrtnutí zmizí', await d.rutina('2026-11-30'), []);
+
+// 4) Závada bez signálu a její vyřešení.
+const [u] = await d.ulozUkol({ nazev: 'Box 2 teče', druh: 'zavada', mista: ['box2'], urgentni: true, popis: null, fotky: [] });
+over('nová závada je hned v seznamu (urgentní nahoře)', (await d.ukoly()).map((x) => x.nazev), ['Box 2 teče', 'Stará závada']);
+await d.zmenUkol(u.id, { stav: 'hotovo' });
+over('vyřešená zmizí z otevřených', (await d.ukoly()).map((x) => x.nazev), ['Stará závada']);
+
+// 5) Docházka bez signálu.
+await d.dochazkaAkce('prichod');
+let useky = await d.dochazka({ osoba_id: JA, od: '2026-10-01' });
+over('příchod bez signálu = běžící úsek', [useky.length, useky[0].odchod, useky[0].vFronte], [1, null, true]);
+await d.dochazkaAkce('odchod');
+useky = await d.dochazka({ osoba_id: JA, od: '2026-10-01' });
+over('odchod bez signálu úsek uzavře', [useky.length, Boolean(useky[0].odchod)], [1, true]);
+
+// 6) Fotka bez signálu: cesta hned, náhled z telefonu, nahraje se při synchronizaci.
+const [cesta] = await d.nahrajFotky([new Blob(['jpeg'], { type: 'image/jpeg' })], 'servis');
+over('fotka dostane cestu i bez signálu', /^servis\/\d{4}-\d{2}-\d{2}-[0-9a-f-]{36}\.jpg$/.test(cesta), true);
+over('náhled fotky z telefonu', (await d.urlFotky(cesta)).startsWith('blob:'), true);
+const cekaPred = d.fronta.pocet();
+over('ve frontě čeká 7 zápisů a 1 fotka', cekaPred, 8);
+
+// 7) Signál je zpět: fotky jdou první, pak zápisy; fronta je prázdná a nic se neztratilo.
+signal = true;
+prijato.length = 0;
+await d.fronta.odesli();
+over('fronta je prázdná', d.fronta.pocet(), 0);
+over('nejdřív fotka, pak zápisy', prijato[0], `POST /storage/v1/object/fotky/${cesta}`);
+over('úkon dorazil na server', tabulky.zaznam.some((x) => x.id === z.id), true);
+over('bez chyb', d.fronta.chyby(), []);
+
+// 8) Úklid: z jedné rodiny se drží nejvýš 8 kopií.
+for (let i = 1; i <= 10; i++) await d.rutina(`2026-12-${String(i).padStart(2, '0')}`);
+const kopie = [...uloziste.keys()].filter((k) => k.startsWith('mycka.cache.rutina.'));
+over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.includes('mycka.cache.rutina.2026-12-01'), kopie.includes('mycka.cache.rutina.2026-12-10')],
+  [8, false, true]);
+
+console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
+if (chyb) process.exitCode = 1;
