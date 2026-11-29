@@ -22,7 +22,7 @@ insert into public.plan (id, nazev, typ, interval_hodnota, soucet_boxu, mista, p
   ('jimka_kontrola', 'Kontrola jímky', 'dny', 60, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 50, true, null),
   ('sitko_cerpadlo', 'Čištění sítka u čerpadla', 'dny', 60, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 60, true, null),
   ('prasek', 'Čištění nádoby na prášek a šneků', 'dny', 65, false, array['box1', 'box2', 'box3', 'box4', 'box5']::text[], 70, true, 'Čištění dávkovačů je součást vážení prášku.'),
-  ('vys_kontrola', 'Kontrola vysavače', 'dny', 60, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 80, true, null),
+  ('vys_kontrola', 'Kontrola vysavače', 'dny', 60, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 80, false, null),
   ('vys_filtr', 'Praní filtru vysavače', 'dny', 25, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 90, true, null),
   ('vys_kos', 'Vysypání koše vysavače', 'dny', 36, false, array['vys1', 'vys2', 'vys3', 'vys4']::text[], 100, true, null),
   ('lapol', 'Kontrola lapolu a sedimentační nádrže', 'dny', 182, false, array['mycka']::text[], 110, true, null),

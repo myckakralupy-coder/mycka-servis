@@ -50,7 +50,8 @@ export const PLANY = [
   p('jimka_kontrola', 'Kontrola jímky', 'dny', 60, B, 50),
   p('sitko_cerpadlo', 'Čištění sítka u čerpadla', 'dny', 60, B, 60),
   p('prasek', 'Čištění nádoby na prášek a šneků', 'dny', 65, B, 70, 'Čištění dávkovačů je součást vážení prášku.'),
-  p('vys_kontrola', 'Kontrola vysavače', 'dny', 60, V, 80),
+  // Vypnuto Michalem 29. 11. 2026 (zmizí z K řešení, zápisy v servisní knize zůstanou; jde zase zapnout ve Správě plánu).
+  { ...p('vys_kontrola', 'Kontrola vysavače', 'dny', 60, V, 80), aktivni: false },
   p('vys_filtr', 'Praní filtru vysavače', 'dny', 25, V, 90),
   p('vys_kos', 'Vysypání koše vysavače', 'dny', 36, V, 100),
   p('lapol', 'Kontrola lapolu a sedimentační nádrže', 'dny', 182, ['mycka'], 110),
