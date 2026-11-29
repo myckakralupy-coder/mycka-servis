@@ -2,9 +2,11 @@
 import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
 import {
   kReseni, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
-  posledniDenOdectu, nazevDne, formatCas, hotovyServis, formatRozsah,
+  posledniDenOdectu, nazevDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti,
 } from '../logika.js';
-import { hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu } from './spolecne.js';
+import {
+  hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
+} from './spolecne.js';
 import { nactiStavy } from './dnes.js';
 import { naplanovatServis, kdyDen } from './kalendar.js';
 import { kartaZarizeni, tlacitkaZavady, vypnout, zapnout, mimoProvoz, zarizeniZavady } from './odstavky.js';
@@ -96,28 +98,42 @@ function kartaMotohodin(ctx, odecty) {
       posledni.map((x) => h('span', { class: 'stitek' }, `${ctx.misto(x.b)}: ${cislo(x.o.mth)}`))) : null);
 }
 
+/** Úkon nad oprávnění: upozornění pro zaměstnance (správce smí vše). */
+function pruhOpravneni(hlidani, narocnostUkonu) {
+  if (!hlidani) return null;
+  const barva = narocnost(narocnostUkonu).jaky;
+  return hlidani === 'blokovat'
+    ? h('div', { class: 'pruh chyba' }, '🔒', h('div', null, h('b', null, `Tenhle úkon je ${barva}.`),
+      ' Na ten ještě nemáš oprávnění – udělá ho správce nebo zaškolený kolega.'))
+    : h('div', { class: 'pruh varovani' }, '⚠️', h('div', null, h('b', null, `Tenhle úkon je ${barva} a nemáš na něj zaškolení.`),
+      ' Když ho přesto uděláš, zápis se uloží a správce uvidí, že ho dělal někdo bez zaškolení.'));
+}
+
 function kartaPlanu(ctx, p, stavy, otevrena, naplanovane = []) {
   const nejnalehavejsi = stavy[0];
   const naRade = stavy.filter((s) => NA_RADE.includes(s.stav));
+  const hlidani = hlidaniNarocnosti(ctx.ja, p.narocnost, ctx.zaklad.nastaveni);
   const zapsat = `#/servis/zapsat?plan=${p.id}&mista=${(naRade.length ? naRade : stavy).map((s) => s.misto_id).join(',')}`;
   return h('details', { class: `karta sekce-rutiny plan${p.aktivni === false ? ' vypnuty' : ''}`, open: otevrena },
     h('summary', null,
       h('div', { style: { flex: 1 } },
-        h('div', null, p.nazev),
+        h('div', null, teckaNarocnosti(p.narocnost), p.nazev),
         h('div', { class: 'tlumene', style: { fontWeight: 500, fontSize: '.88rem' } },
           p.aktivni === false ? 'vypnutý' : `${popisIntervalu(p)} · ${stavy.length} ${stavy.length === 1 ? 'místo' : stavy.length < 5 ? 'místa' : 'míst'}`),
         naplanovane.length ? h('div', { class: 'naplanovano-radek' }, `📅 naplánováno ${kdyDen(naplanovane[0].den, ctx.dnes)}`
           + `${naplanovane[0].osoba_id ? ` · ${ctx.jmeno(naplanovane[0].osoba_id)}` : ''}`) : null),
       nejnalehavejsi ? h('span', { class: 'pocet' }, stitekStavu(nejnalehavejsi)) : null),
     h('div', { class: 'sekce-obsah' },
+      h('div', { class: 'narocnost-radek' }, stitekNarocnosti(p.narocnost), odkazNavodu(p)),
       p.postup ? h('p', { class: 'popis', style: { marginBottom: '6px' } }, p.postup) : null,
+      pruhOpravneni(hlidani, p.narocnost),
       naplanovane.map((a) => h('a', { class: 'naplanovano', href: `#/kalendar?tyden=${a.den}` },
         h('span', { 'aria-hidden': 'true' }, '📅'),
         h('span', null, h('b', null, `Naplánováno ${kdyDen(a.den, ctx.dnes)}${a.zacatek ? ` ${formatRozsah(a.zacatek, a.konec)}` : ''}`),
           ` · ${ctx.mistaText(a.mista)}${a.osoba_id ? ` · ${ctx.jmeno(a.osoba_id)}` : ''}`))),
       kartaMist(ctx, stavy),
       h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
-        p.aktivni === false ? null : naRade.length
+        p.aktivni === false || hlidani === 'blokovat' ? null : naRade.length
           ? h('a', { class: 'tl zelene', href: zapsat }, '✓ Hotovo – zapsat')
           : h('a', { class: 'tl svetle', href: zapsat }, 'Zapsat úkon'),
         p.aktivni === false ? null : h('button', {
@@ -270,7 +286,9 @@ async function kniha(ctx) {
         plany.get(z.plan_id) && z.nazev && !/–/.test(z.nazev) ? h('div', { class: 'vedlejsi' }, z.nazev) : null,
         h('div', { class: 'vedlejsi' }, [ctx.mistaText(z.mista), ctx.jmeno(z.provedl),
           z.mth != null && plany.get(z.plan_id)?.typ === 'mth' ? `${Math.round(z.mth)} mth${z.mth_odhad ? ' (odhad)' : ''}` : null].filter(Boolean).join(' · ')),
-        z.poznamka ? h('div', { class: 'vedlejsi', style: { fontStyle: 'italic' } }, z.poznamka) : null),
+        z.poznamka ? h('div', { class: 'vedlejsi', style: { fontStyle: 'italic' } }, z.poznamka) : null,
+        z.mimo_opravneni && ctx.spravce ? h('div', { class: 'stitky', style: { marginTop: '4px' } },
+          h('span', { class: 'stitek oranzovy' }, `⚠️ ${narocnost(plany.get(z.plan_id)?.narocnost).jaky} úkon bez zaškolení`)) : null),
       z.naklady ? h('span', { class: 'stitek' }, formatKc(z.naklady)) : null))));
     if (!vybrane.length) seznam.replaceChildren(h('li', null, prazdne('📖', 'Nic tu není.')));
   };
@@ -285,6 +303,7 @@ const noveIdPlanu = (nazev) => `${nazev.normalize('NFD').replace(/[\u0300-\u036f
 /** Úprava nebo nový plán (jen správce): podle čeho se počítá, jak často, pro která místa. */
 async function upravPlan(ctx, plan) {
   const novy = !plan;
+  const navody = await ctx.data.navody().catch(() => []);
   const nazev = h('input', { class: 'vstup', type: 'text', value: plan?.nazev || '', placeholder: 'např. Výměna filtru' });
   const typ = vyber([['mth', 'Motohodiny'], ['dny', 'Dny'], ['potreba', 'Podle potřeby']], { vybrane: [plan?.typ || 'dny'], jednaJedina: true });
   const interval = h('input', { class: 'vstup velky', type: 'number', inputmode: 'numeric', min: '1', value: plan?.interval_hodnota ?? '' });
@@ -293,6 +312,17 @@ async function upravPlan(ctx, plan) {
   const soucet = h('input', { type: 'checkbox', role: 'switch', checked: Boolean(plan?.soucet_boxu) });
   const postup = h('textarea', { class: 'vstup', placeholder: 'Postup nebo poznámka (nepovinné)' }, plan?.postup || '');
   const zapnuty = h('input', { type: 'checkbox', role: 'switch', checked: plan ? plan.aktivni !== false : true });
+  const narocnostVyber = vyber(NAROCNOSTI.map((n) => [n.id, `${n.emoji} ${n.nazev}`]),
+    { vybrane: [narocnost(plan?.narocnost).id], jednaJedina: true });
+  const narocnostPopis = h('div', { class: 'napoveda' });
+  const popisNarocnosti = () => { const n = narocnost(narocnostVyber.hodnoty()[0]); narocnostPopis.textContent = `${n.nazev}: ${n.popis}.`; };
+  narocnostVyber.uzel.addEventListener('change', popisNarocnosti);
+  popisNarocnosti();
+  const navodVyber = h('select', { class: 'vstup', 'aria-label': 'Návod k úkonu' },
+    h('option', { value: '' }, '– bez návodu –'),
+    navody.map((n) => h('option', { value: n.id, selected: n.id === plan?.navod_id }, n.nazev)),
+    plan?.navod_id && !navody.some((n) => n.id === plan.navod_id)
+      ? h('option', { value: plan.navod_id, selected: true }, `${plan.navod_id} (návod je skrytý)`) : null);
   const chyba = h('div', { class: 'chyba-text' });
   const poleIntervalu = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Jak často'),
     h('div', { class: 'radek-vstup' }, h('span', { class: 'jednotka' }, 'každých'), interval, jednotka));
@@ -317,6 +347,8 @@ async function upravPlan(ctx, plan) {
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Název'), nazev),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Počítá se podle'), typ.uzel),
       poleIntervalu, poleSouctu, poleMist,
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Náročnost – kdo ho smí dělat'), narocnostVyber.uzel, narocnostPopis),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Návod „Jak na to“'), navodVyber),
       h('div', { class: 'pole' }, postup),
       novy ? null : h('label', { class: 'prepinac pole' },
         h('span', null, h('b', null, 'Plán je zapnutý'), h('br'), h('span', { class: 'tlumene' }, 'Vypnutý plán se nehlídá, záznamy zůstanou.')), zapnuty),
@@ -337,6 +369,7 @@ async function upravPlan(ctx, plan) {
           zavrit({
             nazev: nazev.value.trim(), typ: t, interval_hodnota: t === 'potreba' ? null : hodnota, soucet_boxu: zSouctu,
             mista: vybrana, postup: postup.value.trim() || null, aktivni: novy ? true : zapnuty.checked,
+            narocnost: narocnostVyber.hodnoty()[0] || 'zelena', navod_id: navodVyber.value || null,
           });
         },
       }, 'Uložit')),
@@ -391,11 +424,14 @@ export async function obrazovkaZapsat(ctx) {
   const poznamka = h('textarea', { class: 'vstup', placeholder: 'Poznámka (nepovinné)' });
   const foto = fotky();
   const chyba = h('div', { class: 'chyba-text' });
+  const hlidani = plan ? hlidaniNarocnosti(ctx.ja, plan.narocnost, ctx.zaklad.nastaveni) : null;
 
   const ulozit = h('button', {
     class: 'tl zelene plne velke',
+    disabled: hlidani === 'blokovat',
     onclick: async () => {
       chyba.textContent = '';
+      if (hlidani === 'blokovat') { chyba.textContent = 'Na tenhle úkon ještě nemáš oprávnění. Ozvi se správci.'; return; }
       const vybrana = mista.hodnoty();
       const datum = datumVolba.hodnoty()[0] === 'jiny' ? datumVstup.value : datumVolba.hodnoty()[0];
       if (!vybrana.length) { chyba.textContent = 'Vyber, kde se to dělalo.'; return; }
@@ -429,6 +465,8 @@ export async function obrazovkaZapsat(ctx) {
     hlavicka(ctx, jiny ? 'Jiný úkon' : plan.nazev, { pod: 'zápis do servisní knihy', zpet: true }),
     obrazovka(
       pruhUkazky(ctx),
+      plan ? h('div', { class: 'narocnost-radek' }, stitekNarocnosti(plan.narocnost), odkazNavodu(plan)) : null,
+      plan ? pruhOpravneni(hlidani, plan.narocnost) : null,
       plan?.postup ? h('div', { class: 'pruh info' }, 'ℹ️', h('div', null, plan.postup)) : null,
       h('section', { class: 'karta' },
         jiny ? h('div', { class: 'pole' }, h('label', null, 'Co se dělalo?'), nazev) : null,
@@ -449,8 +487,11 @@ async function vyberUkonu(ctx) {
   const naRade = new Set(skupiny.map((g) => g.plan.id));
   const polozka = (p, mista, stitek) => h('li', null, h('a', {
     class: 'radek karta-odkaz', href: `#/servis/zapsat?plan=${p.id}${mista ? `&mista=${mista.join(',')}` : ''}`,
-  }, h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, p.nazev), h('div', { class: 'vedlejsi' }, ctx.mistaText(mista || p.mista))),
-  stitek, ikona('sipka', 20)));
+  }, h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, teckaNarocnosti(p.narocnost), p.nazev),
+    h('div', { class: 'vedlejsi' }, ctx.mistaText(mista || p.mista))),
+  hlidaniNarocnosti(ctx.ja, p.narocnost, ctx.zaklad.nastaveni) === 'blokovat'
+    ? h('span', { class: 'stitek', title: 'Na tenhle úkon nemáš oprávnění' }, '🔒') : stitek,
+  ikona('sipka', 20)));
   return h('div', null,
     hlavicka(ctx, 'Zapsat úkon', { pod: 'Co se udělalo?', zpet: true }),
     obrazovka(

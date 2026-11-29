@@ -1,7 +1,7 @@
 // Správa (jen správce): lidé a jejich účty, sazby, nastavení.
 import { h, panel, toast, vyber, potvrd } from '../ui.js';
-import { formatKc } from '../logika.js';
-import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
+import { formatKc, NAROCNOSTI, narocnost } from '../logika.js';
+import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
 import { zkontrolujHlaseni } from './hlaseni.js';
 import { zapomenHlaskyPosypu } from './posyp.js';
 
@@ -29,7 +29,9 @@ async function lide(ctx) {
           h('div', { class: 'vedlejsi' }, o.email)),
         h('div', { class: 'stitky', style: { justifyContent: 'flex-end' } },
           !o.aktivni ? h('span', { class: 'stitek' }, 'neaktivní') : null,
-          o.role === 'spravce' ? h('span', { class: 'stitek modry' }, 'správce') : null,
+          o.role === 'spravce' ? h('span', { class: 'stitek modry' }, 'správce')
+            : h('span', { class: 'stitek stitek-narocnost', title: 'Jaké servisní úkony smí dělat' },
+              teckaNarocnosti(narocnost(o.opravneni).id), narocnost(o.opravneni).opravneni.toLowerCase()),
           sazba(o.id) != null ? h('span', { class: 'stitek' }, `${formatKc(sazba(o.id))}/h`) : null,
           sazba(o.id) != null ? h('span', { class: 'stitek' }, radekSazby(o.id).vyplata === 'mesic' ? 'měsíčně' : 'týdně') : null)))))),
     h('button', { class: 'tl plne velke', onclick: () => pridat(ctx) }, '+ Přidat člověka'),
@@ -84,6 +86,14 @@ async function upravit(ctx, o, sazbaRadek) {
   const jmeno = h('input', { class: 'vstup', type: 'text', value: o.jmeno });
   const role = vyber([['zamestnanec', 'Zaměstnanec'], ['spravce', 'Správce']], { vybrane: [o.role], jednaJedina: true });
   const aktivni = h('input', { type: 'checkbox', role: 'switch', checked: o.aktivni });
+  const opravneni = vyber(NAROCNOSTI.map((n) => [n.id, `${n.emoji} ${n.opravneni}`]),
+    { vybrane: [narocnost(o.opravneni).id], jednaJedina: true });
+  const poleOpravneni = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Servisní úkony – co smí dělat'), opravneni.uzel,
+    h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+      '🟢 zvládne každý · 🟠 po zaškolení · 🔴 jen správce nebo technik. Správce smí vždy všechno.'));
+  const prepniOpravneni = () => { poleOpravneni.hidden = role.hodnoty()[0] === 'spravce'; };
+  role.uzel.addEventListener('change', prepniOpravneni);
+  prepniOpravneni();
   const sazba = h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', value: sazbaTed ?? '', placeholder: 'Kč za hodinu' });
   const vyplata = vyber([['tyden', 'Týdně'], ['mesic', 'Měsíčně']], { vybrane: [vyplataTed], jednaJedina: true });
   const akce = await panel({
@@ -92,6 +102,7 @@ async function upravit(ctx, o, sazbaRadek) {
     obsah: (zavrit) => h('div', null,
       h('div', { class: 'pole' }, h('label', null, 'Jméno'), jmeno),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Role'), role.uzel),
+      poleOpravneni,
       h('div', { class: 'pole' }, h('label', null, 'Hodinová sazba (vidí ji jen správce)'), sazba),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Výplata'), vyplata.uzel,
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
@@ -107,7 +118,10 @@ async function upravit(ctx, o, sazbaRadek) {
         toast('Sám sobě nemůžeš vzít správce ani účet vypnout.', 'chyba');
         return;
       }
-      await ctx.data.upravOsobu(o.id, { jmeno: jmeno.value.trim() || o.jmeno, role: role.hodnoty()[0], aktivni: aktivni.checked });
+      await ctx.data.upravOsobu(o.id, {
+        jmeno: jmeno.value.trim() || o.jmeno, role: role.hodnoty()[0], aktivni: aktivni.checked,
+        opravneni: opravneni.hodnoty()[0] || 'zelena',
+      });
       const s = sazba.value.replace(/\D/g, '');
       const v = vyplata.hodnoty()[0];
       if (s && (Number(s) !== Number(sazbaTed) || v !== vyplataTed)) await ctx.data.ulozSazbu(o.id, { sazba_kc_h: Number(s), vyplata: v });
@@ -132,6 +146,9 @@ function nastaveni(ctx) {
       toast('Uloženo');
     } catch (e) { ctx.chyba(e); }
   };
+  const hlidani = vyber([['upozornit', 'Zapsat a označit'], ['blokovat', 'Nepustit']],
+    { vybrane: [n.narocnost_hlidani === 'blokovat' ? 'blokovat' : 'upozornit'], jednaJedina: true });
+  hlidani.uzel.addEventListener('change', () => ulozit('narocnost_hlidani', hlidani.hodnoty()[0]));
   const zima = h('input', { type: 'checkbox', role: 'switch', checked: Boolean(n.zimni_provoz),
     onchange: (e) => ulozit('zimni_provoz', e.target.checked) });
   const blizi = vyber([[3, '3 dny'], [7, '7 dní'], [14, '14 dní']], { vybrane: [Number(n.blizi_se_dni ?? 7)], jednaJedina: true });
@@ -171,6 +188,14 @@ function nastaveni(ctx) {
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Denní limit hodin – všichni zaměstnanci dohromady'), limit.uzel,
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
           'Správce se nepočítá. Po limitu jde zůstat nebo přijít jen s důvodem (řeší se problém).'))),
+    h('section', { class: 'karta' },
+      h('h2', null, 'Náročnost servisních úkonů'),
+      h('p', { class: 'popis', style: { marginBottom: '12px' } },
+        'Každý úkon má barvu 🟢 🟠 🔴 a každý člověk oprávnění do určité barvy (nastavíš u člověka v záložce Lidé). '
+        + 'Co se stane, když někdo zapisuje úkon nad své oprávnění?'),
+      hlidani.uzel,
+      h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+        'Zapsat a označit = zápis se uloží a v servisní knize ho uvidíš označený. Nepustit = appka ani databáze ho nedovolí zapsat.')),
     h('section', { class: 'karta' },
       h('h2', null, 'Výplata'),
       h('p', { class: 'popis', style: { marginBottom: '14px' } }, 'Hodiny se počítají jen mezi příchodem a odchodem, přestávky ne. Tady se nastavuje výplatní týden a zaokrouhlení.'),

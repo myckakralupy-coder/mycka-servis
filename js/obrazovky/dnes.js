@@ -4,7 +4,7 @@ import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
   formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne,
 } from '../logika.js';
-import { hlavickaDomu, obrazovka, stitekStavu, pruhUkazky, dnyOdectu } from './spolecne.js';
+import { hlavickaDomu, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
 import { kartaHlaseni } from './hlaseni.js';
 import { kartaProvozu } from './provoz.js';
@@ -97,7 +97,7 @@ export async function obrazovkaDnes(ctx) {
           h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes))].filter(Boolean).join(' · '))),
         h('span', { class: 'stitek cerveny' }, 'urgentní')))),
       skupiny.map((g) => h('li', null, h('a', { class: 'radek karta-odkaz', href: `#/servis/zapsat?plan=${g.plan.id}&mista=${g.polozky.map((s) => s.misto_id).join(',')}` },
-        h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, g.plan.nazev),
+        h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, teckaNarocnosti(g.plan.narocnost), g.plan.nazev),
           h('div', { class: 'vedlejsi' }, [ctx.mistaText(g.polozky.map((s) => s.misto_id)),
             terminMth(g.polozky[0]) ? `${g.polozky.length > 1 ? `${ctx.misto(g.polozky[0].misto_id)} ` : ''}${terminMth(g.polozky[0])}` : '']
             .filter(Boolean).join(' · '))),

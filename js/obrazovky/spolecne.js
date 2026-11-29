@@ -1,6 +1,23 @@
 // Společné kousky obrazovek: hlavička, štítky stavů, výběr osoby.
 import { h, ikona, panel, potvrd, fotky, toast } from '../ui.js';
-import { formatZbyva, nazevDne, formatDatum } from '../logika.js';
+import { formatZbyva, nazevDne, formatDatum, narocnost } from '../logika.js';
+
+/** Barevná tečka náročnosti úkonu (🟢 / 🟠 / 🔴) před názvem. */
+export function teckaNarocnosti(id) {
+  const n = narocnost(id);
+  return h('span', { class: `narocnost ${n.id}`, title: `${n.nazev} – ${n.popis}`, role: 'img', 'aria-label': `Náročnost: ${n.nazev.toLowerCase()}` });
+}
+
+/** Štítek náročnosti s popisem, např. „● Oranžová – po zaškolení“. */
+export function stitekNarocnosti(id) {
+  const n = narocnost(id);
+  return h('span', { class: `stitek stitek-narocnost ${n.id}` }, teckaNarocnosti(n.id), `${n.nazev} – ${n.popis}`);
+}
+
+/** Tlačítko „Jak na to“ k návodu plánu (když ho plán má). */
+export function odkazNavodu(plan, { plne = false } = {}) {
+  return plan?.navod_id ? h('a', { class: `tl svetle${plne ? ' plne' : ''}`, href: `#/navody/${plan.navod_id}` }, '📖 Jak na to') : null;
+}
 
 /** Dny odečtu motohodin z nastavení (1 = po … 7 = ne), výchozí pondělí a čtvrtek. */
 export function dnyOdectu(ctx) {

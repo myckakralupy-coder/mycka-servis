@@ -1450,3 +1450,27 @@ export function panelZaMesic(odecty, rok, mesic) {
   const karta = o.hodnoty?.karta?.mesic ?? null;
   return { odecet: o, cash, karta, celkem: cash != null && karta != null ? cash + karta : null, posledniDen: dnesISO(new Date(o.cas)) === pridejDny(`${klic}-01`, new Date(rok, mesic, 0).getDate() - 1) };
 }
+
+// ---------- Náročnost servisních úkonů ----------
+// 🟢 zelená = zvládne každý, 🟠 oranžová = po zaškolení, 🔴 červená = jen správce nebo technik.
+// Každý člověk má oprávnění do určité barvy; správce smí vše. Stejné pravidlo hlídá databáze (smi_narocnost).
+export const NAROCNOSTI = [
+  { id: 'zelena', emoji: '🟢', nazev: 'Zelená', jaky: 'zelený', jake: 'zelené', popis: 'zvládne každý', opravneni: 'Jen zelené' },
+  { id: 'oranzova', emoji: '🟠', nazev: 'Oranžová', jaky: 'oranžový', jake: 'oranžové', popis: 'po zaškolení', opravneni: 'Zelené a oranžové' },
+  { id: 'cervena', emoji: '🔴', nazev: 'Červená', jaky: 'červený', jake: 'červené', popis: 'jen správce nebo technik', opravneni: 'Všechny' },
+];
+const UROVEN_NAROCNOSTI = { zelena: 0, oranzova: 1, cervena: 2 };
+export const narocnost = (id) => NAROCNOSTI.find((n) => n.id === id) || NAROCNOSTI[0];
+
+/** Smí člověk dělat úkon dané náročnosti? Správce vždy, ostatní podle svého oprávnění (výchozí jen zelené). */
+export function smiNarocnost(osoba, narocnostUkonu) {
+  if (!osoba) return false;
+  if (osoba.role === 'spravce') return true;
+  return (UROVEN_NAROCNOSTI[osoba.opravneni] ?? 0) >= (UROVEN_NAROCNOSTI[narocnostUkonu] ?? 0);
+}
+
+/** Co se stane, když člověk zapisuje úkon nad své oprávnění: null = smí, 'upozornit' = zapíše se a označí, 'blokovat' = nejde. */
+export function hlidaniNarocnosti(osoba, narocnostUkonu, nastaveni = {}) {
+  if (smiNarocnost(osoba, narocnostUkonu)) return null;
+  return nastaveni.narocnost_hlidani === 'blokovat' ? 'blokovat' : 'upozornit';
+}

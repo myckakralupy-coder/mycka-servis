@@ -152,6 +152,17 @@ a { color: var(--modra); }
 .stitek.oranzovy { background: var(--oranzova-bg); color: var(--oranzova); }
 .stitek.zeleny { background: var(--zelena-bg); color: var(--zelena); }
 .stitek.modry { background: var(--modra-bg); color: var(--modra); }
+/* Náročnost úkonu: tečka jako na semaforu (jasné barvy, aby se daly rozeznat i na slunci). */
+.narocnost { display: inline-block; flex: none; width: .66em; height: .66em; border-radius: 50%; margin-right: .42em; vertical-align: .06em;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9); }
+.narocnost.zelena { background: #16a34a; }
+.narocnost.oranzova { background: #f97316; }
+.narocnost.cervena { background: #dc2626; }
+.stitek-narocnost { display: inline-flex; align-items: center; }
+.stitek-narocnost.zelena { background: var(--zelena-bg); color: var(--zelena); }
+.stitek-narocnost.oranzova { background: var(--oranzova-bg); color: var(--oranzova); }
+.stitek-narocnost.cervena { background: var(--cervena-bg); color: var(--cervena); }
+.narocnost-radek { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; }
 .stitky { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- Seznamy ---------- */

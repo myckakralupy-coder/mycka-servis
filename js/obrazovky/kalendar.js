@@ -5,7 +5,7 @@ import { h, panel, potvrd, toast, vyber, nahrad } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky, stitekStavu } from './spolecne.js';
 import {
   dnyTydne, kalendarDni, hotovyServis, formatRozsah, minutySmeny, stavyPlanu, pridejDny, formatDatum, nazevDne, dnesISO,
-  formatZbyva, terminMth, okamzikVPraze,
+  formatZbyva, terminMth, okamzikVPraze, narocnost, smiNarocnost,
 } from '../logika.js';
 
 const BARVY = ['#d0202e', '#1d4ed8', '#15803d', '#b45309', '#7c3aed', '#0e7490', '#be185d', '#4d7c0f'];
@@ -308,7 +308,7 @@ async function formularAkce(ctx, { akce = null, den = ctx.dnes, servis = false, 
     h('option', { value: '' }, '– vyber servis –'),
     serazene.map((p) => {
       const z = nejdriv(p);
-      return h('option', { value: p.id, selected: p.id === vybranyPlan }, `${p.nazev}${z === Infinity ? '' : z < 0 ? ` (⚠️ ${formatZbyva(z)})` : ` (${formatZbyva(z)})`}`);
+      return h('option', { value: p.id, selected: p.id === vybranyPlan }, `${narocnost(p.narocnost).emoji} ${p.nazev}${z === Infinity ? '' : z < 0 ? ` (⚠️ ${formatZbyva(z)})` : ` (${formatZbyva(z)})`}`);
     })) : null;
   const mistaUzel = h('div');
   let mistaVyber = null;
@@ -330,6 +330,18 @@ async function formularAkce(ctx, { akce = null, den = ctx.dnes, servis = false, 
   const od = h('input', { class: 'vstup', type: 'time', value: cas5(akce?.zacatek), 'aria-label': 'Od' });
   const do_ = h('input', { class: 'vstup', type: 'time', value: cas5(akce?.konec), 'aria-label': 'Do' });
   const kdo = vyber([['', 'Kdokoli'], ...lide(ctx).map((o) => [o.id, o.jmeno])], { vybrane: [akce?.osoba_id || ''], jednaJedina: true });
+  // Náročnost servisu: upozornit, když má servis na starost někdo bez oprávnění na jeho barvu.
+  const upozorneniKdo = h('span', { style: { color: 'var(--oranzova)', fontWeight: 600 } });
+  const zkontrolujKdo = () => {
+    const p = jeServis ? plany.find((x) => x.id === planVyber.value) : null;
+    const o = lide(ctx).find((x) => x.id === kdo.hodnoty()[0]);
+    const n = narocnost(p?.narocnost);
+    upozorneniKdo.textContent = p && o && !smiNarocnost(o, n.id)
+      ? `⚠️ ${o.jmeno} nemá oprávnění na ${n.jake} úkony (${n.popis}).` : '';
+  };
+  kdo.uzel.addEventListener('change', zkontrolujKdo);
+  planVyber?.addEventListener('change', zkontrolujKdo);
+  zkontrolujKdo();
   const popis = h('textarea', { class: 'vstup', value: akce?.popis || '', placeholder: 'Poznámka (nepovinné)', 'aria-label': 'Poznámka' });
   const chyba = h('div', { class: 'chyba-text' });
   const kontrola = () => {
@@ -348,7 +360,7 @@ async function formularAkce(ctx, { akce = null, den = ctx.dnes, servis = false, 
       jeServis ? [pole('Co za servis', planVyber), pole('Kde', mistaUzel)] : pole('Co', nazev),
       pole('Kdy', datum),
       h('div', { class: 'dva-sloupce' }, pole('Od (nepovinné)', od), pole('Do (nepovinné)', do_)),
-      pole('Kdo to má na starost', kdo.uzel),
+      pole('Kdo to má na starost', kdo.uzel, upozorneniKdo),
       pole('Poznámka', popis), chyba,
       h('button', { class: 'tl plne velke', onclick: () => { chyba.textContent = kontrola(); if (!chyba.textContent) zavrit(true); } },
         jeServis ? 'Naplánovat' : 'Uložit')),

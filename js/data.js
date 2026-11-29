@@ -5,7 +5,7 @@ import { MISTA, PLANY, RUTINA, NASTAVENI, KAMERY } from './vychozi.js';
 import { fotkaNavodu as fotkaZDatabaze } from './fotky-navodu.js';
 import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
-  souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne,
+  souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -178,7 +178,7 @@ function supabaseData({ url, klic }) {
     const r = sb.relace();
     if (!r) { d.ja = null; return null; }
     try {
-      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno&id=eq.${r.user.id}`);
+      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni&id=eq.${r.user.id}`);
       d.ja = ja && ja.aktivni ? ja : null;
       uloz('mycka.ja', d.ja);
     } catch (e) {
@@ -209,7 +209,7 @@ function supabaseData({ url, klic }) {
       sb.select('rutina_polozka', 'select=*&order=poradi'),
       sb.select('nastaveni', 'select=*'),
       // Zaměstnanec dostane jen jména (podpisy), e-maily ostatních databáze vydá jen správci.
-      d.ja?.role === 'spravce' ? sb.select('osoba', 'select=id,jmeno,role,aktivni,email&order=jmeno') : sb.rpc('lide'),
+      d.ja?.role === 'spravce' ? sb.select('osoba', 'select=id,jmeno,role,aktivni,email,opravneni&order=jmeno') : sb.rpc('lide'),
     ]);
     return { mista, plany, rutina, nastaveni: Object.fromEntries(nastaveni.map((n) => [n.klic, n.hodnota])), osoby };
   });
@@ -401,9 +401,9 @@ function supabaseData({ url, klic }) {
 // Ukázkový režim – vše v telefonu, nic se neodesílá
 // =====================================================================
 const VYCHOZI_LIDE = [
-  { id: 'u-spravce', jmeno: 'Správce', role: 'spravce', aktivni: true, email: 'spravce@ukazka' },
-  { id: 'u-zam1', jmeno: 'Zaměstnanec 1', role: 'zamestnanec', aktivni: true, email: 'zam1@ukazka' },
-  { id: 'u-zam2', jmeno: 'Zaměstnanec 2', role: 'zamestnanec', aktivni: true, email: 'zam2@ukazka' },
+  { id: 'u-spravce', jmeno: 'Správce', role: 'spravce', aktivni: true, email: 'spravce@ukazka', opravneni: 'cervena' },
+  { id: 'u-zam1', jmeno: 'Zaměstnanec 1', role: 'zamestnanec', aktivni: true, email: 'zam1@ukazka', opravneni: 'oranzova' },
+  { id: 'u-zam2', jmeno: 'Zaměstnanec 2', role: 'zamestnanec', aktivni: true, email: 'zam2@ukazka', opravneni: 'zelena' },
 ];
 
 // Ukázkové směny (vymyšlené): minulý a tento týden, dohromady do 8 h za den. Příští týden je prázdný,
@@ -529,6 +529,13 @@ function ukazkaData(config) {
   st.rimMichani ??= [];
   st.panelOdecty ??= structuredClone(zdroj?.panelOdecty || []);
   st.akce ??= ukazkoveAkce(st.osoby);
+  // Ukázka založená před 29. 11.: doplnit náročnost a návod k plánům a oprávnění lidem (jako v databázi).
+  for (const p of st.plany) {
+    const vychozi = PLANY.find((x) => x.id === p.id);
+    p.narocnost ??= vychozi?.narocnost || 'zelena';
+    if (p.navod_id === undefined) p.navod_id = vychozi?.navod_id ?? null;
+  }
+  for (const o of st.osoby) o.opravneni ??= VYCHOZI_LIDE.find((x) => x.id === o.id)?.opravneni || 'zelena';
   // Tržby, náklady a odvozy z Michalových tabulek; při novém převodu (verze) se ukázka tržeb načte znovu.
   if (st.trzbyVerze !== 2) {
     st.trzby = structuredClone(zdroj?.trzby || []);
@@ -620,8 +627,15 @@ function ukazkaData(config) {
     ulozit();
   };
   d.ulozZaznam = async (z) => {
-    const novy = { id: uuid(), fotky: [], ...z, provedl: kdo(), zapsano: ted() };
+    const novy = { id: uuid(), fotky: [], ...z, provedl: kdo(), zapsano: ted(), mimo_opravneni: false };
     const plan = st.plany.find((p) => p.id === novy.plan_id);
+    // Náročnost úkonu jako trigger v databázi: nad oprávnění buď odmítnout, nebo zapsat a označit pro správce.
+    const hlidani = plan ? hlidaniNarocnosti(st.osoby.find((o) => o.id === kdo()) || d.ja, plan.narocnost,
+      { ...NASTAVENI, ...st.nastaveni }) : null;
+    if (hlidani === 'blokovat') {
+      chyba(`Tenhle úkon je ${plan.narocnost === 'oranzova' ? 'oranžový' : 'červený'} – na ten ještě nemáš oprávnění. Ozvi se správci.`);
+    }
+    if (hlidani) novy.mimo_opravneni = true;
     if (plan?.typ === 'mth' && novy.mth == null) {
       const rady = radyOdectu(st.odecty);
       novy.mth = plan.soucet_boxu ? BOXY.reduce((s, b) => s + (mthKDatu(rady.get(b), novy.datum) || 0), 0)
@@ -718,7 +732,7 @@ function ukazkaData(config) {
   };
   d.upravOsobu = async (id, zmeny) => { Object.assign(st.osoby.find((o) => o.id === id), zmeny); ulozit(); };
   d.pridatOsobu = async ({ jmeno, email, role }) => {
-    st.osoby.push({ id: uuid(), jmeno, email, role, aktivni: true });
+    st.osoby.push({ id: uuid(), jmeno, email, role, aktivni: true, opravneni: 'zelena' });
     ulozit();
     return { heslo: 'ukazka-123' };
   };
