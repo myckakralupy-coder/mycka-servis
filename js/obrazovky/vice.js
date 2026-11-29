@@ -1,0 +1,52 @@
+// Více: návody, nákup a sklad, kontakty, ředění RIMu a (pro správce) správa.
+import { h } from '../ui.js';
+import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
+import { zasobaDilu, formatTeplota, formatRozsah, pridejDny, okamzikVPraze } from '../logika.js';
+import { nactiSud, kratkyRecept } from './rim_sud.js';
+import { kdyDen } from './kalendar.js';
+
+const litru = (x) => `${String(x).replace('.', ',')} l`;
+
+export async function obrazovkaVice(ctx) {
+  const [nakup, dily, navody, smeny] = await Promise.all([
+    ctx.data.nakup().catch(() => []), ctx.data.dily().catch(() => []), ctx.data.navody().catch(() => []),
+    ctx.data.smeny(ctx.dnes, pridejDny(ctx.dnes, 14)).catch(() => []),
+  ]);
+  const mojeDalsi = smeny.filter((s) => s.osoba_id === ctx.ja.id
+    && Date.parse(okamzikVPraze(s.den, String(s.konec).slice(0, 5))) > Date.now())[0];
+  const kNakupu = nakup.filter((n) => n.stav === 'k_nakupu');
+  const urgentni = kNakupu.filter((n) => n.urgentni).length;
+  const dochazi = dily.filter((d) => ['dochazi', 'doslo'].includes(zasobaDilu(d))).length;
+
+  // Ředění RIMu: dnešní kanystr podle stavu sudu, bez kalibrace aspoň řádek tabulky podle předpovědi.
+  const rim = h('span', null, 'Kolik nemrzky do kanystru a do sudu');
+  nactiSud(ctx).then((sud) => {
+    const recept = kratkyRecept(sud);
+    if (recept) { rim.textContent = recept; return; }
+    const r = sud.predpoved;
+    if (r && r.min.t <= 0) rim.textContent = `Předpověď ${formatTeplota(r.min.t)} → ${litru(r.radek.koncentrat)} koncentrátu na kanystr`;
+  }).catch(() => {});
+
+  const dlazdice = [
+    ['#/kalendar', '📅', 'Kalendář', mojeDalsi ? `Tvoje směna: ${kdyDen(mojeDalsi.den, ctx.dnes)} ${formatRozsah(mojeDalsi.zacatek, mojeDalsi.konec)}`
+      : 'Směny, akce a servis', 'tyrkysova'],
+    ['#/navody', '📖', 'Návody', `${navody.length} ${navody.length >= 2 && navody.length <= 4 ? 'postupy' : 'postupů'} s fotkami`, 'modra'],
+    ['#/sklad', '🛒', 'Nákup a sklad',
+      [kNakupu.length ? `${kNakupu.length} k nákupu` : 'Nic k nákupu', urgentni ? `${urgentni} urgentní` : null,
+        dochazi ? `${dochazi} ${dochazi === 1 ? 'díl dochází' : 'díly docházejí'}` : null].filter(Boolean).join(' · '),
+      urgentni || dochazi ? 'cervena' : 'oranzova'],
+    ['#/kontakty', '📇', 'Kontakty', 'Komu volat – i při havárii', 'zelena'],
+    ['#/rim', '🧪', 'Ředění RIMu', rim, 'fialova'],
+  ];
+  if (ctx.spravce) dlazdice.push(['#/sprava', '⚙️', 'Správa', 'Lidé, sazby a nastavení', 'seda']);
+
+  return h('div', null,
+    hlavicka(ctx, 'Více'),
+    obrazovka(
+      pruhUkazky(ctx),
+      h('nav', { class: 'vice-mrizka', 'aria-label': 'Další části aplikace' },
+        dlazdice.map(([odkaz, ikona, nazev, popis, barva]) => h('a', { class: `vice-dlazdice ${barva}`, href: odkaz },
+          h('span', { class: 'vice-ikona', 'aria-hidden': 'true' }, ikona),
+          h('span', { class: 'vice-text' }, h('b', null, nazev), h('span', null, popis)),
+          h('span', { class: 'vice-sipka', 'aria-hidden': 'true' }, '›'))))));
+}

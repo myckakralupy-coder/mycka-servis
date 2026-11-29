@@ -1,0 +1,13 @@
+{
+  "name": "mycka-servis",
+  "private": true,
+  "type": "module",
+  "description": "Servisní aplikace myčky Kralupy (PWA + Supabase)",
+  "scripts": {
+    "sql": "node scripts/generuj_sql.mjs",
+    "test": "node test/test_db.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}

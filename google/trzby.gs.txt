@@ -1,0 +1,478 @@
+/**
+ * Tržby myčky – appka Myčka Kralupy propisuje do tvých Google tabulek.
+ *
+ * Vlož celý tenhle kód do nového projektu na script.google.com a nasaď ho jako webovou aplikaci
+ * (Spustit jako: já, Přístup: kdokoli). Appka sem posílá:
+ *  - měsíc výčetky → list měsíce v tabulce tržeb roku: stejné oddíly jako dřív v Excelu, počty kusů jako vzorce
+ *    (=47+4+44), náklady po položkách, všechny součty jako vzorce; k tomu list „Přehled ROK“,
+ *  - celkovou tržbu z panelu → řádek v listu Zápis tabulky „Tržby myčka – srovnání let“,
+ *  - „tržba minus náklad“ a 15 % → řádek měsíce v listu roku tabulky „Myčka rozdělení financí“
+ *    (podíly spočítají její vlastní vzorce),
+ *  - odvozy do banky → seznam „Do banky“ v listu roku tabulky „Myčka rozdělení financí“.
+ * Pokaždé si tabulky spočítají své vzorce a skript vrátí, jestli jim vyšlo totéž co appce (kontrola).
+ * Listy měsíců jsou zamčené s upozorněním – čísla se mění v appce, tabulka se pak přepíše.
+ * KLIC je tajný klíč a TABULKY odkazy na tvoje tabulky – vložila je appka při kopírování.
+ */
+const KLIC = '__KLIC__';
+const TABULKY = __TABULKY__;
+
+const MESICE = ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'];
+const BANKOVKY = [100, 200, 500, 1000, 2000, 5000];
+const MINCE = [10, 20, 50];
+const DROBNE = [100, 200, 500];
+const DRUHY = {
+  vratky: 'Vratky zákazníkům', rezie: 'Režie', obsluha: 'Obsluha', pokladnicky: 'Doplnění pokladniček', mimoradne: 'Mimořádné výdaje',
+};
+const KC = '#,##0 "Kč"';
+const KS = '#,##0';
+// Souhrn je vždy na stejném místě (H3:K11, kontrola v I19), aby na něj mohl odkazovat přehled roku.
+const SOUHRN = [
+  ['bankovky', 'Celkem bankovky'], ['mince', 'Celkem mince'], ['trzba', 'Hotově celkem'], ['vydaje', 'Náklady celkem'],
+  ['poVydajich', 'Hotově po nákladech'], ['pocitadla', 'Celková tržba (panel)'], ['karty', 'Myčka kartami'], ['flotily', 'Flotily'],
+];
+
+function doPost(e) {
+  try {
+    const data = JSON.parse(e.postData.contents);
+    if (KLIC === '__KLIC' + '__' || !KLIC) return odpoved({ ok: false, chyba: 'Skript nemá klíč – zkopíruj ho z appky znovu.' });
+    if (data.klic !== KLIC) return odpoved({ ok: false, chyba: 'Špatný klíč.' });
+    const zamek = LockService.getScriptLock();
+    zamek.waitLock(25000);
+    try {
+      if (data.akce === 'test') return odpoved({ ok: true, tabulky: infoTabulek() });
+      if (data.akce === 'mesic') return odpoved(propisMesic(data));
+      if (data.akce === 'banka') return odpoved(propisBanku(data));
+      return odpoved({ ok: false, chyba: 'Neznámá akce.' });
+    } finally {
+      zamek.releaseLock();
+    }
+  } catch (err) {
+    return odpoved({ ok: false, chyba: String((err && err.message) || err) });
+  }
+}
+
+function doGet() {
+  return odpoved({ ok: true, info: 'Tržby myčky – sem zapisuje jen appka.' });
+}
+
+function odpoved(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ---------- Tabulky ----------
+function otevri(id, popis) {
+  try {
+    return SpreadsheetApp.openById(id);
+  } catch (err) {
+    throw new Error('Tabulka „' + popis + '“ se nedá otevřít – má k ní tenhle Google účet přístup?');
+  }
+}
+function infoTabulek() {
+  const info = (id, popis) => (id ? { id: id, nazev: otevri(id, popis).getName() } : null);
+  const mesice = {};
+  Object.keys(TABULKY.mesice || {}).forEach((rok) => { mesice[rok] = info(TABULKY.mesice[rok], 'Tržby ' + rok); });
+  return { mesice: mesice, srovnani: info(TABULKY.srovnani, 'Srovnání let'), rozdeleni: info(TABULKY.rozdeleni, 'Rozdělení financí') };
+}
+/** Tabulka tržeb roku: z odkazů od appky, jinak si ji skript jednou založí a zapamatuje. */
+function tabulkaMesicu(rok, upozorneni) {
+  const vlastnosti = PropertiesService.getScriptProperties();
+  const id = (TABULKY.mesice || {})[rok] || vlastnosti.getProperty('mesice_' + rok);
+  if (id) return otevri(id, 'Tržby ' + rok);
+  const ss = SpreadsheetApp.create('Tržby myčka výčetka ' + rok);
+  vlastnosti.setProperty('mesice_' + rok, ss.getId());
+  upozorneni.push('Založil jsem novou tabulku „Tržby myčka výčetka ' + rok + '“ v tvém Disku Google.');
+  return ss;
+}
+
+// ---------- Bezpečné hodnoty: počty jen jako číslo nebo součet čísel, text nikdy jako vzorec ----------
+function pocet(text, zaporne) {
+  const s = String(text == null ? '' : text).replace(/[\s ]/g, '').replace(/[−–]/g, '-').replace(/^=/, '');
+  if (!s) return 0;
+  const vzor = zaporne ? /^[+-]?\d+([+-]\d+)*$/ : /^\d+(\+\d+)*$/;
+  if (!vzor.test(s)) throw new Error('Neplatné číslo: ' + s);
+  return /^[+-]?\d+$/.test(s) ? Number(s) : '=' + s;
+}
+function text(t) {
+  const s = String(t == null ? '' : t);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+function bunka(o, k, v) { return o && o[k] != null ? o[k] : v; }
+function bezDiakritiky(s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase(); }
+function datumZIso(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : '';
+}
+function zaokrouhli(x) { return Math.sign(Number(x)) * Math.round(Math.abs(Number(x))); }
+function kc(n) {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' Kč';
+}
+/** První řádek ve sloupci A (do `doRadku`), kde je přesně tenhle text. */
+function najdiRadek(sh, hledany, doRadku) {
+  const posledni = Math.min(sh.getLastRow(), doRadku);
+  if (posledni < 1) return 0;
+  const hodnoty = sh.getRange(1, 1, posledni, 1).getValues();
+  const cil = bezDiakritiky(hledany);
+  for (let i = 0; i < hodnoty.length; i++) if (bezDiakritiky(hodnoty[i][0]) === cil) return i + 1;
+  return 0;
+}
+
+// =====================================================================
+// Měsíc: list výčetky, přehled roku, srovnání let, rozdělení financí
+// =====================================================================
+function propisMesic(data) {
+  const rok = Number(data.rok);
+  const mesic = Number(data.mesic);
+  if (!(rok >= 2020 && rok <= 2100 && mesic >= 1 && mesic <= 12)) throw new Error('Špatný měsíc.');
+  const upozorneni = [];
+  const ss = tabulkaMesicu(rok, upozorneni);
+  const rozdily = zapisMesic(ss, data, upozorneni);
+  prehledRoku(ss, rok);
+  if (data.srovnani && TABULKY.srovnani) rozdily.push.apply(rozdily, zapisSrovnani(rok, mesic, Number(data.srovnani.castka), upozorneni));
+  if (data.rozdeleni && TABULKY.rozdeleni) rozdily.push.apply(rozdily, zapisRozdeleni(rok, mesic, data.rozdeleni, upozorneni));
+  return { ok: true, list: MESICE[mesic - 1], kontrola: { ok: rozdily.length === 0, rozdily: rozdily }, upozorneni: upozorneni };
+}
+
+/** List měsíce: najde i list z převedeného Excelu („Záři “ → „Září“), jinak založí nový. */
+function listMesice(ss, mesic, upozorneni) {
+  const nazev = MESICE[mesic - 1];
+  let sh = ss.getSheetByName(nazev);
+  if (!sh) {
+    const cil = bezDiakritiky(nazev);
+    sh = ss.getSheets().filter((x) => bezDiakritiky(x.getName()) === cil)[0] || null;
+    if (sh) { upozorneni.push('List „' + sh.getName() + '“ přejmenován na „' + nazev + '“.'); sh.setName(nazev); }
+  }
+  if (!sh) sh = ss.insertSheet(nazev);
+  // Prázdný výchozí list nové tabulky („List 1“) už není potřeba.
+  ['List 1', 'List1', 'Sheet1'].forEach((n) => {
+    const x = ss.getSheetByName(n);
+    if (x && x !== sh && ss.getSheets().length > 1 && x.getLastRow() === 0) ss.deleteSheet(x);
+  });
+  return sh;
+}
+
+function zapisMesic(ss, data, upozorneni) {
+  const rok = Number(data.rok);
+  const mesic = Number(data.mesic);
+  const v = data.vstup || {};
+  const nazev = MESICE[mesic - 1] + ' ' + rok;
+  const sh = listMesice(ss, mesic, upozorneni);
+  sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach((p) => p.remove());
+  sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
+  sh.clear();
+  sh.clearConditionalFormatRules();
+
+  const radky = [];   // [radek, sloupec, hodnota]
+  const nastav = (r, c, hodnota) => radky.push([r, c, hodnota]);
+  const nadpisy = [];
+  const formaty = [];  // [rozsah, format]
+
+  nastav(1, 1, 'KD - Kralupy nad Vltavou – ' + nazev);
+  nastav(1, 8, 'Vygenerováno z appky ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' – čísla měň v appce');
+
+  // Měnička – bankovky k odvozu (A3:C11)
+  nadpisy.push('A3'); nastav(3, 1, 'MĚNIČKA – BANKOVKY K ODVOZU');
+  ['nominál', 'počet', 'součet'].forEach((t, i) => nastav(4, i + 1, t));
+  BANKOVKY.forEach((n, i) => {
+    const r = 5 + i;
+    nastav(r, 1, n); nastav(r, 2, pocet(bunka(v.bankovky, n, ''))); nastav(r, 3, '=A' + r + '*B' + r);
+  });
+  nastav(11, 1, 'Celkem'); nastav(11, 3, '=SUM(C5:C10)');
+  formaty.push(['A5:A10', KC], ['B5:B10', KS], ['C5:C11', KC]);
+
+  // Trezor (A13:F18)
+  nadpisy.push('A13'); nastav(13, 1, 'TREZOR – MINCE Z BOXŮ');
+  ['nominál', 'vybráno', 'do kasy', 'do měničky', 'zůstává', 'součet'].forEach((t, i) => nastav(14, i + 1, t));
+  MINCE.forEach((n, i) => {
+    const r = 15 + i;
+    const t = (v.trezor || {})[n] || {};
+    nastav(r, 1, n); nastav(r, 2, pocet(t.pocet)); nastav(r, 3, pocet(t.kasa)); nastav(r, 4, pocet(t.menicka));
+    nastav(r, 5, '=B' + r + '-C' + r + '-D' + r); nastav(r, 6, '=A' + r + '*E' + r);
+  });
+  nastav(18, 1, 'Celkem'); nastav(18, 6, '=SUM(F15:F17)');
+  formaty.push(['A15:A17', KC], ['B15:E17', KS], ['F15:F18', KC]);
+
+  // Vysavače (A20:E25)
+  nadpisy.push('A20'); nastav(20, 1, 'VYSAVAČE');
+  ['nominál', 'vybráno', 'do měničky / kasy', 'zůstává', 'součet'].forEach((t, i) => nastav(21, i + 1, t));
+  MINCE.forEach((n, i) => {
+    const r = 22 + i;
+    const t = (v.vysavace || {})[n] || {};
+    nastav(r, 1, n); nastav(r, 2, pocet(t.pocet)); nastav(r, 3, pocet(t.kasa));
+    nastav(r, 4, '=B' + r + '-C' + r); nastav(r, 5, '=A' + r + '*D' + r);
+  });
+  nastav(25, 1, 'Celkem'); nastav(25, 5, '=SUM(E22:E24)');
+  formaty.push(['A22:A24', KC], ['B22:D24', KS], ['E22:E25', KC]);
+
+  // Dobíjecí terminál (A27:B27)
+  nadpisy.push('A27'); nastav(27, 1, 'DOBÍJECÍ TERMINÁL'); nastav(27, 2, pocet(v.terminal));
+  formaty.push(['B27', KC]);
+
+  // Drobné a poškozené (A29:F34)
+  nadpisy.push('A29'); nastav(29, 1, 'DROBNÉ A POŠKOZENÉ');
+  ['nominál', 'kasa', 'trezor', 'vysavače', 'poškozené', 'součet'].forEach((t, i) => nastav(30, i + 1, t));
+  DROBNE.forEach((n, i) => {
+    const r = 31 + i;
+    const t = (v.drobne || {})[n] || {};
+    nastav(r, 1, n); nastav(r, 2, pocet(t.kasa)); nastav(r, 3, pocet(t.trezor)); nastav(r, 4, pocet(t.vysavace)); nastav(r, 5, pocet(t.poskozene));
+    nastav(r, 6, '=A' + r + '*(B' + r + '+C' + r + '+D' + r + '+E' + r + ')');
+  });
+  nastav(34, 1, 'Celkem'); nastav(34, 6, '=SUM(F31:F33)');
+  formaty.push(['A31:A33', KC], ['B31:E33', KS], ['F31:F34', KC]);
+
+  // Panel myčky – celková tržba (A36:B43), jako blok Počítadla v Excelu
+  const p = v.pocitadla || {};
+  nadpisy.push('A36'); nastav(36, 1, 'PANEL MYČKY – CELKOVÁ TRŽBA');
+  nastav(37, 1, 'Myčka hotově (panel)'); nastav(37, 2, pocet(p.cash));
+  nastav(38, 1, 'Myčka kartami (panel)'); nastav(38, 2, pocet(p.karty));
+  nastav(39, 1, 'Myčka celkem'); nastav(39, 2, '=B37+B38');
+  const vysavaceCash = String(p.vysavace_cash == null ? '' : p.vysavace_cash).trim();
+  nastav(40, 1, vysavaceCash ? 'Vysavače hotově (počítadlo)' : 'Vysavače hotově (spočítané mince)');
+  nastav(40, 2, vysavaceCash ? pocet(vysavaceCash) : '=E25');
+  nastav(41, 1, 'Vysavače kartami'); nastav(41, 2, pocet(p.vysavace_karty));
+  nastav(42, 1, 'Flotily'); nastav(42, 2, pocet(p.flotily));
+  nastav(43, 1, 'Celková tržba'); nastav(43, 2, '=B39+B40+B41+B42');
+  formaty.push(['B37:B43', KC]);
+
+  // Pokladničky a zásobníky – jen pro přehled (A45:C55)
+  const k1 = (v.kasy || {}).kasa1 || {};
+  const k2 = (v.kasy || {}).kasa2 || {};
+  nadpisy.push('A45'); nastav(45, 1, 'POKLADNIČKY (jen přehled)');
+  nastav(46, 2, 'Kasa 1'); nastav(46, 3, 'Kasa 2');
+  nastav(47, 1, 'součet'); nastav(47, 2, pocet(k1.soucet)); nastav(47, 3, pocet(k2.soucet));
+  nastav(48, 1, 'útraty provozní'); nastav(48, 2, pocet(k1.utraty)); nastav(48, 3, pocet(k2.utraty));
+  nastav(49, 1, 'chybělo / přeplatek'); nastav(49, 2, pocet(k1.chybelo, true)); nastav(49, 3, pocet(k2.chybelo, true));
+  nastav(50, 1, 'Celkem v pokladničkách'); nastav(50, 2, '=B47+C47');
+  nadpisy.push('A52'); nastav(52, 1, 'ZÁSOBNÍKY MĚNIČKY (cca stav)');
+  [20, 50].forEach((n, i) => {
+    const r = 53 + i;
+    nastav(r, 1, n); nastav(r, 2, pocet((v.zasobniky || {})[n])); nastav(r, 3, '=A' + r + '*B' + r);
+  });
+  nastav(55, 1, 'Celkem'); nastav(55, 3, '=C53+C54');
+  formaty.push(['B47:C50', KC], ['A53:A54', KC], ['B53:B54', KS], ['C53:C55', KC]);
+
+  // Náklady měsíce po položkách (od A57): ze sekce Náklady v appce, u starších dat výdaje z výčetky
+  nadpisy.push('A57'); nastav(57, 1, 'NÁKLADY');
+  ['datum', 'druh', 'za co', 'komu / kdo', 'zaplaceno', 'částka'].forEach((t, i) => nastav(58, i + 1, t));
+  const polozky = Array.isArray(data.naklady) ? data.naklady : (Array.isArray(v.vydaje) ? v.vydaje : []);
+  const naklady = polozky.length ? polozky : [{ druh: '', popis: '', castka: '' }];
+  naklady.forEach((x, i) => {
+    const r = 59 + i;
+    nastav(r, 1, datumZIso(x.datum));
+    nastav(r, 2, DRUHY[x.druh] || (x.druh ? DRUHY.mimoradne : ''));
+    nastav(r, 3, text(x.popis || ''));
+    nastav(r, 4, text(x.komu || ''));
+    nastav(r, 5, x.zeSvych ? (x.proplaceno ? 'ze svého, proplaceno ' + String(x.proplaceno).split('-').reverse().map(Number).join('. ') : 'ze svého – k proplacení') : (x.druh ? 'z tržby' : ''));
+    nastav(r, 6, pocet(x.castka));
+  });
+  const posledni = 58 + naklady.length;
+  const rVydaje = posledni + 1;
+  nastav(rVydaje, 1, 'Náklady celkem'); nastav(rVydaje, 6, '=SUM(F59:F' + posledni + ')');
+  formaty.push(['F59:F' + rVydaje, KC], ['A59:A' + posledni, 'd. M. yyyy']);
+  const rPozn = rVydaje + 2;
+  nadpisy.push('A' + rPozn); nastav(rPozn, 1, 'POZNÁMKA');
+  nastav(rPozn + 1, 1, text(v.poznamka || ''));
+
+  // Souhrn a kontrola proti appce (H3:K11, náklady po druzích H13:I17, kontrola I19)
+  nadpisy.push('H3'); nastav(3, 8, 'CELKEM'); nastav(3, 9, 'tabulka'); nastav(3, 10, 'appka'); nastav(3, 11, 'shoda');
+  const vzorce = {
+    bankovky: '=C11', mince: '=F18+E25+F34', trzba: '=C11+F18+E25+F34+B27', vydaje: '=F' + rVydaje,
+    poVydajich: '=I6-I7', pocitadla: '=B43', karty: '=B38', flotily: '=B42',
+  };
+  const app = data.vysledek || {};
+  SOUHRN.forEach(([k, popis], i) => {
+    const r = 4 + i;
+    nastav(r, 8, popis); nastav(r, 9, vzorce[k]);
+    nastav(r, 10, Number(app[k] || 0));
+    nastav(r, 11, '=IF(I' + r + '=J' + r + ',"✓","✗")');
+  });
+  Object.keys(DRUHY).forEach((k, i) => {
+    const r = 13 + i;
+    nastav(r, 8, DRUHY[k]); nastav(r, 9, '=SUMIF(B59:B' + posledni + ',"' + DRUHY[k] + '",F59:F' + posledni + ')');
+  });
+  nastav(19, 8, 'Kontrola');
+  nastav(19, 9, '=IF(COUNTIF(K4:K11,"✓")=8,"✓ Sedí s appkou","✗ Nesedí s appkou")');
+  formaty.push(['I4:J11', KC], ['I13:I17', KC]);
+
+  // Zápis najednou (vzorce začínají „=“)
+  const maxR = Math.max.apply(null, radky.map((x) => x[0]));
+  const maxC = 11;
+  const mrizka = [];
+  for (let r = 0; r < maxR + 1; r++) mrizka.push(new Array(maxC).fill(''));
+  radky.forEach(([r, c, hodnota]) => { mrizka[r - 1][c - 1] = hodnota; });
+  sh.getRange(1, 1, mrizka.length, maxC).setValues(mrizka);
+
+  // Vzhled
+  sh.getRange('A1').setFontWeight('bold').setFontSize(13);
+  sh.getRange('H1').setFontColor('#6b7280').setFontStyle('italic');
+  nadpisy.forEach((a) => sh.getRange(a).setFontWeight('bold').setFontColor('#ffffff').setBackground('#d0202e'));
+  ['A4:C4', 'A14:F14', 'A21:E21', 'A30:F30', 'A58:F58', 'B46:C46', 'H3:K3'].forEach((a) => sh.getRange(a).setFontWeight('bold').setBackground('#eef0f3'));
+  ['A11:C11', 'A18:F18', 'A25:E25', 'A34:F34', 'A43:B43', 'A50:B50', 'A55:C55', 'A' + rVydaje + ':F' + rVydaje, 'H6:K6', 'H8:K8', 'H9:K9']
+    .forEach((a) => sh.getRange(a).setFontWeight('bold'));
+  formaty.forEach(([a, f]) => sh.getRange(a).setNumberFormat(f));
+  sh.getRange('I19').setFontWeight('bold');
+  sh.setColumnWidth(1, 190); sh.setColumnWidths(2, 5, 110); sh.setColumnWidth(8, 190); sh.setColumnWidths(9, 3, 110);
+  sh.getRange('A' + (rPozn + 1)).setWrap(true);
+  sh.protect().setDescription('Vygenerováno z appky – čísla měň v appce.').setWarningOnly(true);
+
+  // Pořadí listů: přehled, pak měsíce podle data
+  seradListy(ss);
+
+  // Kontrola: co spočítaly vzorce tabulky proti číslům z appky
+  SpreadsheetApp.flush();
+  const tabulka = sh.getRange('I4:J11').getValues();
+  const rozdily = [];
+  SOUHRN.forEach(([k, popis], i) => {
+    if (Number(tabulka[i][0]) !== Number(tabulka[i][1])) rozdily.push(popis + ': tabulka ' + kc(tabulka[i][0]) + ', appka ' + kc(tabulka[i][1]));
+  });
+  return rozdily;
+}
+
+function prehledRoku(ss, rok) {
+  const nazev = 'Přehled ' + rok;
+  let sh = ss.getSheetByName(nazev);
+  if (!sh) sh = ss.insertSheet(nazev, 0);
+  sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach((p) => p.remove());
+  sh.clear();
+  const hlava = ['Měsíc', 'Celková tržba (panel)', 'Hotově', 'Náklady', 'Hotově po nákladech', 'Myčka kartami', 'Flotily', 'Kontrola'];
+  const hodnoty = [['Tržby myčka ' + rok, '', '', '', '', '', '', ''], hlava];
+  for (let m = 1; m <= 12; m++) {
+    const list = MESICE[m - 1];
+    if (ss.getSheetByName(list) && ss.getSheetByName(list).getRange('H4').getValue() === SOUHRN[0][1]) {
+      const q = "'" + list + "'!";
+      hodnoty.push([list, '=' + q + 'I9', '=' + q + 'I6', '=' + q + 'I7', '=' + q + 'I8', '=' + q + 'I10', '=' + q + 'I11', '=' + q + 'I19']);
+    } else {
+      hodnoty.push([list, '', '', '', '', '', '', '']);
+    }
+  }
+  hodnoty.push(['Celkem', '=SUM(B3:B14)', '=SUM(C3:C14)', '=SUM(D3:D14)', '=SUM(E3:E14)', '=SUM(F3:F14)', '=SUM(G3:G14)', '']);
+  sh.getRange(1, 1, hodnoty.length, hlava.length).setValues(hodnoty);
+  sh.getRange('A1').setFontWeight('bold').setFontSize(13);
+  sh.getRange('A2:H2').setFontWeight('bold').setBackground('#eef0f3');
+  sh.getRange('A15:H15').setFontWeight('bold').setBackground('#eef0f3');
+  sh.getRange('B3:G15').setNumberFormat(KC);
+  sh.setColumnWidth(1, 120); sh.setColumnWidths(2, 6, 140); sh.setColumnWidth(8, 150);
+  sh.protect().setDescription('Vygenerováno z appky – čísla měň v appce.').setWarningOnly(true);
+  seradListy(ss);
+}
+
+function seradListy(ss) {
+  const klic = (jmeno) => {
+    if (/^Přehled \d{4}$/.test(jmeno)) return 0;
+    const i = MESICE.indexOf(jmeno);
+    return i >= 0 ? i + 1 : 100;
+  };
+  const listy = ss.getSheets().slice().sort((a, b) => klic(a.getName()) - klic(b.getName()));
+  listy.forEach((sh, i) => {
+    if (sh.getIndex() !== i + 1) { ss.setActiveSheet(sh); ss.moveActiveSheet(i + 1); }
+  });
+}
+
+// =====================================================================
+// Srovnání let: list Zápis (rok, číslo měsíce, tržba z panelu)
+// =====================================================================
+function zapisSrovnani(rok, mesic, castka, upozorneni) {
+  const ss = otevri(TABULKY.srovnani, 'Srovnání let');
+  const sh = ss.getSheetByName('Zápis');
+  if (!sh) return ['Srovnání let: chybí list „Zápis“'];
+  const posledni = sh.getLastRow();
+  const radky = posledni >= 4 ? sh.getRange(4, 1, posledni - 3, 3).getValues() : [];
+  const shody = [];
+  radky.forEach((x, i) => { if (Number(x[0]) === rok && Number(x[1]) === mesic) shody.push(4 + i); });
+  const r = shody.length ? shody[0] : Math.max(4, posledni + 1);
+  sh.getRange(r, 1, 1, 3).setValues([[rok, mesic, castka]]);
+  sh.getRange(r, 3).setNumberFormat(KC);
+  if (shody.length > 1) upozorneni.push('Srovnání let: ' + MESICE[mesic - 1] + ' ' + rok + ' je v Zápisu víckrát (řádky ' + shody.join(', ') + ') – smaž přebytečné, jinak se sečtou.');
+  // List Srovnání: když je u měsíce místo vzorce ručně přepsané číslo, nový zápis se tam neprojeví.
+  const srovnani = ss.getSheetByName('Srovnání');
+  if (srovnani && bezDiakritiky(srovnani.getRange('A7').getValue()) === 'mesic') {
+    const roky = srovnani.getRange('B4:B5').getValues();
+    const sloupec = Number(roky[0][0]) === rok ? 2 : Number(roky[1][0]) === rok ? 3 : 0;
+    if (sloupec) {
+      const b = srovnani.getRange(7 + mesic, sloupec);
+      if (!b.getFormula() && b.getValue() !== '') {
+        upozorneni.push('Ve Srovnání je u ' + MESICE[mesic - 1] + ' ' + rok + ' ručně přepsané číslo ' + kc(b.getValue()) + ' místo vzorce – nový zápis se tam neukáže.');
+      }
+    }
+  }
+  SpreadsheetApp.flush();
+  const zpet = Number(sh.getRange(r, 3).getValue());
+  return zpet === castka ? [] : ['Srovnání let: zapsáno ' + kc(zpet) + ' místo ' + kc(castka)];
+}
+
+// =====================================================================
+// Rozdělení financí: list roku, řádek měsíce (B = tržba minus náklad, C = 15 %), podíly počítá tabulka
+// =====================================================================
+function zapisRozdeleni(rok, mesic, roz, upozorneni) {
+  if (roz.zaklad == null) return [];
+  const ss = otevri(TABULKY.rozdeleni, 'Rozdělení financí');
+  const sh = ss.getSheetByName(String(rok));
+  if (!sh) { upozorneni.push('Rozdělení financí: chybí list ' + rok + ' – zkopíruj loňský a přejmenuj ho, pak propiš znovu.'); return []; }
+  const r = najdiRadek(sh, MESICE[mesic - 1], 20);
+  if (!r) { upozorneni.push('Rozdělení financí: v listu ' + rok + ' chybí řádek ' + MESICE[mesic - 1] + '.'); return []; }
+  const procento = String(Number(roz.procentoPpm) / 1000000);
+  if (!/^\d+(\.\d+)?$/.test(procento)) throw new Error('Špatné procento rozdělení.');
+  const zaklad = Number(roz.zaklad);
+  const odecet = Number(roz.odecet || 0);
+  if (!Number.isInteger(zaklad) || !Number.isInteger(odecet)) throw new Error('Rozdělení: částky musí být celá čísla.');
+  sh.getRange(r, 2).setValue(zaklad);
+  sh.getRange(r, 3).setFormula('=B' + r + '*' + procento + (odecet ? '-' + odecet : ''));
+  SpreadsheetApp.flush();
+  const sloupcu = Math.max(4, sh.getLastColumn());
+  const hlava = sh.getRange(2, 1, 1, sloupcu).getValues()[0].map(bezDiakritiky);
+  const radek = sh.getRange(r, 1, 1, sloupcu).getValues()[0];
+  const rozdily = [];
+  if (zaokrouhli(radek[2]) !== roz.pot) rozdily.push('Rozdělení ' + MESICE[mesic - 1] + ' – 15 %: tabulka ' + kc(zaokrouhli(radek[2])) + ', appka ' + kc(roz.pot));
+  (roz.podily || []).forEach((p) => {
+    const c = hlava.indexOf(bezDiakritiky(p.jmeno), 3);
+    if (c < 0) { rozdily.push('Rozdělení: v řádku 2 chybí sloupec „' + p.jmeno + '“'); return; }
+    if (zaokrouhli(radek[c]) !== p.castka) rozdily.push('Rozdělení ' + MESICE[mesic - 1] + ' – ' + p.jmeno + ': tabulka ' + kc(zaokrouhli(radek[c])) + ', appka ' + kc(p.castka));
+  });
+  return rozdily;
+}
+
+// =====================================================================
+// Odvozy do banky: seznam pod „Do banky“ v listu roku tabulky Rozdělení financí
+// =====================================================================
+function propisBanku(data) {
+  const rok = Number(data.rok);
+  if (!(rok >= 2020 && rok <= 2100)) throw new Error('Špatný rok.');
+  if (!TABULKY.rozdeleni) return { ok: true, kontrola: { ok: true, rozdily: [] }, upozorneni: ['Tabulka Rozdělení financí není připojená.'] };
+  const odvozy = (data.odvozy || []).slice().sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  odvozy.forEach((o) => { if (!Number.isInteger(o.castka) || o.castka < 1 || !datumZIso(o.datum)) throw new Error('Špatný odvoz: ' + o.datum + ' ' + o.castka); });
+  const ss = otevri(TABULKY.rozdeleni, 'Rozdělení financí');
+  const sh = ss.getSheetByName(String(rok));
+  if (!sh) return { ok: true, kontrola: { ok: false, rozdily: ['Rozdělení financí: chybí list ' + rok] }, upozorneni: [] };
+  const r0 = najdiRadek(sh, 'Do banky', 300);
+  if (!r0) return { ok: true, kontrola: { ok: false, rozdily: ['Rozdělení financí: v listu ' + rok + ' chybí řádek „Do banky“'] }, upozorneni: [] };
+  // Místo pro seznam: od řádku pod „Do banky“ po první další popisek ve sloupci A (ne datum).
+  const posledni = sh.getLastRow();
+  const sloupecA = posledni > r0 ? sh.getRange(r0 + 1, 1, posledni - r0, 1).getValues().map((x) => x[0]) : [];
+  let volno = sloupecA.length;
+  for (let i = 0; i < sloupecA.length; i++) {
+    const x = sloupecA[i];
+    const jeDatum = x instanceof Date || /^\d{1,2}\.\s?\d{1,2}\.(\s?\d{2,4})?$/.test(String(x).trim());
+    if (x !== '' && x != null && !jeDatum) { volno = i; break; }
+  }
+  const dalsiBlok = volno < sloupecA.length;
+  const potreba = odvozy.length + 1;   // jeden volný řádek nad dalším blokem
+  if (dalsiBlok && volno < potreba) {
+    sh.insertRowsBefore(r0 + 1 + volno, potreba - volno);
+    volno = potreba;
+  }
+  const mazat = Math.max(volno, odvozy.length);
+  if (mazat > 0) sh.getRange(r0 + 1, 1, mazat, 2).clearContent();
+  if (odvozy.length) {
+    sh.getRange(r0 + 1, 1, odvozy.length, 2).setValues(odvozy.map((o) => [datumZIso(o.datum), o.castka]));
+    sh.getRange(r0 + 1, 1, odvozy.length, 1).setNumberFormat('d.M.yyyy');
+    sh.getRange(r0 + 1, 2, odvozy.length, 1).setNumberFormat('#,##0');
+  }
+  // Součet nad seznamem: Michalův vzorec zůstane, jen když nepokrývá celý seznam, nastaví se nový.
+  const f = /^=SUM\(B(\d+):B(\d+)\)$/i.exec(String(sh.getRange(r0, 2).getFormula()).replace(/\s/g, ''));
+  if (!f || Number(f[1]) > r0 + 1 || Number(f[2]) < r0 + Math.max(odvozy.length, 1)) {
+    sh.getRange(r0, 2).setFormula('=SUM(B' + (r0 + 1) + ':B' + (r0 + Math.max(volno, odvozy.length)) + ')');
+  }
+  SpreadsheetApp.flush();
+  const v = Number(sh.getRange(r0, 2).getValue());
+  const rozdily = v === Number(data.soucet) ? [] : ['Do banky: tabulka ' + kc(v) + ', appka ' + kc(data.soucet)];
+  return { ok: true, kontrola: { ok: rozdily.length === 0, rozdily: rozdily }, upozorneni: [] };
+}

@@ -1,0 +1,3 @@
+Tesseract.js 7.0.0, jádro tesseract.js-core 7.0.0, jazyk @tesseract.js-data/eng 1.0.0 (4.0.0_best_int).
+Licence Apache 2.0 (tesseract.js, tesseract.js-core i jazyková data Tesseractu).
+Zkopírováno skriptem scripts/ocr_knihovna.mjs – ručně neměnit. Načítá js/cteni.js.

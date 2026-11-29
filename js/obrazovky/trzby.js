@@ -1,0 +1,520 @@
+// Tržby – jen pro správce (databáze je nikomu jinému nevydá). Sekce: Měsíce (výčetka jako Michalův Excel),
+// Náklady, Rozdělení financí, Banka (výčetka do banky a odvozy) a Srovnání let.
+// Počítá se v celých korunách; uložené se propíše do Michalových Google tabulek (ty počítají svými vzorci
+// a vrátí, jestli jim vyšlo totéž). Rozpracované počítání se průběžně drží v telefonu, nic se neztratí.
+import { h, panel, potvrd, toast, nahrad } from '../ui.js';
+import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
+import {
+  vypocetTrzby, souhrnRokuTrzeb, cteniCisla, vypocetRozdeleni, nakladyMesice, dluhFirmy, druhNakladu,
+  TRZBY_BANKOVKY, TRZBY_MINCE, TRZBY_DROBNE, DRUHY_VYDAJU, NAZVY_MESICU, panelZaMesic, dnesISO, formatCas,
+} from '../logika.js';
+import {
+  kc, ks, velke, nazevMesice, kdy, datumKratce, rokZAdresy, navigaceTrzeb, nastaveniRozdeleni,
+  googleNastaveni, googlePripojeno, ulozGoogle, poslat, propsat, nactiKoncept, ulozKoncept, smazKoncept,
+} from './trzby_spolecne.js';
+import { obrazovkaNakladu, formularNakladu } from './trzby_naklady.js';
+import { obrazovkaRozdeleni } from './trzby_rozdeleni.js';
+import { obrazovkaBanky } from './trzby_banka.js';
+import { obrazovkaPocitadel } from './trzby_pocitadla.js';
+import { obrazovkaSrovnani } from './trzby_srovnani.js';
+
+export function prazdnyVstup() {
+  return {
+    bankovky: Object.fromEntries(TRZBY_BANKOVKY.map((n) => [n, ''])),
+    trezor: Object.fromEntries(TRZBY_MINCE.map((n) => [n, { pocet: '', kasa: '', menicka: '' }])),
+    vysavace: Object.fromEntries(TRZBY_MINCE.map((n) => [n, { pocet: '', kasa: '' }])),
+    drobne: Object.fromEntries(TRZBY_DROBNE.map((n) => [n, { kasa: '', trezor: '', vysavace: '', poskozene: '' }])),
+    terminal: '',
+    vydaje: [],
+    pocitadla: { cash: '', karty: '', vysavace_cash: '', vysavace_karty: '', flotily: '' },
+    kasy: { kasa1: { soucet: '', utraty: '', chybelo: '' }, kasa2: { soucet: '', utraty: '', chybelo: '' } },
+    zasobniky: { 20: '', 50: '' },
+    poznamka: '',
+  };
+}
+/** Uložený vstup doplněný o chybějící políčka (aby formulář měl vše). */
+function uplnyVstup(v) {
+  const p = prazdnyVstup();
+  const spoj = (a, b) => {
+    if (Array.isArray(a)) return Array.isArray(b) ? structuredClone(b) : a;
+    if (a && typeof a === 'object') return Object.fromEntries(Object.keys({ ...a, ...(b || {}) }).map((k) => [k, spoj(a[k], b?.[k])]));
+    return b ?? a;
+  };
+  return spoj(p, v || {});
+}
+const cesta = (obj, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+function nastavCestu(obj, p, hodnota) {
+  const klice = p.split('.');
+  let o = obj;
+  for (const k of klice.slice(0, -1)) o = (o[k] ??= {});
+  o[klice.at(-1)] = hodnota;
+}
+
+export async function obrazovkaTrzby(ctx, parametr) {
+  if (!ctx.spravce) return h('div', null, hlavicka(ctx, 'Tržby'), obrazovka(h('div', { class: 'pruh chyba' }, 'Tržby vidí jen správce.')));
+  const m = /^(\d{4})-(\d{1,2})$/.exec(parametr || '');
+  if (m) return mesicTrzeb(ctx, Number(m[1]), Number(m[2]));
+  if (parametr === 'naklady') return obrazovkaNakladu(ctx);
+  if (parametr === 'rozdeleni') return obrazovkaRozdeleni(ctx);
+  if (parametr === 'banka') return obrazovkaBanky(ctx);
+  if (parametr === 'pocitadla') return obrazovkaPocitadel(ctx);
+  if (parametr === 'srovnani') return obrazovkaSrovnani(ctx);
+  return rokTrzeb(ctx);
+}
+
+// =====================================================================
+// Rok: přehled po měsících
+// =====================================================================
+async function rokTrzeb(ctx) {
+  const rok = rokZAdresy(ctx);
+  const [radky, naklady, kProplaceni] = await Promise.all([
+    ctx.data.trzby(rok), ctx.data.naklady(rok), ctx.data.nakladyKProplaceni().catch(() => []),
+  ]);
+  const s = souhrnRokuTrzeb(radky, naklady);
+  const pripojeno = googlePripojeno(ctx);
+  const cekaji = s.mesice.filter((x) => x.radek && !x.radek.google_odeslano && !x.vypocet.chyby.length);
+  const maxTrzba = Math.max(1, ...s.mesice.map((x) => x.vypocet?.pocitadla.celkem || 0), ...s.mesice.map((x) => x.vypocet?.trzbaCelkem || 0));
+  const letos = Number(ctx.dnes.slice(0, 4));
+  const aktualni = Number(ctx.dnes.slice(5, 7));
+  const dluh = dluhFirmy(kProplaceni);
+
+  return h('div', null,
+    hlavicka(ctx, 'Tržby', { pod: 'Jen pro tebe – zaměstnanci je nevidí' }),
+    obrazovka(
+      pruhUkazky(ctx),
+      navigaceTrzeb('', rok, `${s.mesice.filter((x) => x.radek).length} měsíců spočítaných`),
+      dluh.celkem ? h('a', { class: 'pruh info trzby-dluh-pruh', href: `#/trzby/naklady?rok=${rok}` }, '💸',
+        h('div', null, 'Firma ti dluží ', h('b', null, kc(dluh.celkem)), ' za nákupy ze tvých peněz →')) : null,
+      h('section', { class: 'karta trzby-rok' },
+        h('div', { class: 'trzby-velke' },
+          h('div', null, h('span', null, 'Celková tržba (panel)'), h('b', null, kc(s.celkem.pocitadla))),
+          h('div', null, h('span', null, 'Hotově spočítáno'), h('b', null, kc(s.celkem.trzba)))),
+        h('dl', { class: 'udaje' },
+          h('div', null, h('dt', null, 'Náklady'), h('dd', null, kc(s.celkem.vydaje))),
+          h('div', null, h('dt', null, 'Hotově po nákladech'), h('dd', null, kc(s.celkem.poVydajich))))),
+      s.celkem.pocitadla ? h('details', { class: 'karta trzby-oddil trzby-report' },
+        h('summary', null, h('span', { 'aria-hidden': 'true' }, '📊'), h('span', { class: 'trzby-oddil-nazev' }, `Celková tržba ${rok} – z čeho je`), h('b', null, kc(s.celkem.pocitadla))),
+        [['Myčka hotově (panel)', s.celkem.cash], ['Myčka kartami (panel)', s.celkem.karty], ['Vysavače hotově', s.celkem.vysavaceCash],
+          ['Vysavače kartami', s.celkem.vysavaceKarty], ['Flotily', s.celkem.flotily]].map(([popis, castka]) => h('div', { class: 'trzby-radek-souhrn' },
+          h('span', null, popis), h('b', null, kc(castka)), h('small', null, `${Math.round((1000 * castka) / s.celkem.pocitadla) / 10} %`.replace('.', ',')))),
+        h('div', { class: 'trzby-radek-souhrn celkem hlavni' }, h('span', null, 'Celková tržba'), h('b', null, kc(s.celkem.pocitadla))),
+        h('p', { class: 'vedlejsi' }, 'Jen měsíce, kde jsou vyplněná čísla z panelu.')) : null,
+      h('ul', { class: 'trzby-mesice' }, s.mesice.map((x) => {
+        const v = x.vypocet;
+        const budouci = rok > letos || (rok === letos && x.mesic > aktualni);
+        return h('li', null, h('a', { class: `trzby-mesic${x.radek ? '' : ' prazdny'}${budouci ? ' budouci' : ''}`, href: `#/trzby/${rok}-${x.mesic}` },
+          h('span', { class: 'trzby-mesic-nazev' }, velke(NAZVY_MESICU[x.mesic - 1])),
+          v ? h('span', { class: 'trzby-mesic-cisla' },
+            h('b', null, v.pocitadla.celkem ? kc(v.pocitadla.celkem) : `hotově ${kc(v.trzbaCelkem)}`),
+            h('small', null, `${v.pocitadla.celkem ? `hotově ${kc(v.trzbaCelkem)} · ` : 'panel zatím nevyplněný · '}po nákladech ${kc(v.poVydajich)}`),
+            h('span', { class: 'trzby-pruh', 'aria-hidden': 'true' },
+              h('i', { style: { width: `${Math.max(0, (100 * v.trzbaCelkem) / maxTrzba)}%` } }),
+              v.pocitadla.celkem ? h('i', { class: 'pocitadla', style: { width: `${(100 * v.pocitadla.celkem) / maxTrzba}%` } }) : null))
+            : h('span', { class: 'trzby-mesic-cisla' }, h('small', null, budouci ? '' : 'zatím nespočítáno')),
+          v ? h('span', { class: 'trzby-stav' },
+            v.chyby.length ? h('span', { class: 'stitek cerveny' }, 'chyba')
+              : v.varovani.length ? h('span', { class: 'stitek oranzovy' }, `⚠️ ${v.varovani.length}`) : null,
+            pripojeno && !budouci ? (x.radek.google_odeslano ? h('span', { class: 'stitek zeleny', title: 'V Google tabulce' }, '☁️ ✓')
+              : h('span', { class: 'stitek', title: 'Čeká na propsání do Google tabulky' }, '☁️ …')) : null) : null));
+      })),
+      h('p', { class: 'trzby-legenda' }, h('i', { class: 'pocitadla' }), ' celková tržba z panelu (i karty a flotily) ', h('i', null), ' spočítaná hotovost'),
+      kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno })));
+}
+
+function kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno }) {
+  const google = googleNastaveni(ctx);
+  return h('section', { class: 'karta trzby-google' },
+    h('h2', null, '☁️ Google tabulky', pripojeno ? h('span', { class: 'stitek zeleny' }, 'připojené') : h('span', { class: 'stitek' }, 'nepřipojené')),
+    h('p', { class: 'popis' }, pripojeno
+      ? 'Každé uložení se propíše do tvých tabulek (výčetka, Rozdělení financí, Srovnání let). Tabulky počítají vlastními vzorci a hlídají, že jim vyšlo totéž co appce.'
+      : 'Appka bude při každém uložení propisovat do tvých skutečných tabulek: výčetku měsíce, rozdělení, odvozy do banky a srovnání let.'),
+    pripojeno && google.posledni ? h('p', { class: 'vedlejsi' }, `Naposledy propsáno ${kdy(google.posledni)}`) : null,
+    h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+      pripojeno && radky.length ? h('button', {
+        class: `tl ${cekaji.length ? 'plne' : 'svetle'}`, type: 'button',
+        onclick: (e) => propsatVse(ctx, rok, radky, naklady, e.currentTarget),
+      }, cekaji.length ? `Propsat ${cekaji.length} ${cekaji.length === 1 ? 'měsíc' : cekaji.length < 5 ? 'měsíce' : 'měsíců'}` : 'Propsat celý rok znovu') : null,
+      h('button', { class: 'tl svetle', type: 'button', onclick: () => nastaveniGoogle(ctx, rok) }, pripojeno ? 'Nastavení' : 'Připojit tabulky')));
+}
+
+async function propsatVse(ctx, rok, radky, naklady, tlacitko) {
+  tlacitko.disabled = true;
+  let hotovo = 0;
+  try {
+    for (const r of [...radky].sort((a, b) => a.mesic - b.mesic)) {
+      if (vypocetTrzby(r.vstup, { naklady: nakladyMesice(naklady, rok, r.mesic) }).chyby.length) continue;
+      tlacitko.textContent = `Propisuji ${NAZVY_MESICU[r.mesic - 1]}…`;
+      await propsat(ctx, r, naklady);
+      hotovo += 1;
+    }
+    toast(`Propsáno do Google tabulek: ${hotovo} ✓`);
+  } catch (e) {
+    toast(`${hotovo ? `Propsáno ${hotovo}, pak se to zastavilo. ` : ''}${e.message}`, 'chyba');
+  }
+  ctx.obnov();
+}
+
+// ---------- Nastavení Google tabulek ----------
+function novyKlic() {
+  const b = new Uint8Array(24);
+  crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const idTabulky = (text) => (/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(text || '') || /^\s*([A-Za-z0-9_-]{25,})\s*$/.exec(text || '') || [])[1] || '';
+const odkazTabulky = (id) => (id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '');
+
+async function nastaveniGoogle(ctx, rok) {
+  const ulozene = googleNastaveni(ctx);
+  const klic = ulozene.klic || novyKlic();
+  const tab = ulozene.tabulky || {};
+  const policko = (hodnota, popis, napoveda) => h('label', { class: 'pole' }, h('span', null, popis),
+    h('input', { class: 'vstup', type: 'url', value: odkazTabulky(hodnota), placeholder: 'https://docs.google.com/spreadsheets/d/…', 'aria-label': popis }),
+    napoveda ? h('small', { class: 'vedlejsi' }, napoveda) : null);
+  const poleMesice = policko(tab.mesice?.[rok], `Tržby ${rok} – výčetka po měsících`, 'Převedená na tabulku Google (ne .xlsx). Pro další rok si skript založí novou sám.');
+  const poleSrovnani = policko(tab.srovnani, 'Tržby myčka – srovnání let', 'Do listu Zápis zapíše tržbu z počítadel každého měsíce.');
+  const poleRozdeleni = policko(tab.rozdeleni, 'Myčka rozdělení financí', 'Do listu roku zapíše „tržba minus náklad“ každého měsíce a seznam Do banky.');
+  const hodnotaPole = (p) => p.querySelector('input').value;
+  const tabulky = () => ({
+    mesice: { ...(tab.mesice || {}), [rok]: idTabulky(hodnotaPole(poleMesice)) },
+    srovnani: idTabulky(hodnotaPole(poleSrovnani)), rozdeleni: idTabulky(hodnotaPole(poleRozdeleni)),
+  });
+  const adresa = h('input', { class: 'vstup', type: 'url', value: ulozene.url || '', placeholder: 'https://script.google.com/macros/s/…/exec', 'aria-label': 'Adresa webové aplikace' });
+  const zprava = h('div', { class: 'popis', 'aria-live': 'polite' });
+  const chybaZpravy = (text) => nahrad(zprava, h('span', { class: 'chyba-text' }, text));
+  const kopirovat = async () => {
+    const t = tabulky();
+    if (!t.mesice[rok] || !t.srovnani || !t.rozdeleni) { chybaZpravy('Nejdřív vlož odkazy na všechny tři tabulky (nahoře).'); return; }
+    try {
+      const r = await fetch('google/trzby.gs.txt', { cache: 'no-store' });
+      const sablona = r.ok ? await r.text() : '';
+      if (!sablona.includes("const KLIC = '__KLIC__'") || !sablona.includes('const TABULKY = __TABULKY__;') || !sablona.includes('function doPost')) {
+        throw new Error('soubor se skriptem chybí (signál?)');
+      }
+      const kod = sablona.replace("'__KLIC__'", () => `'${klic}'`).replace('__TABULKY__', () => JSON.stringify(t));
+      await ulozGoogle(ctx, { klic, tabulky: t });
+      try {
+        await navigator.clipboard.writeText(kod);
+        nahrad(zprava, '✓ Kód je ve schránce (už s tvým tajným klíčem a odkazy na tabulky). Vlož ho do Apps Scriptu.');
+      } catch {
+        nahrad(zprava, 'Zkopíruj kód ručně:', h('textarea', { class: 'vstup', readonly: true, style: { minHeight: '160px', fontFamily: 'monospace', fontSize: '.75rem' }, value: kod }));
+      }
+    } catch (e) { chybaZpravy(`Kód se nepodařilo načíst: ${e.message}`); }
+  };
+  const vyzkouset = async (zavrit) => {
+    const url = adresa.value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) { chybaZpravy('Adresa má začínat https://script.google.com/…'); return; }
+    nahrad(zprava, 'Zkouším spojení…');
+    try {
+      if (ctx.data.rezim === 'ukazka') throw new Error('v ukázce se do Google neposílá – funguje to v ostré appce');
+      const odpoved = await poslat({ url, klic }, { akce: 'test' });
+      const t = tabulky();
+      const ve = odpoved.tabulky || {};
+      const jine = (ve.mesice?.[rok]?.id && ve.mesice[rok].id !== t.mesice[rok]) || (ve.srovnani?.id || '') !== t.srovnani || (ve.rozdeleni?.id || '') !== t.rozdeleni;
+      if (jine) throw new Error('skript má jiné tabulky, než jsou tady nahoře – zkopíruj kód znovu a nasaď novou verzi.');
+      await ulozGoogle(ctx, { url, klic, tabulky: t });
+      const nazvy = [ve.mesice?.[rok]?.nazev, ve.srovnani?.nazev, ve.rozdeleni?.nazev].filter(Boolean);
+      toast(`Připojeno: ${nazvy.map((n) => `„${n}“`).join(', ')} ✓`);
+      zavrit(true);
+    } catch (e) { chybaZpravy(`Nepovedlo se: ${e.message}`); }
+  };
+  const ok = await panel({
+    titulek: '☁️ Připojit Google tabulky',
+    podtitulek: 'Jednou, nejlépe na počítači. Appka pak bude sama propisovat do tvých skutečných tabulek.',
+    obsah: (zavrit) => h('div', { class: 'google-navod' },
+      poleMesice, poleSrovnani, poleRozdeleni,
+      h('ol', null,
+        h('li', null, 'Otevři ', h('b', null, 'script.google.com'), ' (stejný Google účet, který má k tabulkám přístup) a dej ', h('b', null, 'Nový projekt'), '.'),
+        h('li', null, 'Smaž, co tam je, a vlož kód: ',
+          h('button', { class: 'tl svetle', type: 'button', onclick: kopirovat }, '📋 Zkopírovat kód skriptu')),
+        h('li', null, h('b', null, 'Implementovat → Nová implementace'), ' (Deploy → New deployment), typ ', h('b', null, 'Webová aplikace'),
+          '. Spustit jako: ', h('b', null, 'já'), ', kdo má přístup: ', h('b', null, 'kdokoli'), '. Povol přístup – Google se zeptá, je to tvůj skript.'),
+        h('li', null, 'Zkopíruj adresu webové aplikace a vlož ji sem:')),
+      h('div', { class: 'pole' }, adresa),
+      zprava,
+      h('div', { class: 'mezera' }),
+      h('button', { class: 'tl plne velke', type: 'button', onclick: () => vyzkouset(zavrit) }, 'Uložit a vyzkoušet'),
+      ulozene.url ? h('button', {
+        class: 'tl text', type: 'button', style: { marginTop: '8px', color: 'var(--cervena)' },
+        onclick: async () => {
+          if (!await potvrd('Odpojit Google tabulky?', 'Appka do nich přestane propisovat. Tabulky samy zůstanou.', { ano: 'Odpojit', nebezpecne: true })) return;
+          await ctx.data.ulozNastaveni('spravce_trzby_google', { tabulky: ulozene.tabulky || {} });
+          ctx.zaklad.nastaveni.spravce_trzby_google = { tabulky: ulozene.tabulky || {} };
+          zavrit(true);
+        },
+      }, 'Odpojit') : null),
+  });
+  if (ok) ctx.obnov();
+}
+
+// =====================================================================
+// Měsíc: počítání (jako list v Excelu)
+// =====================================================================
+async function mesicTrzeb(ctx, rok, mesic) {
+  if (mesic < 1 || mesic > 12) { ctx.prejdi('/trzby'); return h('div'); }
+  const [radky, naklady, panelOdecty] = await Promise.all([
+    ctx.data.trzby(rok), ctx.data.naklady(rok), ctx.data.panelOdecty ? ctx.data.panelOdecty().catch(() => []) : [],
+  ]);
+  const zPanelu = panelZaMesic(panelOdecty, rok, mesic);
+  const mesicni = nakladyMesice(naklady, rok, mesic).sort((a, b) => String(a.datum || '').localeCompare(String(b.datum || '')));
+  const ulozeny = radky.find((r) => r.mesic === mesic) || null;
+  const puvodni = JSON.stringify(uplnyVstup(ulozeny?.vstup));
+  const koncept = nactiKoncept(rok, mesic);
+  // Rozpracované (neuložené) počítání z telefonu má přednost – nic se neztratí.
+  const maKoncept = Boolean(koncept) && JSON.stringify(uplnyVstup(koncept.vstup)) !== puvodni;
+  const stav = { vstup: uplnyVstup(maKoncept ? koncept.vstup : ulozeny?.vstup), zmena: () => {} };
+  const vypocet = () => vypocetTrzby(stav.vstup, { naklady: mesicni });
+
+  const vysledky = new Map();     // cesta → uzel s výsledkem řádku
+  const reg = (klic, uzel) => { vysledky.set(klic, uzel); return uzel; };
+  const souhrnUzly = {};
+  const ulozitTl = h('button', { class: 'tl zelene velke', type: 'button' }, 'Uložit');
+  const zmenyText = h('small', { class: 'trzby-zmeny' });
+  const chybyUzel = h('div');
+
+  const prepocitej = () => {
+    const v = vypocet();
+    for (const r of v.bankovky) nahrad(vysledky.get(`bankovky.${r.nominal}`), kc(r.soucet));
+    for (const r of v.trezor) nahrad(vysledky.get(`trezor.${r.nominal}`), h('span', { class: r.konecny < 0 ? 'zaporne' : '' }, `zůstává ${ks(r.konecny)}`), h('b', null, kc(r.soucet)));
+    for (const r of v.vysavace) nahrad(vysledky.get(`vysavace.${r.nominal}`), h('span', { class: r.konecny < 0 ? 'zaporne' : '' }, `zůstává ${ks(r.konecny)}`), h('b', null, kc(r.soucet)));
+    for (const r of v.drobne) nahrad(vysledky.get(`drobne.${r.nominal}`), `${ks(r.kusu)} = `, h('b', null, kc(r.soucet)));
+    nahrad(souhrnUzly.bankovky, kc(v.bankovkyCelkem));
+    nahrad(souhrnUzly.trezor, kc(v.trezorCelkem));
+    nahrad(souhrnUzly.vysavace, kc(v.vysavaceCelkem));
+    nahrad(souhrnUzly.drobne, kc(v.drobneCelkem));
+    const vc = cesta(stav.vstup, 'pocitadla.vysavace_cash');
+    souhrnUzly.vysavaceCash.placeholder = `${new Intl.NumberFormat('cs-CZ').format(v.vysavaceCelkem)} Kč ze spočítaných mincí`;
+    nahrad(souhrnUzly.pocitadla,
+      h('div', { class: 'trzby-radek-souhrn' }, h('span', null, 'Myčka (hotově + kartami)'), h('b', null, kc(v.pocitadla.mycka))),
+      h('div', { class: 'trzby-radek-souhrn' }, h('span', null, `Vysavače hotově${String(vc ?? '').trim() ? '' : ' (spočítané mince)'}`), h('b', null, kc(v.pocitadla.vysavaceCash))),
+      h('div', { class: 'trzby-radek-souhrn celkem hlavni' }, h('span', null, 'Celková tržba'), h('b', null, kc(v.pocitadla.celkem))));
+    nahrad(souhrnUzly.pokladny, `V pokladnách ${kc(v.kasy.celkem)} · v zásobnících měničky cca ${kc(v.zasobniky.celkem)}`);
+    nahrad(souhrnUzly.celkem,
+      h('h3', null, 'Celková tržba (panel myčky)'),
+      radekCelkem('Myčka hotově', v.pocitadla.cash),
+      radekCelkem('Myčka kartami', v.pocitadla.karty),
+      radekCelkem(`Vysavače hotově${v.pocitadla.vysavaceCashZMinci ? ' (spočítané mince)' : ''}`, v.pocitadla.vysavaceCash),
+      radekCelkem('Vysavače kartami', v.pocitadla.vysavaceKarty),
+      radekCelkem('Flotily', v.pocitadla.flotily),
+      radekCelkem('Celková tržba', v.pocitadla.celkem, 'hlavni'),
+      h('h3', null, 'Spočítaná hotovost'),
+      radekCelkem('Bankovky (měnička)', v.bankovkyCelkem),
+      radekCelkem('Mince (trezor, vysavače, drobné)', v.minceCelkem),
+      v.terminal ? radekCelkem('Dobíjecí terminál', v.terminal) : null,
+      radekCelkem('Hotově celkem', v.trzbaCelkem, 'hlavni'),
+      radekCelkem('Náklady celkem', -v.vydaje.celkem),
+      radekCelkem('Hotově po nákladech', v.poVydajich, 'hlavni'));
+    nahrad(souhrnUzly.panel, kc(v.pocitadla.celkem));
+    const roz = vypocetRozdeleni(v, stav.vstup.rozdeleni, nastaveniRozdeleni(ctx));
+    nahrad(souhrnUzly.rozdeleni, roz.pot == null
+      ? h('p', { class: 'popis' }, roz.chyby.length ? roz.chyby[0].text : 'Spočítá se, až budou vyplněná počítadla.')
+      : h('div', null,
+        h('div', { class: 'trzby-radek-souhrn' }, h('span', null, roz.rucne ? 'Tržba minus náklad (ručně)' : 'Tržba minus náklad'), h('b', null, kc(roz.zaklad))),
+        h('div', { class: 'trzby-radek-souhrn celkem' }, h('span', null, `Společníkům ${String(roz.procentoPpm / 10000).replace('.', ',')} %${roz.odecet ? ` − ${kc(roz.odecet)}` : ''}`), h('b', null, kc(roz.pot)))));
+    nahrad(souhrnUzly.lista, h('span', null, 'Celková ', h('b', null, kc(v.pocitadla.celkem))), h('span', null, 'hotově po nákl. ', h('b', null, kc(v.poVydajich))));
+    nahrad(chybyUzel,
+      v.chyby.length ? h('div', { class: 'pruh chyba' }, '⛔', h('div', null, h('b', null, `${v.chyby.length} ${v.chyby.length === 1 ? 'políčko nejde přečíst' : 'políčka nejdou přečíst'}. `),
+        'Oprav je (jsou červeně), jinak nejde uložit.')) : null,
+      v.varovani.map((x) => h('div', { class: 'pruh varovani' }, '⚠️', h('div', null, x.text))));
+    const zmeneno = JSON.stringify(stav.vstup) !== puvodni;
+    ulozitTl.disabled = !zmeneno || v.chyby.length > 0;
+    zmenyText.textContent = v.chyby.length ? 'Oprav červená políčka' : zmeneno ? 'Neuloženo' : ulozeny ? `Uloženo ${kdy(ulozeny.zmeneno)}` : 'Zatím nic';
+    return v;
+  };
+  stav.zmena = () => { ulozKoncept(rok, mesic, stav.vstup); prepocitej(); };
+
+  // Políčko s počtem (jako v Excelu: 47+4+44), pod ním součet, když je víc čísel.
+  const pole = (cestaPole, popis, { jednotka = 'ks', zaporne = false, napoveda = null, siroke = false } = {}) => {
+    const souhrn = h('small', { class: 'trzby-pole-souhrn' });
+    const vstup = h('input', {
+      class: 'vstup trzby-vstup', type: 'text', inputmode: zaporne ? 'text' : 'tel', autocomplete: 'off', spellcheck: false,
+      value: cesta(stav.vstup, cestaPole) ?? '', placeholder: napoveda || '0', 'aria-label': popis, 'data-pole': cestaPole,
+    });
+    const ukaz = () => {
+      const r = cteniCisla(vstup.value, { zaporne });
+      vstup.classList.toggle('chyba', Boolean(r.chyba));
+      souhrn.classList.toggle('chyba-text', Boolean(r.chyba));
+      souhrn.textContent = r.chyba || (r.casti.length > 1 ? `= ${new Intl.NumberFormat('cs-CZ').format(r.hodnota)} ${jednotka}` : '');
+    };
+    vstup.addEventListener('input', () => { nastavCestu(stav.vstup, cestaPole, vstup.value); ukaz(); stav.zmena(); });
+    ukaz();
+    return h('label', { class: `trzby-pole${siroke ? ' siroke' : ''}` }, h('span', { class: 'trzby-pole-popis' }, popis), vstup, souhrn);
+  };
+
+  // ---------- Oddíly ----------
+  const odd = (ikona, nazev, obsah, souhrnKlic, { otevreny = true, popis = null } = {}) => {
+    souhrnUzly[souhrnKlic] = h('b');
+    return h('details', { class: 'karta trzby-oddil', open: otevreny },
+      h('summary', null, h('span', { 'aria-hidden': 'true' }, ikona), h('span', { class: 'trzby-oddil-nazev' }, nazev), souhrnUzly[souhrnKlic]),
+      popis ? h('p', { class: 'popis' }, popis) : null,
+      obsah);
+  };
+  const bankovky = odd('💵', 'Měnička – bankovky k odvozu', h('div', { class: 'trzby-tabulka' },
+    TRZBY_BANKOVKY.map((n) => h('div', { class: 'trzby-radek' },
+      h('span', { class: 'trzby-nominal' }, kc(n)),
+      pole(`bankovky.${n}`, `${n} Kč – počet kusů`, { napoveda: 'ks' }),
+      reg(`bankovky.${n}`, h('span', { class: 'trzby-vysledek' }))))), 'bankovky',
+  { popis: 'Počet kusů. Víc výběrů piš jako v Excelu: 47+4+44.' });
+  const minceRadek = (sekce, n, sloupce) => h('div', { class: 'trzby-mince' },
+    h('div', { class: 'trzby-mince-hlava' }, h('span', { class: 'trzby-nominal' }, kc(n)), reg(`${sekce}.${n}`, h('span', { class: 'trzby-vysledek' }))),
+    h('div', { class: 'trzby-mince-pole' }, sloupce.map(([klic, popis], i) => pole(`${sekce}.${n}.${klic}`, popis, { siroke: i === 0 && sekce !== 'drobne' }))));
+  const trezor = odd('🪙', 'Trezor – mince z boxů', h('div', null,
+    TRZBY_MINCE.map((n) => minceRadek('trezor', n, [['pocet', 'Vybráno'], ['kasa', 'Do kasy'], ['menicka', 'Do měničky']]))), 'trezor',
+  { popis: 'Mince, které šly do kasy nebo zpátky do měničky, se odečtou (piš je kladně).' });
+  const vysavace = odd('🌀', 'Vysavače', h('div', null,
+    TRZBY_MINCE.map((n) => minceRadek('vysavace', n, [['pocet', 'Vybráno'], ['kasa', 'Do měničky / kasy']]))), 'vysavace');
+  const drobne = odd('📦', 'Drobné a poškozené', h('div', null,
+    TRZBY_DROBNE.map((n) => minceRadek('drobne', n, [['kasa', 'Kasa'], ['trezor', 'Trezor'], ['vysavace', 'Vysavače'], ['poskozene', 'Poškozené']]))), 'drobne',
+  { otevreny: TRZBY_DROBNE.some((n) => Object.values(stav.vstup.drobne?.[n] || {}).some((x) => String(x).trim())) });
+  const terminal = h('section', { class: 'karta trzby-oddil-jednoduchy' },
+    h('div', { class: 'trzby-radek' }, h('span', { class: 'trzby-nominal' }, '🔌 Dobíjecí terminál'), pole('terminal', 'Dobíjecí terminál – tržba v Kč', { jednotka: 'Kč', napoveda: 'Kč' })));
+
+  // Náklady měsíce: zapisují se v sekci Náklady (nebo tady) a do výčetky se propíšou samy.
+  const v0 = vypocet();
+  const novyNaklad = async () => { if (await formularNakladu(ctx, { rok, mesic })) ctx.obnov(); };
+  const vydaje = h('details', { class: 'karta trzby-oddil', open: true },
+    h('summary', null, h('span', { 'aria-hidden': 'true' }, '🧾'), h('span', { class: 'trzby-oddil-nazev' }, 'Náklady'), h('b', null, kc(v0.vydaje.celkem))),
+    h('p', { class: 'popis' }, 'Výplaty, nákupy a další náklady tohohle měsíce ze sekce Náklady – do výčetky se propíšou samy.'),
+    mesicni.length ? h('ul', { class: 'seznam trzby-naklady-seznam' }, mesicni.map((n) => {
+      const d = druhNakladu(n.druh);
+      const castka = cteniCisla(n.castka);
+      return h('li', null, h('button', {
+        class: 'radek trzby-naklad', type: 'button', 'aria-label': `Upravit náklad ${n.komu || n.popis || d.nazev}`,
+        onclick: async () => { if (await formularNakladu(ctx, { naklad: n })) ctx.obnov(); },
+      },
+      h('span', { class: 'trzby-naklad-ikona', 'aria-hidden': 'true' }, d.ikona),
+      h('span', { class: 'hlavni' },
+        h('span', { class: 'nazev' }, [n.komu, n.popis].filter(Boolean).join(' – ') || d.nazev),
+        h('span', { class: 'vedlejsi' }, [d.nazev, datumKratce(n.datum), n.ze_svych ? (n.proplaceno ? 'ze svého, proplaceno' : 'ze svého – k proplacení') : null].filter(Boolean).join(' · '))),
+      h('b', { class: castka.chyba ? 'chyba-text' : '' }, castka.chyba ? '?' : kc(castka.hodnota))));
+    })) : h('p', { class: 'vedlejsi' }, 'Zatím žádné náklady.'),
+    DRUHY_VYDAJU.some(([k]) => v0.vydaje[k]) ? h('div', { class: 'trzby-vydaje-druhy' },
+      DRUHY_VYDAJU.map(([k, nazev]) => (v0.vydaje[k] ? h('div', { class: 'trzby-radek-souhrn' }, h('span', null, nazev), h('b', null, kc(v0.vydaje[k]))) : null))) : null,
+    h('button', { class: 'tl svetle plne', type: 'button', onclick: novyNaklad }, '+ Přidat náklad'));
+
+  // Panel myčky: hotově a kartami z panelu + vysavače + flotily = celková tržba (jako blok Počítadla v Excelu)
+  souhrnUzly.pocitadla = h('div');
+  souhrnUzly.panel = h('b');
+  const polePocitadla = pole('pocitadla.vysavace_cash', 'Vysavače hotově – počítadlo (nepovinné, jinak spočítané mince)', { jednotka: 'Kč', siroke: true });
+  souhrnUzly.vysavaceCash = polePocitadla.querySelector('input');
+  const pocitadla = h('details', { class: 'karta trzby-oddil trzby-panel', open: true },
+    h('summary', null, h('span', { 'aria-hidden': 'true' }, '📟'), h('span', { class: 'trzby-oddil-nazev' }, 'Panel myčky – celková tržba'), souhrnUzly.panel),
+    h('p', { class: 'popis' }, 'Hotově a kartami z panelu myčky, k tomu vysavače a flotily. Dohromady celková tržba měsíce.'),
+    zPanelu && zPanelu.cash != null && zPanelu.karta != null ? h('div', { class: 'trzby-panel-prevzit' },
+      h('span', null, `Stav panelu ${datumKratce(dnesISO(new Date(zPanelu.odecet.cas)))} ${formatCas(zPanelu.odecet.cas)}: měsíc hotově `,
+        h('b', null, kc(zPanelu.cash)), ', kartou ', h('b', null, kc(zPanelu.karta)),
+        zPanelu.posledniDen ? '' : ' (není z posledního dne měsíce)'),
+      h('button', {
+        class: 'tl svetle', type: 'button',
+        onclick: (e) => {
+          const oddil = e.target.closest('.trzby-panel');
+          for (const [cestaPole, hodnota] of [['pocitadla.cash', zPanelu.cash], ['pocitadla.karty', zPanelu.karta]]) {
+            const vstup = oddil.querySelector(`[data-pole="${cestaPole}"]`);
+            vstup.value = String(hodnota);
+            vstup.dispatchEvent(new Event('input'));
+          }
+          toast('Převzato z panelu – zkontroluj a ulož.');
+        },
+      }, 'Převzít')) : h('p', { class: 'vedlejsi' }, h('a', { href: `#/trzby/pocitadla?rok=${rok}` }, 'Stav panelu zapíšeš v Počítadlech →')),
+    h('div', { class: 'trzby-mince-pole' },
+      pole('pocitadla.cash', 'Myčka hotově – z panelu (Kč)', { jednotka: 'Kč' }), pole('pocitadla.karty', 'Myčka kartami – z panelu (Kč)', { jednotka: 'Kč' }),
+      polePocitadla, pole('pocitadla.vysavace_karty', 'Vysavače kartami (Kč)', { jednotka: 'Kč' }),
+      pole('pocitadla.flotily', 'Flotily (Kč)', { jednotka: 'Kč' })),
+    souhrnUzly.pocitadla);
+
+  // Pokladny a zásobníky (jen pro přehled, do tržby se nepočítají)
+  souhrnUzly.pokladny = h('p', { class: 'popis' });
+  const doplneni = mesicni.filter((n) => n.druh === 'pokladnicky');
+  const pokladny = h('details', { class: 'karta trzby-oddil', open: doplneni.length > 0 },
+    h('summary', null, h('span', { 'aria-hidden': 'true' }, '👛'), h('span', { class: 'trzby-oddil-nazev' }, 'Pokladničky a zásobníky'), h('small', null, 'jen přehled')),
+    h('p', { class: 'popis' }, doplneni.length
+      ? `Doplnění pokladniček tento měsíc: ${doplneni.map((n) => `${n.komu || n.popis || 'pokladnička'} ${kc(cteniCisla(n.castka).hodnota)}`).join(', ')} (je v nákladech).`
+      : 'Doplnění pokladniček zaměstnancům zapisuj v Nákladech jako „Pokladnička“ – propíše se do výdajů.'),
+    souhrnUzly.pokladny,
+    ['kasa1', 'kasa2'].map((k, i) => h('div', null, h('h3', null, `Kasa ${i + 1}`), h('div', { class: 'trzby-mince-pole' },
+      pole(`kasy.${k}.soucet`, 'Součet (Kč)', { jednotka: 'Kč' }), pole(`kasy.${k}.utraty`, 'Útraty provozní (Kč)', { jednotka: 'Kč' }),
+      pole(`kasy.${k}.chybelo`, 'Chybělo / přeplatek (Kč, manko s mínusem)', { jednotka: 'Kč', zaporne: true })))),
+    h('h3', null, 'Zásobníky měničky (cca stav)'),
+    h('div', { class: 'trzby-mince-pole' }, [20, 50].map((n) => pole(`zasobniky.${n}`, `${n} Kč (ks)`))));
+
+  const poznamka = h('textarea', { class: 'vstup', value: stav.vstup.poznamka || '', placeholder: 'Vklady, výměna drobných, cokoli dalšího…', 'aria-label': 'Poznámka' });
+  poznamka.addEventListener('input', () => { stav.vstup.poznamka = poznamka.value; stav.zmena(); });
+  const poznamkaKarta = h('details', { class: 'karta trzby-oddil', open: Boolean(stav.vstup.poznamka) },
+    h('summary', null, h('span', { 'aria-hidden': 'true' }, '📝'), h('span', { class: 'trzby-oddil-nazev' }, 'Poznámka')),
+    h('p', { class: 'popis' }, 'Výplaty a nákupy sem nepiš – patří do Nákladů.'), poznamka);
+
+  souhrnUzly.celkem = h('div');
+  souhrnUzly.rozdeleni = h('div');
+  souhrnUzly.lista = h('div', { class: 'trzby-lista-cisla' });
+
+  const ulozit = async () => {
+    const v = vypocet();
+    if (v.chyby.length) { document.querySelector(`[data-pole="${v.chyby[0].pole}"]`)?.focus(); return; }
+    ulozitTl.disabled = true;
+    try {
+      const vstup = structuredClone(stav.vstup);
+      const r = await ctx.data.ulozTrzbu({ rok, mesic, vstup });
+      smazKoncept(rok, mesic);
+      if (r?.vFronte) toast('Uloženo v telefonu – odešle se, až bude signál.');
+      else if (googlePripojeno(ctx) && ctx.data.rezim !== 'ukazka') {
+        try {
+          await propsat(ctx, { rok, mesic, vstup }, naklady);
+          toast('Uloženo a propsáno do Google tabulek ✓');
+        } catch (e) { toast(`Uloženo v appce ✓ ${e.message}`, 'chyba'); }
+      } else toast('Uloženo ✓');
+      ctx.obnov();
+    } catch (e) { ctx.chyba(e); ulozitTl.disabled = false; }
+  };
+  ulozitTl.addEventListener('click', ulozit);
+
+  const historie = h('div');
+  const nactiHistorii = async () => {
+    const zaznamy = await ctx.data.historieTrzby(rok, mesic).catch(() => []);
+    nahrad(historie, zaznamy.length ? h('details', { class: 'karta trzby-oddil' },
+      h('summary', null, h('span', { 'aria-hidden': 'true' }, '🕘'), h('span', { class: 'trzby-oddil-nazev' }, `Předchozí verze (${zaznamy.length})`)),
+      h('p', { class: 'popis' }, 'Každé uložení tu nechá předchozí stav. Obnovením se verze jen načte do formuláře – uloží se, až ťukneš Uložit.'),
+      h('ul', { class: 'seznam' }, zaznamy.map((x) => {
+        const v = vypocetTrzby(x.vstup, { naklady: mesicni });
+        return h('li', { class: 'radek' },
+          h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, `Tržba ${kc(v.trzbaCelkem)}`),
+            h('div', { class: 'vedlejsi' }, `platila do ${kdy(x.nahrazeno)}${x.zmenil ? ` · ${ctx.jmeno(x.zmenil)}` : ''}`)),
+          h('button', {
+            class: 'tl svetle', type: 'button',
+            onclick: async () => {
+              if (!await potvrd('Načíst tuhle verzi?', 'Formulář se přepíše touhle verzí. Uloží se, až ťukneš Uložit.', { ano: 'Načíst' })) return;
+              ulozKoncept(rok, mesic, uplnyVstup(x.vstup));
+              ctx.obnov();
+            },
+          }, 'Načíst'));
+      }))) : null);
+  };
+  nactiHistorii();
+
+  const googleStav = ulozeny && googlePripojeno(ctx) ? h('p', { class: 'trzby-google-stav' }, ulozeny.google_odeslano
+    ? `☁️ V Google tabulkách od ${kdy(ulozeny.google_odeslano)} – vzorce tabulek vyšly stejně ✓`
+    : '☁️ Čeká na propsání do Google tabulek.') : null;
+
+  const obsah = h('div', null,
+    hlavicka(ctx, nazevMesice(rok, mesic), { zpet: `/trzby?rok=${rok}`, pod: 'Tržby – jen pro tebe' }),
+    obrazovka(
+      pruhUkazky(ctx),
+      maKoncept ? h('div', { class: 'pruh info' }, '✏️', h('div', null, h('b', null, 'Rozpracované, neuložené '), `(${kdy(koncept.kdy)}). `,
+        h('button', {
+          class: 'tl text', type: 'button', style: { padding: 0, minHeight: 0, color: 'inherit', textDecoration: 'underline' },
+          onclick: () => { smazKoncept(rok, mesic); ctx.obnov(); },
+        }, 'Zahodit a vrátit uložené'))) : null,
+      chybyUzel,
+      pocitadla, bankovky, trezor, vysavace, terminal, drobne, vydaje, pokladny, poznamkaKarta,
+      h('section', { class: 'karta trzby-celkem' }, h('h2', null, 'Celkem'), souhrnUzly.celkem),
+      h('section', { class: 'karta trzby-rozdeleni-mini' },
+        h('h2', null, '🤝 Rozdělení', h('a', { class: 'tl text', href: `#/trzby/rozdeleni?rok=${rok}` }, 'Upravit →')),
+        souhrnUzly.rozdeleni),
+      googleStav,
+      historie,
+      h('div', { class: 'trzby-lista' }, souhrnUzly.lista, h('div', { class: 'trzby-lista-akce' }, zmenyText, ulozitTl))));
+  prepocitej();
+  return obsah;
+}
+
+function radekCelkem(popis, hodnota, trida = '') {
+  return h('div', { class: `trzby-radek-souhrn ${trida}` }, h('span', null, popis), h('b', { class: hodnota < 0 ? 'zaporne' : '' }, kc(hodnota)));
+}

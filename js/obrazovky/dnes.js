@@ -1,0 +1,144 @@
+// Úvodní obrazovka: co je dnes potřeba udělat. Jedna hlavní akce na kartu.
+import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
+import {
+  polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
+  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne,
+} from '../logika.js';
+import { hlavickaDomu, obrazovka, stitekStavu, pruhUkazky, dnyOdectu } from './spolecne.js';
+import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
+import { kartaHlaseni } from './hlaseni.js';
+import { kartaProvozu } from './provoz.js';
+import { kartaPocasi } from './pocasi.js';
+import { hlidaniPosypu } from './posyp.js';
+import { pridatDoNakupu } from './sklad.js';
+import { kartaKalendare } from './kalendar.js';
+import { kartaMimoProvoz } from './odstavky.js';
+
+export async function nactiStavy(ctx) {
+  const [posledni, odecty] = await Promise.all([ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) })]);
+  const stavy = stavyPlanu({
+    plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes,
+    bliziSeDni: Number(ctx.zaklad.nastaveni.blizi_se_dni ?? 7),
+  });
+  return { stavy, odecty, posledni };
+}
+
+export async function obrazovkaDnes(ctx) {
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky] = await Promise.all([
+    ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
+    ctx.data.rutina(ctx.dnes),
+    nactiStavy(ctx),
+    ctx.data.ukoly(),
+    ctx.data.odstavky().catch(() => []),
+  ]);
+
+  // Docházka
+  let dnesni = dnesniUseky(dochazka, ctx.dnes);
+  const kartaDochazky = h('section', { class: 'karta' });
+  const vykresliDochazku = () => {
+    const [stav, cas] = stavDne(dnesni, ctx.dnes);
+    // Odpracovaný čas ukazujeme jen správci.
+    const minut = ctx.spravce ? minutyUseku(dnesni, { zaokrouhleni: pravidlaVyplaty(ctx).zaokrouhleni, dnes: ctx.dnes }) : 0;
+    nahrad(kartaDochazky,
+      h('div', { class: 'radek', style: { marginBottom: '14px' } },
+        h('div', { class: 'hlavni' },
+          h('h2', null, '🕒 ', stav),
+          h('p', { class: 'popis' }, [cas, minut ? formatHodiny(minut) : ''].filter(Boolean).join(' · ') || 'Docházka')),
+        h('a', { class: 'tl text', href: '#/dochazka', 'aria-label': 'Docházka' }, ikona('sipka'))),
+      tlacitkaDochazky(ctx, dnesni, (nove) => { dnesni = nove; vykresliDochazku(); }),
+      limitDochazky(ctx, { vPraci: () => Boolean(probihajiciUsek(dnesni, { dnes: ctx.dnes })) }));
+  };
+  vykresliDochazku();
+
+  // Denní rutina
+  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: ctx.dnes, zimniProvoz: Boolean(ctx.zaklad.nastaveni.zimni_provoz) });
+  const postup = postupRutiny(polozky, zapisy);
+  const hotovaRutina = postup.hotovo === postup.celkem;
+  const kartaRutiny = h('a', { class: 'karta karta-odkaz', href: '#/rutina' },
+    h('div', { class: 'radek' },
+      h('div', { class: 'hlavni' },
+        h('h2', null, '✅ Denní rutina'),
+        h('p', { class: 'popis' }, hotovaRutina ? 'Hotovo, díky!' : `${postup.hotovo} z ${postup.celkem} hotovo`,
+          postup.problemy ? h('span', { class: 'stitek cerveny', style: { marginLeft: '8px' } }, `${postup.problemy} problém`) : null)),
+      ikona('sipka')),
+    h('div', { class: 'postup', style: { marginTop: '12px' } }, h('div', { style: { width: `${(100 * postup.hotovo) / postup.celkem}%` } })),
+    hotovaRutina ? null : h('div', { class: 'tl plne', style: { marginTop: '14px' } }, postup.hotovo ? 'Pokračovat' : 'Začít rutinu'));
+
+  // Motohodiny – od dne odečtu (pondělí, čtvrtek), dokud nejsou zapsané
+  const dny = dnyOdectu(ctx);
+  const denOdectu = posledniDenOdectu(ctx.dnes, dny);
+  const chybi = chybejiciOdecty(radyOdectu(odecty), ctx.dnes, dny);
+  // V den odečtu vyskočí připomínka (jednou za den v telefonu), dokud motohodiny nejsou zapsané.
+  if (chybi.length && denOdectu === ctx.dnes && !zapamatovano(`mycka.hlaskaMth.${ctx.dnes}`)) {
+    zapamatuj(`mycka.hlaskaMth.${ctx.dnes}`);
+    setTimeout(() => hlaskaMotohodin(ctx), 300);
+  }
+  const kartaMth = chybi.length ? h('a', { class: 'karta karta-odkaz', href: '#/motohodiny', style: { boxShadow: 'inset 0 0 0 2px var(--oranzova), var(--stin)' } },
+    h('div', { class: 'radek' },
+      h('div', { class: 'hlavni' },
+        h('h2', null, '⏱️ Zapsat motohodiny'),
+        h('p', { class: 'popis' }, denOdectu === ctx.dnes ? `Dnes je ${nazevDne(ctx.dnes)} – opiš počítadla všech 5 boxů.`
+          : `Od ${nazevDne(denOdectu)} ještě chybí: ${ctx.mistaText(chybi)}.`)),
+      ikona('sipka'))) : null;
+
+  // K řešení
+  const skupiny = kReseni(stavy);
+  const otevrene = ukoly.filter((u) => u.stav !== 'hotovo');
+  const urgentni = otevrene.filter((u) => u.urgentni);
+  const kartaServisu = h('section', { class: 'karta' },
+    h('div', { class: 'radek', style: { marginBottom: '6px' } },
+      h('div', { class: 'hlavni' }, h('h2', null, '🔧 K řešení',
+        skupiny.length + urgentni.length ? h('span', { class: 'stitek' }, String(skupiny.length + urgentni.length)) : null)),
+      h('a', { class: 'tl text', href: '#/servis' }, 'Vše', ikona('sipka', 20))),
+    // Všechny servisy na řadě (po termínu a do týdne) v rolovacím seznamu, urgentní úkoly navrchu.
+    skupiny.length || urgentni.length ? h('div', { class: 'rolovaci' }, h('ul', { class: 'seznam' },
+      urgentni.map((u) => h('li', null, h('a', { class: 'radek karta-odkaz', href: '#/servis/zavady' },
+        h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, u.nazev),
+          h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes))].filter(Boolean).join(' · '))),
+        h('span', { class: 'stitek cerveny' }, 'urgentní')))),
+      skupiny.map((g) => h('li', null, h('a', { class: 'radek karta-odkaz', href: `#/servis/zapsat?plan=${g.plan.id}&mista=${g.polozky.map((s) => s.misto_id).join(',')}` },
+        h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, g.plan.nazev),
+          h('div', { class: 'vedlejsi' }, [ctx.mistaText(g.polozky.map((s) => s.misto_id)),
+            terminMth(g.polozky[0]) ? `${g.polozky.length > 1 ? `${ctx.misto(g.polozky[0].misto_id)} ` : ''}${terminMth(g.polozky[0])}` : '']
+            .filter(Boolean).join(' · '))),
+        stitekStavu(g.polozky[0])))))) : h('p', { class: 'popis' }, 'Nic nehoří. 👍'),
+    otevrene.length ? h('a', { class: 'tl svetle plne', href: '#/servis/zavady', style: { marginTop: '12px' } },
+      `Otevřené závady a úkoly: ${otevrene.length}`) : null);
+
+  // Sněží / nesněží a mráz v hlavičce; když sněží nebo mrzne, karta a upozornění „Je potřeba posypat“.
+  const hlava = hlavickaDomu(ctx);
+  const posypani = hlidaniPosypu(ctx, hlava.querySelector('.snih-hlava'));
+
+  return h('div', null,
+    hlava,
+    obrazovka(
+      pruhUkazky(ctx, true),
+      kartaHlaseni(ctx, ukoly),
+      kartaMimoProvoz(ctx, odstavky),
+      posypani.misto,
+      kartaDochazky,
+      kartaKalendare(ctx),
+      kartaMth,
+      kartaRutiny,
+      kartaServisu,
+      kartaProvozu(ctx, { priStavu: posypani.priKamerach }),
+      kartaPocasi(ctx, { priPocasi: posypani.priPocasi }),
+      h('div', { class: 'tlacitka' },
+        h('a', { class: 'tl svetle velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
+        h('a', { class: 'tl svetle velke', href: '#/servis/zavada' }, '⚠️ Závada')),
+      h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+        h('button', { class: 'tl svetle velke', type: 'button', onclick: () => pridatDoNakupu(ctx) }, '🛒 Co chybí'),
+        h('a', { class: 'tl svetle velke', href: '#/navody' }, '📖 Návody'))));
+}
+
+/** Vyskakovací připomínka v den odečtu motohodin (pondělí, čtvrtek). */
+async function hlaskaMotohodin(ctx) {
+  const zapsat = await panel({
+    titulek: `⏱️ Dnes je ${nazevDne(ctx.dnes)} – zapiš motohodiny`,
+    podtitulek: 'Opiš počítadla všech 5 boxů. Podle nich appka hlídá výměnu oleje, trysek a filtru osmózy.',
+    obsah: (zavrit) => h('div', { class: 'tlacitka' },
+      h('button', { class: 'tl svetle velke', onclick: () => zavrit(false) }, 'Později'),
+      h('button', { class: 'tl velke', onclick: () => zavrit(true) }, 'Zapsat teď')),
+  });
+  if (zapsat) ctx.prejdi('/motohodiny');
+}

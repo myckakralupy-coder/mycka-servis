@@ -1,0 +1,220 @@
+// Správa (jen správce): lidé a jejich účty, sazby, nastavení.
+import { h, panel, toast, vyber, potvrd } from '../ui.js';
+import { formatKc } from '../logika.js';
+import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
+import { zkontrolujHlaseni } from './hlaseni.js';
+import { zapomenHlaskyPosypu } from './posyp.js';
+
+export async function obrazovkaSprava(ctx, zalozka = 'lide') {
+  if (!ctx.spravce) { ctx.prejdi('/'); return h('div'); }
+  const obsah = zalozka === 'nastaveni' ? nastaveni(ctx) : await lide(ctx);
+  return h('div', null,
+    hlavicka(ctx, 'Správa'),
+    obrazovka(
+      pruhUkazky(ctx),
+      h('nav', { class: 'zalozky' }, [['lide', 'Lidé'], ['nastaveni', 'Nastavení']].map(([z, t]) =>
+        h('a', { href: `#/sprava/${z}`, class: z === zalozka ? 'aktivni' : '' }, t))),
+      obsah));
+}
+
+async function lide(ctx) {
+  const sazby = await ctx.data.sazby();
+  const radekSazby = (id) => sazby.find((s) => s.osoba_id === id) || null;
+  const sazba = (id) => radekSazby(id)?.sazba_kc_h ?? null;
+  return h('div', null,
+    h('section', { class: 'karta' }, h('ul', { class: 'seznam' }, ctx.zaklad.osoby.map((o) => h('li', null,
+      h('button', { class: 'radek radek-tl', onclick: () => upravit(ctx, o, radekSazby(o.id)) },
+        h('div', { class: 'hlavni' },
+          h('div', { class: 'nazev' }, o.jmeno),
+          h('div', { class: 'vedlejsi' }, o.email)),
+        h('div', { class: 'stitky', style: { justifyContent: 'flex-end' } },
+          !o.aktivni ? h('span', { class: 'stitek' }, 'neaktivní') : null,
+          o.role === 'spravce' ? h('span', { class: 'stitek modry' }, 'správce') : null,
+          sazba(o.id) != null ? h('span', { class: 'stitek' }, `${formatKc(sazba(o.id))}/h`) : null,
+          sazba(o.id) != null ? h('span', { class: 'stitek' }, radekSazby(o.id).vyplata === 'mesic' ? 'měsíčně' : 'týdně') : null)))))),
+    h('button', { class: 'tl plne velke', onclick: () => pridat(ctx) }, '+ Přidat člověka'),
+    h('p', { class: 'tlumene', style: { fontSize: '.9rem', textAlign: 'center' } },
+      'Nový člověk dostane dočasné heslo. Při prvním přihlášení si nastaví vlastní, takže za něj nikdo jiný zapisovat nemůže.'));
+}
+
+async function pridat(ctx) {
+  const jmeno = h('input', { class: 'vstup', type: 'text', autocomplete: 'off' });
+  const email = h('input', { class: 'vstup', type: 'email', inputmode: 'email', autocomplete: 'off' });
+  const role = vyber([['zamestnanec', 'Zaměstnanec'], ['spravce', 'Správce']], { vybrane: ['zamestnanec'], jednaJedina: true });
+  const chyba = h('div', { class: 'chyba-text' });
+  const udaje = await panel({
+    titulek: 'Přidat člověka',
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'pole' }, h('label', null, 'Jméno'), jmeno),
+      h('div', { class: 'pole' }, h('label', null, 'E-mail (bude to jeho přihlášení)'), email),
+      h('div', { class: 'pole' }, role.uzel),
+      chyba,
+      h('button', {
+        class: 'tl plne velke',
+        onclick: () => {
+          if (!jmeno.value.trim() || !/^\S+@\S+\.\S+$/.test(email.value.trim())) { chyba.textContent = 'Vyplň jméno a platný e-mail.'; return; }
+          zavrit({ jmeno: jmeno.value.trim(), email: email.value.trim().toLowerCase(), role: role.hodnoty()[0] });
+        },
+      }, 'Vytvořit účet')),
+  });
+  if (!udaje) return;
+  try {
+    const { heslo } = await ctx.data.pridatOsobu(udaje);
+    await ukazHeslo(udaje.jmeno, udaje.email, heslo);
+    ctx.zaklad = null;
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+function ukazHeslo(jmeno, email, heslo) {
+  return panel({
+    titulek: `Účet pro ${jmeno} je připravený`,
+    podtitulek: 'Předej mu tyhle údaje. Heslo se zobrazí jen teď.',
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'karta', style: { background: 'var(--bg)', boxShadow: 'none' } },
+        h('div', { class: 'tlumene' }, 'E-mail'), h('div', { style: { fontWeight: 700, marginBottom: '10px' } }, email),
+        h('div', { class: 'tlumene' }, 'Dočasné heslo'), h('div', { style: { fontWeight: 800, fontSize: '1.6rem', letterSpacing: '.06em' } }, heslo)),
+      h('button', { class: 'tl plne velke', onclick: () => zavrit(true) }, 'Hotovo')),
+  });
+}
+
+async function upravit(ctx, o, sazbaRadek) {
+  const sazbaTed = sazbaRadek?.sazba_kc_h ?? null;
+  const vyplataTed = sazbaRadek?.vyplata || 'tyden';
+  const jmeno = h('input', { class: 'vstup', type: 'text', value: o.jmeno });
+  const role = vyber([['zamestnanec', 'Zaměstnanec'], ['spravce', 'Správce']], { vybrane: [o.role], jednaJedina: true });
+  const aktivni = h('input', { type: 'checkbox', role: 'switch', checked: o.aktivni });
+  const sazba = h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', value: sazbaTed ?? '', placeholder: 'Kč za hodinu' });
+  const vyplata = vyber([['tyden', 'Týdně'], ['mesic', 'Měsíčně']], { vybrane: [vyplataTed], jednaJedina: true });
+  const akce = await panel({
+    titulek: o.jmeno,
+    podtitulek: o.email,
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'pole' }, h('label', null, 'Jméno'), jmeno),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Role'), role.uzel),
+      h('div', { class: 'pole' }, h('label', null, 'Hodinová sazba (vidí ji jen správce)'), sazba),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Výplata'), vyplata.uzel,
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+          'Týdně = týden končí výplatním dnem z Nastavení. Měsíčně = kalendářní měsíc.')),
+      h('label', { class: 'prepinac pole' }, h('span', null, h('b', null, 'Aktivní'), h('br'), h('span', { class: 'tlumene' }, 'Neaktivní se nepřihlásí')), aktivni),
+      h('button', { class: 'tl plne velke', onclick: () => zavrit('ulozit') }, 'Uložit'),
+      h('div', { class: 'mezera' }),
+      o.id !== ctx.ja.id ? h('button', { class: 'tl svetle plne', onclick: () => zavrit('heslo') }, 'Nastavit nové dočasné heslo') : null),
+  });
+  try {
+    if (akce === 'ulozit') {
+      if (o.id === ctx.ja.id && (role.hodnoty()[0] !== 'spravce' || !aktivni.checked)) {
+        toast('Sám sobě nemůžeš vzít správce ani účet vypnout.', 'chyba');
+        return;
+      }
+      await ctx.data.upravOsobu(o.id, { jmeno: jmeno.value.trim() || o.jmeno, role: role.hodnoty()[0], aktivni: aktivni.checked });
+      const s = sazba.value.replace(/\D/g, '');
+      const v = vyplata.hodnoty()[0];
+      if (s && (Number(s) !== Number(sazbaTed) || v !== vyplataTed)) await ctx.data.ulozSazbu(o.id, { sazba_kc_h: Number(s), vyplata: v });
+      toast('Uloženo');
+      ctx.zaklad = null;
+      ctx.obnov();
+    }
+    if (akce === 'heslo' && await potvrd('Nové heslo?', `${o.jmeno} se pak přihlásí dočasným heslem a nastaví si vlastní.`, { ano: 'Vytvořit' })) {
+      const { heslo } = await ctx.data.resetHesla(o.id);
+      await ukazHeslo(o.jmeno, o.email, heslo);
+    }
+  } catch (e) { ctx.chyba(e); }
+}
+
+function nastaveni(ctx) {
+  const n = ctx.zaklad.nastaveni;
+  const { obed_placeny: _bezObeda, ...v } = { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: false, ...(n.vyplata || {}) };
+  const ulozit = async (klic, hodnota) => {
+    try {
+      await ctx.data.ulozNastaveni(klic, hodnota);
+      ctx.zaklad.nastaveni[klic] = hodnota;
+      toast('Uloženo');
+    } catch (e) { ctx.chyba(e); }
+  };
+  const zima = h('input', { type: 'checkbox', role: 'switch', checked: Boolean(n.zimni_provoz),
+    onchange: (e) => ulozit('zimni_provoz', e.target.checked) });
+  const blizi = vyber([[3, '3 dny'], [7, '7 dní'], [14, '14 dní']], { vybrane: [Number(n.blizi_se_dni ?? 7)], jednaJedina: true });
+  blizi.uzel.addEventListener('change', () => ulozit('blizi_se_dni', blizi.hodnoty()[0]));
+  const limit = vyber([[6, '6 h'], [7, '7 h'], [8, '8 h'], [9, '9 h'], [10, '10 h']],
+    { vybrane: [Number(n.limit_hodin_den ?? 8)], jednaJedina: true });
+  limit.uzel.addEventListener('change', () => ulozit('limit_hodin_den', limit.hodnoty()[0]));
+  const DNY_TYDNE = [[1, 'Po'], [2, 'Út'], [3, 'St'], [4, 'Čt'], [5, 'Pá'], [6, 'So'], [7, 'Ne']];
+  const odecet = vyber(DNY_TYDNE, { vybrane: Array.isArray(n.dny_odectu) ? n.dny_odectu.map(Number) : [1, 4] });
+  odecet.uzel.addEventListener('change', () => {
+    const dny = odecet.hodnoty().map(Number).sort();
+    if (dny.length) ulozit('dny_odectu', dny);
+  });
+  const den = vyber([[1, 'Po'], [2, 'Út'], [3, 'St'], [4, 'Čt'], [5, 'Pá'], [6, 'So'], [7, 'Ne']], { vybrane: [v.tyden_konci], jednaJedina: true });
+  const zaokr = vyber([[0, 'Ne'], [15, '15 min'], [30, '30 min']], { vybrane: [v.zaokrouhleni_min], jednaJedina: true });
+  const potvrzeno = h('input', { type: 'checkbox', role: 'switch', checked: v.potvrzeno });
+  const ulozVyplatu = () => ulozit('vyplata', {
+    tyden_konci: den.hodnoty()[0], zaokrouhleni_min: zaokr.hodnoty()[0], potvrzeno: potvrzeno.checked,
+  });
+  [den.uzel, zaokr.uzel, potvrzeno].forEach((el) => el.addEventListener('change', ulozVyplatu));
+  const report = h('input', { class: 'vstup', type: 'url', inputmode: 'url', value: n.spravce_odkaz_report || '',
+    placeholder: 'https://…/report', 'aria-label': 'Odkaz na report provozu' });
+  report.addEventListener('change', () => {
+    const v = report.value.trim();
+    if (v && !/^https:\/\/\S+$/.test(v)) { toast('Odkaz musí začínat https://', 'chyba'); return; }
+    ulozit('spravce_odkaz_report', v);
+  });
+
+  return h('div', null,
+    h('section', { class: 'karta' },
+      h('h2', null, 'Provoz'),
+      h('label', { class: 'prepinac' }, h('span', null, h('b', null, 'Zimní provoz ❄️'), h('br'),
+        h('span', { class: 'tlumene' }, 'V Denní rutině se ukáže kontrola podlahového topení')), zima),
+      h('div', { class: 'oddelovac' }),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Upozornit na servis dopředu'), blizi.uzel),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Dny odečtu motohodin (připomínka)'), odecet.uzel),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Denní limit hodin – všichni zaměstnanci dohromady'), limit.uzel,
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+          'Správce se nepočítá. Po limitu jde zůstat nebo přijít jen s důvodem (řeší se problém).'))),
+    h('section', { class: 'karta' },
+      h('h2', null, 'Výplata'),
+      h('p', { class: 'popis', style: { marginBottom: '14px' } }, 'Hodiny se počítají jen mezi příchodem a odchodem, přestávky ne. Tady se nastavuje výplatní týden a zaokrouhlení.'),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Výplatní den (konec týdne)'), den.uzel),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Zaokrouhlovat odpracovaný den'), zaokr.uzel),
+      h('label', { class: 'prepinac' }, h('span', null, h('b', null, 'Pravidla jsou potvrzená'), h('br'),
+        h('span', { class: 'tlumene' }, 'Do té doby jsou částky v docházce jen orientační')), potvrzeno)),
+    h('section', { class: 'karta' },
+      h('h2', null, 'Kamery'),
+      h('p', { class: 'popis', style: { marginBottom: '12px' } },
+        'Obsazenost boxů z kamer vidí na úvodu všichni. Tlačítko „Report“ vidíš jen ty – odkaz databáze nikomu jinému nevydá. Samotná stránka reportu ale zatím heslo nemá: kdo zná adresu, otevře ji.'),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Odkaz na report provozu (vidí jen správce)'), report)),
+    ctx.data.rezim === 'ukazka' ? h('section', { class: 'karta' },
+      h('h2', null, 'Hlášení od zákazníků'),
+      h('p', { class: 'popis', style: { marginBottom: '12px' } },
+        'Závadu nahlášenou v aplikaci pro zákazníky tady uvidí všichni jako závadu „od zákazníka“ a vyskočí upozornění. Kontakt na zákazníka vidíš jen ty.'),
+      h('button', {
+        class: 'tl svetle plne',
+        onclick: async () => {
+          await ctx.data.nahlasitZavadu({ popis: 'Box 2 nebere mince, automat je hned vrací', misto: 'Box 2', kontakt: '777 123 456' });
+          toast('Za 2 sekundy přijde hlášení…');
+          setTimeout(() => zkontrolujHlaseni(ctx, { hned: true }), 2000);
+        },
+      }, '🔔 Vyzkoušet hlášení od zákazníka'),
+      h('div', { class: 'mezera' }),
+      h('button', {
+        class: 'tl svetle plne',
+        onclick: () => {
+          ctx.data.ukazkaSnezeni();
+          zapomenHlaskyPosypu(ctx);
+          ctx.prejdi('/');
+        },
+      }, '🧂 Vyzkoušet upozornění na posyp (sněží a mrzne)')) : null,
+    ctx.data.rezim === 'ukazka' ? h('section', { class: 'karta' },
+      h('h2', null, 'Ukázka'),
+      h('p', { class: 'popis', style: { marginBottom: '12px' } }, 'Vrátí ukázková data do původního stavu.'),
+      h('button', {
+        class: 'tl svetle plne',
+        onclick: async () => {
+          if (await potvrd('Obnovit ukázku?', 'Smažou se všechny tvoje zkušební zápisy.', { ano: 'Obnovit', nebezpecne: true })) {
+            ctx.data.reset();
+            location.hash = '';
+            location.reload();
+          }
+        },
+      }, 'Obnovit ukázková data')) : null);
+}

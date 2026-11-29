@@ -1,0 +1,1069 @@
+// Datová vrstva: Supabase (ostrý provoz) nebo ukázkový režim v telefonu.
+// Zápisy bez signálu se uloží do fronty v telefonu a odešlou se, až bude signál.
+import { klient, ChybaSite, ChybaApi } from './supabase.js';
+import { MISTA, PLANY, RUTINA, NASTAVENI, KAMERY } from './vychozi.js';
+import { fotkaNavodu as fotkaZDatabaze } from './fotky-navodu.js';
+import {
+  dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
+  souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne,
+} from './logika.js';
+
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  }));
+
+const uloz = (klic, hodnota) => { try { localStorage.setItem(klic, JSON.stringify(hodnota)); } catch { /* plné úložiště */ } };
+const nacti = (klic, vychozi = null) => { try { return JSON.parse(localStorage.getItem(klic)) ?? vychozi; } catch { return vychozi; } };
+
+export { ChybaSite, ChybaApi };
+
+// Předpověď ČHMÚ leží vedle aplikace (pocasi.json, každou hodinu ji obnoví GitHub Actions). Bez signálu poslední uložená.
+async function nactiPocasi() {
+  try {
+    const r = await fetch('pocasi.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(String(r.status));
+    const p = await r.json();
+    uloz('mycka.cache.pocasi', p);
+    return p;
+  } catch {
+    return nacti('mycka.cache.pocasi');
+  }
+}
+
+// Návštěvnost z kamer po dnech (navstevnost.json, každou hodinu ji z MyckaCam připraví GitHub Actions) – pro spotřebu RIMu.
+async function nactiNavstevnost() {
+  try {
+    const r = await fetch('navstevnost.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(String(r.status));
+    const n = await r.json();
+    uloz('mycka.cache.navstevnost', n);
+    return n;
+  } catch {
+    return nacti('mycka.cache.navstevnost');
+  }
+}
+
+// Obsazenost z kamer – přes server webu (/api/kamery), ten ji bere z MyckaCam.
+async function nactiProvoz() {
+  const ctrl = new AbortController();
+  const casovac = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const r = await fetch(KAMERY.stav, { cache: 'no-store', signal: ctrl.signal });
+    if (!r.ok) throw new Error(`MyckaCam ${r.status}`);
+    return await r.json();
+  } finally {
+    clearTimeout(casovac);
+  }
+}
+
+// =====================================================================
+// Ostrý provoz – Supabase
+// =====================================================================
+function supabaseData({ url, klic }) {
+  const sb = klient(url, klic);
+  const d = { rezim: 'supabase', ja: nacti('mycka.ja') };
+  const posluchaci = new Set();
+  const oznam = () => posluchaci.forEach((f) => f());
+
+  // Čtení: ze sítě, bez signálu z uložené kopie.
+  async function cti(klic, fn) {
+    try {
+      const v = await fn();
+      uloz(`mycka.cache.${klic}`, v);
+      d.offline = false;
+      return v;
+    } catch (e) {
+      if (!(e instanceof ChybaSite)) throw e;
+      d.offline = true;
+      oznam();
+      const v = nacti(`mycka.cache.${klic}`);
+      if (v == null) throw e;
+      return v;
+    }
+  }
+
+  // Zápisy, které umí počkat na signál.
+  const ZAPISY = {
+    ulozOdecty: (radky) => sb.insert('odecet', radky, { upsert: true, naKonfliktu: 'misto_id,datum' }),
+    ulozZaznam: (z) => sb.insert('zaznam', z, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    ulozUkol: (u) => sb.insert('ukol', u, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    zmenUkol: ({ id, zmeny }) => sb.update('ukol', `id=eq.${id}`, zmeny),
+    ulozRutinu: (z) => sb.insert('rutina_zapis', z, { upsert: true, naKonfliktu: 'den,polozka_id,misto_id' }),
+    ulozDenRutiny: (r) => sb.insert('rutina_den', r, { upsert: true, naKonfliktu: 'den' }),
+    smazRutinu: ({ den, polozka_id, misto_id }) =>
+      sb.delete('rutina_zapis', `den=eq.${den}&polozka_id=eq.${polozka_id}&misto_id=eq.${misto_id}`),
+    dochazkaAkce: ({ akce, cas }) => sb.rpc('dochazka_akce', { akce, cas }),
+    dochazkaDuvod: ({ duvod }) => sb.rpc('dochazka_duvod', { duvod }),
+    zapisPosyp: (p) => sb.insert('posyp', p, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    vypniZarizeni: (o) => sb.insert('odstavka', o, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    zapniZarizeni: ({ id, konec }) => sb.update('odstavka', `id=eq.${id}`, { konec }),
+    pridejNakup: (n) => sb.insert('nakup', n, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    zmenNakup: ({ id, zmeny }) => sb.update('nakup', `id=eq.${id}`, zmeny),
+    skladPohyb: ({ dil, zmena, poznamka, pohyb_id }) => sb.rpc('sklad_pohyb', { dil, zmena, poznamka, pohyb_id }),
+    smazNakup: ({ id }) => sb.delete('nakup', `id=eq.${id}`),
+    zrusPosyp: ({ id }) => sb.delete('posyp', `id=eq.${id}`),
+    ulozKontakt: (k) => sb.insert('kontakt', k, { upsert: true, naKonfliktu: 'id' }),
+    smazKontakt: ({ id }) => sb.delete('kontakt', `id=eq.${id}`),
+    ulozDil: (x) => sb.insert('dil', x, { upsert: true, naKonfliktu: 'id' }),
+    ulozSmenu: (s) => sb.insert('smena', s, { upsert: true, naKonfliktu: 'id' }),
+    smazSmenu: ({ id }) => sb.delete('smena', `id=eq.${id}`),
+    ulozAkci: (a) => sb.insert('akce', a, { upsert: true, naKonfliktu: 'id' }),
+    smazAkci: ({ id }) => sb.delete('akce', `id=eq.${id}`),
+    ulozTrzbu: (t) => sb.insert('trzba', t, { upsert: true, naKonfliktu: 'rok,mesic' }),
+    ulozNaklad: (n) => sb.insert('naklad', n, { upsert: true, naKonfliktu: 'id' }),
+    smazNaklad: ({ id }) => sb.delete('naklad', `id=eq.${id}`),
+    ulozOdvoz: (o) => sb.insert('banka_odvoz', o, { upsert: true, naKonfliktu: 'id' }),
+    smazOdvoz: ({ id }) => sb.delete('banka_odvoz', `id=eq.${id}`),
+    ulozRimKalibraci: (k) => sb.insert('rim_kalibrace', k, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    ulozRimMichani: (m) => sb.insert('rim_michani', m, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    smazRimKalibraci: ({ id }) => sb.delete('rim_kalibrace', `id=eq.${id}`),
+    smazRimMichani: ({ id }) => sb.delete('rim_michani', `id=eq.${id}`),
+    ulozPanelOdecet: (o) => sb.insert('panel_odecet', o, { upsert: true, naKonfliktu: 'id' }),
+    smazPanelOdecet: ({ id }) => sb.delete('panel_odecet', `id=eq.${id}`),
+  };
+
+  async function zapis(typ, args) {
+    try {
+      const v = await ZAPISY[typ](args);
+      d.offline = false;
+      return v;
+    } catch (e) {
+      if (!(e instanceof ChybaSite)) throw e;
+      const fronta = nacti('mycka.fronta', []);
+      fronta.push({ id: uuid(), typ, args, cas: new Date().toISOString() });
+      uloz('mycka.fronta', fronta);
+      d.offline = true;
+      oznam();
+      return { vFronte: true };
+    }
+  }
+
+  let synchronizuji = false;
+  d.fronta = {
+    pocet: () => nacti('mycka.fronta', []).length,
+    chyby: () => nacti('mycka.fronta.chyby', []),
+    zahodChyby: () => uloz('mycka.fronta.chyby', []),
+    async odesli() {
+      if (synchronizuji || !d.ja) return;
+      synchronizuji = true;
+      try {
+        let fronta = nacti('mycka.fronta', []);
+        while (fronta.length) {
+          const polozka = fronta[0];
+          try {
+            await ZAPISY[polozka.typ](polozka.args);
+          } catch (e) {
+            if (e instanceof ChybaSite) break;
+            // Docházka už zapsaná (např. dvojí odeslání) není chyba.
+            if (!/už je zapsan/i.test(e.message)) {
+              uloz('mycka.fronta.chyby', [...nacti('mycka.fronta.chyby', []), { ...polozka, chyba: e.message }]);
+            }
+          }
+          fronta = nacti('mycka.fronta', []).filter((p) => p.id !== polozka.id);
+          uloz('mycka.fronta', fronta);
+        }
+        d.offline = fronta.length > 0;
+      } finally {
+        synchronizuji = false;
+        oznam();
+      }
+    },
+  };
+  d.priZmene = (f) => { posluchaci.add(f); return () => posluchaci.delete(f); };
+
+  // ---------- Přihlášení ----------
+  d.obnovit = async () => {
+    const r = sb.relace();
+    if (!r) { d.ja = null; return null; }
+    try {
+      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno&id=eq.${r.user.id}`);
+      d.ja = ja && ja.aktivni ? ja : null;
+      uloz('mycka.ja', d.ja);
+    } catch (e) {
+      if (e instanceof ChybaSite) d.offline = true;
+      else d.ja = null;
+    }
+    return d.ja;
+  };
+  d.prihlasit = async (email, heslo) => {
+    await sb.prihlasit(email, heslo);
+    const ja = await d.obnovit();
+    if (!ja) { await sb.odhlasit(); throw new ChybaApi('Tenhle účet v aplikaci není. Ozvi se Michalovi.'); }
+    return ja;
+  };
+  d.odhlasit = async () => { await sb.odhlasit(); d.ja = null; uloz('mycka.ja', null); };
+  d.nastavitHeslo = async (heslo) => {
+    await sb.zmenitHeslo(heslo);
+    await sb.rpc('heslo_nastaveno');
+    d.ja = { ...d.ja, heslo_zmeneno: true };
+    uloz('mycka.ja', d.ja);
+  };
+
+  // ---------- Čtení ----------
+  d.zaklad = () => cti('zaklad', async () => {
+    const [mista, plany, rutina, nastaveni, osoby] = await Promise.all([
+      sb.select('misto', 'select=*&order=poradi'),
+      sb.select('plan', 'select=*&order=poradi'),
+      sb.select('rutina_polozka', 'select=*&order=poradi'),
+      sb.select('nastaveni', 'select=*'),
+      // Zaměstnanec dostane jen jména (podpisy), e-maily ostatních databáze vydá jen správci.
+      d.ja?.role === 'spravce' ? sb.select('osoba', 'select=id,jmeno,role,aktivni,email&order=jmeno') : sb.rpc('lide'),
+    ]);
+    return { mista, plany, rutina, nastaveni: Object.fromEntries(nastaveni.map((n) => [n.klic, n.hodnota])), osoby };
+  });
+  d.odecty = ({ od } = {}) => cti(`odecty.${od || ''}`, () =>
+    sb.select('odecet', `select=misto_id,datum,mth,zapsal,fotky&order=datum${od ? `&datum=gte.${od}` : ''}`));
+  d.posledni = () => cti('posledni', () => sb.select('plan_posledni', 'select=*'));
+  d.zaznamy = ({ limit = 60 } = {}) => cti(`zaznamy.${limit}`, () =>
+    sb.select('zaznam', `select=*&order=datum.desc,zapsano.desc&limit=${limit}`));
+  d.ukoly = ({ vsechny = false } = {}) => cti(`ukoly.${vsechny}`, () =>
+    sb.select('ukol', `select=*&order=urgentni.desc,zalozeno.desc${vsechny ? '&limit=200' : '&stav=neq.hotovo'}`));
+  d.rutina = (den) => cti(`rutina.${den}`, () => sb.select('rutina_zapis', `select=*&den=eq.${den}`));
+  d.rutinaOd = (od, do_ = dnesISO()) => cti(`rutinaOd.${od}.${do_}`, () =>
+    sb.select('rutina_zapis', `select=*&den=gte.${od}&den=lte.${do_}&order=den.desc,zapsano.asc`));
+  // Dny rutiny (záznam každého dne s razítkem dokončení).
+  d.rutinaDny = (od, do_) => cti(`rutinaDny.${od}.${do_}`, () =>
+    sb.select('rutina_den', `select=*&den=gte.${od}&den=lte.${do_}&order=den.desc`));
+  d.rutinaDen = async (den) => (await cti(`rutinaDen.${den}`, () => sb.select('rutina_den', `select=*&den=eq.${den}`)))?.[0] ?? null;
+  d.rutinaPrvniDen = async () => (await cti('rutinaPrvniDen', () => sb.select('rutina_den', 'select=den&order=den.asc&limit=1')))?.[0]?.den ?? null;
+  d.dochazka = ({ osoba_id, od } = {}) => cti(`dochazka.${osoba_id || 'vse'}.${od}`, () =>
+    sb.select('dochazka', `select=*&den=gte.${od}&order=prichod.desc${osoba_id ? `&osoba_id=eq.${osoba_id}` : ''}`));
+  d.sazby = () => cti('sazby', () => sb.select('osoba_sazba', 'select=*'));
+  // Otevřené závady nahlášené zákazníky (veřejná aplikace volá nahlasit_zavadu). Bez signálu null – zkusí se příště.
+  d.zakaznickaHlaseni = async () => {
+    try {
+      return await sb.select('ukol', 'select=*&od_zakaznika=is.true&stav=neq.hotovo&order=zalozeno.desc&limit=20');
+    } catch {
+      return null;
+    }
+  };
+  // Původní hlášení s kontaktem na zákazníka – databáze ho vydá jen správci.
+  d.hlaseniKUkolu = (ukol_id) => cti(`hlaseni.${ukol_id}`, () => sb.select('hlaseni', `select=*&ukol_id=eq.${ukol_id}&order=prijato`));
+  d.pocasi = nactiPocasi;
+  d.provoz = nactiProvoz;
+  d.navstevnost = nactiNavstevnost;
+  // Stav počítadel panelu myčky (jen správce – databáze ho nikomu jinému nevydá).
+  d.panelOdecty = () => cti('panelOdecty', () => sb.select('panel_odecet', 'select=*&order=cas.desc&limit=500'));
+  d.ulozPanelOdecet = (o) => zapis('ulozPanelOdecet', { ...o, id: o.id || uuid() });
+  d.smazPanelOdecet = (id) => zapis('smazPanelOdecet', { id });
+  // Sud RIMu: kalibrace refraktometrem a dolité kanystry (zapisuje každý ze směny, čas z telefonu – i bez signálu).
+  // Zápisy, které čekají v telefonu na signál, se počítají hned (jinak by appka radila míchat znovu).
+  const sRimFrontou = (seznam, ulozit, smazat) => {
+    const fronta = nacti('mycka.fronta', []);
+    const smazane = new Set(fronta.filter((p) => p.typ === smazat).map((p) => p.args.id));
+    const ids = new Set(seznam.map((x) => x.id));
+    const cekajici = fronta.filter((p) => p.typ === ulozit && !ids.has(p.args.id))
+      .map((p) => ({ objem: null, stupne: null, poznamka: '', ...p.args, zapsal: d.ja?.id, zapsano: p.cas, vFronte: true }));
+    return [...cekajici, ...seznam].filter((x) => !smazane.has(x.id));
+  };
+  d.rimKalibrace = () => cti('rimKalibrace', () => sb.select('rim_kalibrace', 'select=*&order=cas.desc&limit=60'))
+    .catch((e) => { if (e instanceof ChybaSite) return []; throw e; })
+    .then((x) => sRimFrontou(x, 'ulozRimKalibraci', 'smazRimKalibraci'));
+  d.rimMichani = () => cti('rimMichani', () => sb.select('rim_michani', 'select=*&order=cas.desc&limit=200'))
+    .catch((e) => { if (e instanceof ChybaSite) return []; throw e; })
+    .then((x) => sRimFrontou(x, 'ulozRimMichani', 'smazRimMichani'));
+  d.ulozRimKalibraci = (k) => zapis('ulozRimKalibraci', { cas: new Date().toISOString(), ...k, id: k.id || uuid() });
+  d.ulozRimMichani = (m) => zapis('ulozRimMichani', { cas: new Date().toISOString(), doliti: 25, ...m, id: m.id || uuid() });
+  d.smazRimKalibraci = (id) => zapis('smazRimKalibraci', { id });
+  d.smazRimMichani = (id) => zapis('smazRimMichani', { id });
+
+  // ---------- Posyp ----------
+  d.posypy = (od) => cti('posypy', () => sb.select('posyp', `select=*&kdy=gte.${od}&order=kdy.desc&limit=30`));
+  d.zapisPosyp = async (p) => {
+    const s = { id: uuid(), kdy: new Date().toISOString(), ...p };
+    const v = await zapis('zapisPosyp', s);
+    return { ...s, zapsal: d.ja?.id, vFronte: Boolean(v?.vFronte) };
+  };
+  d.zrusPosyp = (id) => zapis('zrusPosyp', { id });
+
+  // ---------- Odstávky zařízení (box, vysavač, měnička mimo provoz → web a Klub) ----------
+  // Zápisy bez signálu čekají ve frontě; dokud neodejdou, ukazují se tak, jako by už prošly.
+  d.odstavky = async () => {
+    const seznam = await cti('odstavky', () => sb.select('odstavka', 'select=*&order=zacatek.desc&limit=60'))
+      .catch((e) => { if (e instanceof ChybaSite) return []; throw e; });
+    const fronta = nacti('mycka.fronta', []);
+    const nove = fronta.filter((z) => z.typ === 'vypniZarizeni').map((z) => ({ ...z.args, zalozil: d.ja?.id, vFronte: true }));
+    const konce = new Map(fronta.filter((z) => z.typ === 'zapniZarizeni').map((z) => [z.args.id, z.args.konec]));
+    return [...nove.filter((n) => !seznam.some((x) => x.id === n.id)), ...seznam]
+      .map((o) => (konce.has(o.id) && !o.konec ? { ...o, konec: konce.get(o.id), ukoncil: d.ja?.id, vFronte: true } : o));
+  };
+  d.vypniZarizeni = async ({ zarizeni, duvod = null, ukol_id = null }) => {
+    const o = { id: uuid(), zarizeni, duvod: duvod || null, ukol_id, zacatek: new Date().toISOString() };
+    const v = await zapis('vypniZarizeni', o);
+    return { ...o, zalozil: d.ja?.id, vFronte: Boolean(v?.vFronte) };
+  };
+  d.zapniZarizeni = (id) => zapis('zapniZarizeni', { id, konec: new Date().toISOString() });
+
+  // ---------- Kontakty, sklad, nákup, návody ----------
+  d.kontakty = () => cti('kontakty', () => sb.select('kontakt', 'select=*&order=poradi,nazev'));
+  // Id se tvoří v telefonu, aby zápis z fronty (bez signálu) nic nezdvojil.
+  d.ulozKontakt = (k) => zapis('ulozKontakt', { ...k, id: k.id || uuid() });
+  d.smazKontakt = (id) => zapis('smazKontakt', { id });
+  d.dily = () => cti('dily', () => sb.select('dil', 'select=*&aktivni=is.true&order=nazev'));
+  d.ulozDil = (x) => zapis('ulozDil', { ...x, id: x.id || uuid() });
+  d.pohybyDilu = (id) => cti(`pohyby.${id}`, () => sb.select('sklad_pohyb', `select=*&dil_id=eq.${id}&order=zapsano.desc&limit=15`));
+  d.skladPohyb = (dil, zmena, poznamka = null) => zapis('skladPohyb', { dil, zmena, poznamka, pohyb_id: uuid() });
+  d.nakup = () => cti('nakup', () => sb.select('nakup',
+    `select=*&or=(stav.neq.doruceno,doruceno.gte.${pridejDny(dnesISO(), -60)})&order=zalozeno.desc&limit=300`));
+  d.zmenNakup = (id, zmeny) => zapis('zmenNakup', { id, zmeny });
+  d.smazNakup = (id) => zapis('smazNakup', { id });
+  d.navody = () => cti('navody', () => sb.select('navod', 'select=*&aktivni=is.true&order=poradi'));
+  d.fotkaNavodu = (id) => fotkaZDatabaze(id, async () => {
+    const [r] = await sb.select('navod_foto', `select=data&id=eq.${encodeURIComponent(id)}`);
+    return r?.data;
+  });
+
+  // ---------- Kalendář: směny a akce (i naplánovaný servis) ----------
+  d.smeny = (od, do_) => cti(`smeny.${od}.${do_}`, () => sb.select('smena', `select=*&den=gte.${od}&den=lte.${do_}&order=den,zacatek`));
+  d.akce = (od, do_) => cti(`akce.${od}.${do_}`, () => sb.select('akce', `select=*&den=gte.${od}&den=lte.${do_}&order=den,zacatek`));
+  d.zaznamyOd = (od, do_) => cti(`zaznamyOd.${od}.${do_}`, () =>
+    sb.select('zaznam', `select=*&datum=gte.${od}&datum=lte.${do_}&order=datum`));
+  d.ulozSmenu = (s) => zapis('ulozSmenu', { ...s, id: s.id || uuid() });
+  d.smazSmenu = (id) => zapis('smazSmenu', { id });
+  d.ulozAkci = (a) => zapis('ulozAkci', { ...a, id: a.id || uuid() });
+  d.smazAkci = (id) => zapis('smazAkci', { id });
+
+  // ---------- Tržby (databáze je vydá jen správci) ----------
+  d.trzby = (rok) => cti(`trzby.${rok}`, () => sb.select('trzba', `select=*&rok=eq.${rok}&order=mesic`));
+  d.ulozTrzbu = ({ rok, mesic, vstup }) => zapis('ulozTrzbu', { rok, mesic, vstup });
+  d.oznacGoogle = ({ rok, mesic, kdy }) => sb.update('trzba', `rok=eq.${rok}&mesic=eq.${mesic}`, { google_odeslano: kdy });
+  d.historieTrzby = (rok, mesic) => cti(`trzbaHistorie.${rok}.${mesic}`, () =>
+    sb.select('trzba_historie', `select=*&rok=eq.${rok}&mesic=eq.${mesic}&order=nahrazeno.desc&limit=50`));
+  // Náklady (výplaty, nákupy, …) a odvozy do banky – taky jen správce. Id se tvoří v telefonu (zápis bez signálu počká).
+  d.naklady = (rok) => cti(`naklady.${rok}`, () => sb.select('naklad', `select=*&rok=eq.${rok}&order=mesic,datum`));
+  d.nakladyKProplaceni = () => cti('naklady.dluh', () => sb.select('naklad', 'select=*&ze_svych=is.true&proplaceno=is.null&order=datum'));
+  d.ulozNaklad = (n) => zapis('ulozNaklad', { ...n, id: n.id || uuid() });
+  d.smazNaklad = (id) => zapis('smazNaklad', { id });
+  d.odvozy = (rok) => cti(`odvozy.${rok}`, () => sb.select('banka_odvoz', `select=*&datum=gte.${rok}-01-01&datum=lte.${rok}-12-31&order=datum`));
+  d.ulozOdvoz = (o) => zapis('ulozOdvoz', { ...o, id: o.id || uuid() });
+  d.smazOdvoz = (id) => zapis('smazOdvoz', { id });
+
+  // ---------- Zápisy ----------
+  d.ulozOdecty = (radky) => zapis('ulozOdecty', radky);
+  // Id se tvoří v telefonu, takže zápis jde bezpečně poslat znovu (po výpadku signálu).
+  const sId = (typ) => async (radek) => {
+    const s = { id: uuid(), ...radek };
+    const v = await zapis(typ, s);
+    return v?.vFronte ? [{ ...s, vFronte: true }] : v;
+  };
+  d.ulozZaznam = sId('ulozZaznam');
+  d.pridejNakup = sId('pridejNakup');
+  d.ulozUkol = sId('ulozUkol');
+  d.zmenUkol = (id, zmeny) => zapis('zmenUkol', { id, zmeny });
+  d.ulozRutinu = (z) => zapis('ulozRutinu', z);
+  d.smazRutinu = (z) => zapis('smazRutinu', z);
+  // Seznam dnešních položek rutiny se posílá jen při změně (jednou za den, nebo po změně nastavení).
+  d.ulozDenRutiny = async (r) => {
+    const klic = `mycka.rutinaDen.${r.den}`;
+    const otisk = r.polozky.join(',');
+    if (nacti(klic) === otisk) return null;
+    const v = await zapis('ulozDenRutiny', r);
+    uloz(klic, otisk);
+    return v;
+  };
+  d.dochazkaAkce = (akce) => zapis('dochazkaAkce', { akce, cas: new Date().toISOString() });
+  d.dochazkaDuvod = (duvod) => zapis('dochazkaDuvod', { duvod });
+  // Denní limit pro všechny dohromady: jen součet a důvody, bez časů jednotlivých lidí. Bez signálu null.
+  d.limitDne = async () => {
+    try {
+      const v = await sb.rpc('dochazka_limit_dnes', {});
+      const r = Array.isArray(v) ? v[0] : v;
+      return r ? { limitMin: r.limit_min, odpracovanoMin: r.odpracovano_min, zbyvaMin: r.zbyva_min, duvody: r.duvody || [] } : null;
+    } catch { return null; }
+  };
+  d.upravDochazku = (id, zmeny) => sb.update('dochazka', `id=eq.${id}`, zmeny);
+  d.pridejUsek = (u) => sb.insert('dochazka', u);
+  d.smazUsek = (id) => sb.delete('dochazka', `id=eq.${id}`);
+  d.ulozSazbu = (osoba_id, { sazba_kc_h, vyplata = 'tyden' }) =>
+    sb.insert('osoba_sazba', { osoba_id, sazba_kc_h, vyplata }, { upsert: true, naKonfliktu: 'osoba_id' });
+  d.ulozNastaveni = (klic, hodnota) => sb.insert('nastaveni', { klic, hodnota }, { upsert: true, naKonfliktu: 'klic' });
+  d.ulozPlan = (plan) => sb.insert('plan', plan, { upsert: true, naKonfliktu: 'id' });
+  d.upravOsobu = (id, zmeny) => sb.update('osoba', `id=eq.${id}`, zmeny);
+  d.pridatOsobu = (o) => sb.funkce('sprava-lidi', { akce: 'pridat', ...o });
+  d.resetHesla = (osoba_id) => sb.funkce('sprava-lidi', { akce: 'reset', osoba_id });
+  d.nahrajFotky = async (bloby, slozka) => {
+    const cesty = [];
+    for (const b of bloby) cesty.push(await sb.nahraj('fotky', `${slozka}/${dnesISO()}-${uuid()}.jpg`, b));
+    return cesty;
+  };
+  d.urlFotky = (cesta) => sb.podepsanaUrl('fotky', cesta);
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => d.fronta.odesli());
+    setInterval(() => { if (d.fronta.pocet()) d.fronta.odesli(); }, 30000);
+  }
+  return d;
+}
+
+// =====================================================================
+// Ukázkový režim – vše v telefonu, nic se neodesílá
+// =====================================================================
+const VYCHOZI_LIDE = [
+  { id: 'u-spravce', jmeno: 'Správce', role: 'spravce', aktivni: true, email: 'spravce@ukazka' },
+  { id: 'u-zam1', jmeno: 'Zaměstnanec 1', role: 'zamestnanec', aktivni: true, email: 'zam1@ukazka' },
+  { id: 'u-zam2', jmeno: 'Zaměstnanec 2', role: 'zamestnanec', aktivni: true, email: 'zam2@ukazka' },
+];
+
+// Ukázkové směny (vymyšlené): minulý a tento týden, dohromady do 8 h za den. Příští týden je prázdný,
+// aby šlo vyzkoušet „Zkopírovat směny z minulého týdne“.
+const VZOR_SMEN = [
+  [1, 'u-zam1', '07:00', '11:00'], [1, 'u-zam2', '16:00', '20:00'],
+  [2, 'u-zam1', '07:00', '11:00'], [2, 'u-zam3', '16:00', '20:00'],
+  [3, 'u-zam1', '07:00', '11:00'], [3, 'u-zam2', '16:00', '20:00'],
+  [4, 'u-zam1', '07:00', '11:00'], [4, 'u-zam3', '16:00', '20:00'],
+  [5, 'u-zam1', '07:00', '11:00'], [5, 'u-zam2', '16:00', '20:00'],
+  [6, 'u-zam4', '09:00', '13:00'], [6, 'u-zam3', '15:00', '19:00'],
+  [7, 'u-zam4', '09:00', '13:00'],
+];
+function ukazkoveSmeny(osoby) {
+  const ids = new Set(osoby.map((o) => o.id));
+  const po = pondeliTydne(dnesISO());
+  return [-7, 0].flatMap((posun) => VZOR_SMEN.filter(([, o]) => ids.has(o)).map(([d, osoba_id, od, do_]) => ({
+    id: uuid(), osoba_id, den: pridejDny(po, posun + d - 1), zacatek: `${od}:00`, konec: `${do_}:00`, poznamka: null,
+    zmenil: 'u-spravce', zmeneno: new Date().toISOString(),
+  })));
+}
+function ukazkoveAkce(osoby) {
+  const dnes = dnesISO();
+  const vcera = new Date(Date.now() - 86400000).toISOString();
+  const kdo = (id) => (osoby.some((o) => o.id === id) ? id : null);
+  const akce = (den, nazev, navic = {}) => ({ id: uuid(), den, zacatek: null, konec: null, nazev, popis: null, plan_id: null, mista: [],
+    osoba_id: null, zalozil: 'u-spravce', zalozeno: vcera, zmenil: 'u-spravce', zmeneno: vcera, ...navic });
+  return [
+    akce(pridejDny(dnes, 1), 'Čištění sítka u čerpadla', { plan_id: 'sitko_cerpadlo', mista: ['box5', 'box1'], osoba_id: kdo('u-zam1'),
+      zacatek: '07:30:00', konec: '09:00:00', popis: 'Nejdřív Box 5 a Box 1, jsou nejdéle po termínu.' }),
+    akce(pridejDny(dnes, 2), 'Dovoz chemie', { zacatek: '10:00:00', osoba_id: kdo('u-zam1'), popis: 'Převzít a uložit do technické místnosti.' }),
+    akce(pridejDny(pondeliTydne(dnes), 8), 'Revize hasicích přístrojů', { zacatek: '09:00:00', konec: '10:00:00' }),
+  ];
+}
+
+function vytvorUkazku(zdroj) {
+  const dnes = dnesISO();
+  const osoby = zdroj?.osoby || VYCHOZI_LIDE;
+  let odecty = zdroj?.odecty;
+  if (!odecty) {
+    odecty = [];
+    BOXY.forEach((b, i) => {
+      for (let t = 10; t >= 1; t--) odecty.push({ misto_id: b, datum: pridejDny(dnes, -7 * t - (denVTydnu(dnes) - 1)), mth: 2400 + i * 200 + (10 - t) * 18 });
+    });
+  }
+  const zaznamy = (zdroj?.zaznamy || []).map((z) => ({ id: uuid(), provedl: z.notion_autor === 'M' ? 'u-spravce' : null, zapsano: `${z.datum}T12:00:00Z`, fotky: [], ...z }));
+  const ukoly = (zdroj?.ukoly || []).map((u) => ({ id: uuid(), stav: 'otevreno', fotky: [], zalozil: u.notion_autor === 'M' ? 'u-spravce' : null, ...u, zalozeno: `${u.zalozeno}T12:00:00Z` }));
+  // Docházka za dva týdny podle pravidla 8 h za den pro všechny dohromady: většinou jeden člověk na 8 h,
+  // někdy dva po 4 h. Jednou se přetáhlo kvůli opravě (s důvodem), jednou bez důvodu. Jeden zapomenutý odchod.
+  const dochazka = [];
+  const zam = osoby.filter((x) => x.role === 'zamestnanec');
+  const iso = (den, hod) => new Date(`${den}T${String(Math.floor(hod)).padStart(2, '0')}:${hod % 1 ? '30' : '00'}:00+01:00`).toISOString();
+  const usek = (o, den, t, od, do_, navic = {}) => ({ id: uuid(), osoba_id: o.id, den, prichod: iso(den, od), odchod: iso(den, do_),
+    odeslano: {}, vyplaceno: t > 7, rucne_upraveno: false, zaloha_kc: null, prescas_duvod: null, ...navic });
+  for (let t = 14; t >= 1 && zam.length; t--) {
+    const den = pridejDny(dnes, -t);
+    const a = zam[t % zam.length];
+    const b = zam[(t + 2) % zam.length];
+    if (t === 5) {
+      dochazka.push(usek(a, den, t, 7.5, 12), usek(a, den, t, 12.5, 17, { prescas_duvod: 'Oprava čerpadla Box 2 – nešel tlak' }));
+    } else if (t === 3 && a !== b) {
+      dochazka.push(usek(a, den, t, 7.5, 12), usek(a, den, t, 12.5, 16), usek(b, den, t, 16, 17.5));
+    } else if (t % 4 === 0 && a !== b) {
+      dochazka.push(usek(a, den, t, 7, 11), usek(b, den, t, 12, 16));
+    } else {
+      dochazka.push(usek(a, den, t, 7.5, 12), usek(a, den, t, 12.5, 16, { zaloha_kc: t === 9 ? 1000 : null }));
+    }
+  }
+  // Zapomenutý odchod: poslední úsek prvního zaměstnance, ať je vidět, jak ho správce doplní.
+  const posledniPrvniho = dochazka.filter((u) => u.osoba_id === zam[0]?.id).at(-1);
+  if (posledniPrvniho) posledniPrvniho.odchod = null;
+  const sazby = zdroj?.sazby || osoby.filter((x) => x.role === 'zamestnanec').map((o) => ({ osoba_id: o.id, sazba_kc_h: 180, vyplata: 'tyden' }));
+  // Denní rutina za posledních 6 dní: kdo ji dělal a v kolik odklikl (ráno technika, úklid jiný člověk, večer panel).
+  const rutina = [];
+  const lide = osoby.filter((x) => x.role === 'zamestnanec');
+  const cas = (den, min) => new Date(`${den}T${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}:00+01:00`).toISOString();
+  for (let t = 6; t >= 1; t--) {
+    const den = pridejDny(dnes, -t);
+    const polozky = polozkyDne({ polozky: RUTINA, dnes: den, zimniProvoz: true });
+    const rano = lide[t % lide.length];
+    const uklid = lide[(t + 1) % lide.length];
+    let minuta = 7 * 60 + 32 + (t % 3) * 9;
+    const hotovych = t === 2 ? polozky.length - 7 : polozky.length;
+    for (const p of polozky.slice(0, hotovych)) {
+      minuta += p.polozka.sekce === 'uklid' ? 7 : 1 + ((minuta + t) % 3);
+      const problem = t === 3 && p.polozka.id === 'funkce' && p.misto_id === 'box4';
+      const kdy = cas(den, p.polozka.sekce === 'odchod' ? 17 * 60 + 4 + t : minuta);
+      // Jeden den bez signálu v technické místnosti: odkliknuto ráno, odesláno až venku.
+      const bezSignalu = t === 4 && p.polozka.sekce === 'technika';
+      rutina.push({
+        den, polozka_id: p.polozka.id, misto_id: p.misto_id, vysledek: problem ? 'problem' : 'ok',
+        poznamka: problem ? 'RIM: slabý tlak' : null, ukol_id: null,
+        zapsal: p.polozka.sekce === 'uklid' || p.polozka.sekce === 'odchod' ? uklid.id : rano.id,
+        odklik: kdy, zapsano: bezSignalu ? cas(den, 8 * 60 + 52) : kdy,
+      });
+    }
+  }
+  // Dny rutiny se seznamem položek, jak ho posílá appka; počty a razítko jako v databázi.
+  const rutinaDny = [...new Set(rutina.map((z) => z.den))].map((den) => souhrnDneRutiny({
+    den, polozky: polozkyDne({ polozky: RUTINA, dnes: den, zimniProvoz: true }).map((p) => p.klic),
+  }, rutina));
+  return { verze: 6, osoby, odecty, zaznamy, ukoly, rutina, rutinaDny, dochazka, sazby, plany: structuredClone(PLANY), nastaveni: structuredClone(NASTAVENI) };
+}
+
+function ukazkaData(config) {
+  // Náhled pro zaměstnance má vlastní klíč (nesmíchá se s Michalovou ukázkou) a jen vybrané lidi k přihlášení.
+  const zdrojUkazky = typeof window !== 'undefined' ? window.MYCKA_UKAZKA : null;
+  const KLIC = zdrojUkazky?.klic || 'mycka.ukazka.v6';
+  const KLIC_JA = zdrojUkazky?.klic ? `${zdrojUkazky.klic}.ja` : 'mycka.ukazka.ja';
+  const smiSe = (id) => !zdrojUkazky?.prihlaseni || zdrojUkazky.prihlaseni.includes(id);
+  let st = nacti(KLIC);
+  if (!st) { st = vytvorUkazku(zdrojUkazky); uloz(KLIC, st); }
+  st.hlaseni ??= [];
+  st.posypy ??= [];
+  st.odstavky ??= [];
+  st.pohyby ??= [];
+  const zdroj = typeof window !== 'undefined' ? window.MYCKA_UKAZKA : null;
+  for (const k of ['kontakty', 'dily', 'nakup', 'navody']) st[k] ??= structuredClone(zdroj?.[k] || []);
+  st.smeny ??= ukazkoveSmeny(st.osoby);
+  // Sud RIMu: Michalova kalibrace 27. 11. 2026 (120 l při 28 %), večer po zavření.
+  st.rimKalibrace ??= [{ id: 'rim-kal-1', cas: '2026-11-27T20:00:00.000Z', objem: 120, podil: 0.28, stupne: null,
+    poznamka: 'Kalibrace 27. 11.: 120 l při 28 %', zapsal: 'u-spravce', zapsano: '2026-11-27T20:00:00.000Z' }];
+  st.rimMichani ??= [];
+  st.panelOdecty ??= structuredClone(zdroj?.panelOdecty || []);
+  st.akce ??= ukazkoveAkce(st.osoby);
+  // Tržby, náklady a odvozy z Michalových tabulek; při novém převodu (verze) se ukázka tržeb načte znovu.
+  if (st.trzbyVerze !== 2) {
+    st.trzby = structuredClone(zdroj?.trzby || []);
+    st.trzbyHistorie = [];
+    st.naklady = structuredClone(zdroj?.naklady || []);
+    st.nakladyHistorie = [];
+    st.odvozy = structuredClone(zdroj?.odvozy || []);
+    st.nastaveni = { ...(st.nastaveni || {}), ...structuredClone(zdroj?.nastaveniTrzeb || {}) };
+    st.trzbyVerze = 2;
+  }
+  const ulozit = () => uloz(KLIC, st);
+  const d = { rezim: 'ukazka', ja: nacti(KLIC_JA), offline: false };
+  if (d.ja && !smiSe(d.ja.id)) d.ja = null;
+  const kdo = () => d.ja?.id;
+  const ted = () => new Date().toISOString();
+  const chyba = (text) => { throw new ChybaApi(text, 400); };
+
+  d.fronta = { pocet: () => 0, chyby: () => [], zahodChyby() {}, async odesli() {} };
+  d.priZmene = () => () => {};
+  d.osobyKVyberu = () => st.osoby.filter((o) => smiSe(o.id));
+  d.obnovit = async () => d.ja;
+  d.prihlasit = async (id) => {
+    if (!smiSe(id)) chyba('V tomhle náhledu se za tohohle člověka přihlásit nejde.');
+    d.ja = { ...st.osoby.find((o) => o.id === id), heslo_zmeneno: true };
+    uloz(KLIC_JA, d.ja);
+    return d.ja;
+  };
+  d.odhlasit = async () => { d.ja = null; uloz(KLIC_JA, null); };
+  d.nastavitHeslo = async () => {};
+  d.reset = () => {
+    try { localStorage.removeItem(KLIC); localStorage.removeItem(KLIC_JA); } catch { /* bez úložiště */ }
+  };
+
+  d.zaklad = async () => ({ mista: MISTA, plany: st.plany, rutina: RUTINA, nastaveni: { ...NASTAVENI, ...st.nastaveni }, osoby: st.osoby });
+  d.odecty = async ({ od } = {}) => st.odecty.filter((o) => !od || o.datum >= od);
+  d.posledni = async () => {
+    const out = new Map();
+    for (const z of [...st.zaznamy].sort((a, b) => (a.datum + a.zapsano < b.datum + b.zapsano ? 1 : -1))) {
+      if (!z.plan_id) continue;
+      for (const m of z.mista) {
+        const k = `${z.plan_id}|${m}`;
+        if (!out.has(k)) out.set(k, { plan_id: z.plan_id, misto_id: m, datum: z.datum, mth: z.mth, provedl: z.provedl, zaznam_id: z.id });
+      }
+    }
+    return [...out.values()];
+  };
+  d.zaznamy = async ({ limit = 60 } = {}) => [...st.zaznamy]
+    .sort((a, b) => (a.datum + a.zapsano < b.datum + b.zapsano ? 1 : -1)).slice(0, limit);
+  d.ukoly = async ({ vsechny = false } = {}) => st.ukoly.filter((u) => vsechny || u.stav !== 'hotovo')
+    .sort((a, b) => (b.urgentni - a.urgentni) || (a.zalozeno < b.zalozeno ? 1 : -1));
+  d.rutina = async (den) => st.rutina.filter((r) => r.den === den);
+  d.rutinaOd = async (od, do_ = dnesISO()) => st.rutina.filter((r) => r.den >= od && r.den <= do_);
+  d.rutinaDny = async (od, do_) => st.rutinaDny.filter((r) => r.den >= od && r.den <= do_).sort((a, b) => (a.den < b.den ? 1 : -1));
+  d.rutinaDen = async (den) => st.rutinaDny.find((r) => r.den === den) || null;
+  d.rutinaPrvniDen = async () => st.rutinaDny.reduce((m, r) => (!m || r.den < m ? r.den : m), null);
+  // Jako trigger v databázi: každá změna přepočítá svůj den (a založí ho, když chybí).
+  const prepocitejDen = (den, polozky) => {
+    const predtim = st.rutinaDny.find((r) => r.den === den);
+    const novy = souhrnDneRutiny({ ...(predtim || { den, polozky: [] }), ...(polozky ? { polozky } : {}) }, st.rutina);
+    st.rutinaDny = [...st.rutinaDny.filter((r) => r.den !== den), novy];
+  };
+  d.ulozDenRutiny = async ({ den, polozky }) => { prepocitejDen(den, polozky); ulozit(); };
+  // Stejně jako v databázi: zaměstnanec vidí jen svoje dnešní úseky a ten, který právě probíhá.
+  // Hodiny, týdny a sazby vidí jen správce.
+  d.dochazka = async ({ osoba_id, od } = {}) => st.dochazka
+    .filter((u) => (d.ja.role === 'spravce'
+      ? u.den >= od && (!osoba_id || u.osoba_id === osoba_id)
+      : u.osoba_id === kdo() && (u.den === dnesISO() || (!u.odchod && Date.now() - Date.parse(u.prichod) < 8 * 3600000))))
+    .sort((a, b) => Date.parse(b.prichod) - Date.parse(a.prichod));
+  d.sazby = async () => (d.ja.role === 'spravce' ? st.sazby : []);
+
+  d.ulozOdecty = async (radky) => {
+    const rady = radyOdectu(st.odecty);
+    for (const r of radky) {
+      const problem = kontrolaOdectu((rady.get(r.misto_id) || []).filter((o) => o.datum !== r.datum), r.datum, r.mth);
+      if (problem) chyba(`${MISTA.find((m) => m.id === r.misto_id).nazev}: ${problem}`);
+    }
+    for (const r of radky) {
+      st.odecty = st.odecty.filter((o) => !(o.misto_id === r.misto_id && o.datum === r.datum));
+      st.odecty.push({ ...r, zapsal: kdo(), zapsano: ted() });
+    }
+    // Zpřesnění odhadů u úkonů (jako trigger v databázi)
+    const rady2 = radyOdectu(st.odecty);
+    for (const z of st.zaznamy.filter((x) => x.mth_odhad)) {
+      const plan = st.plany.find((p) => p.id === z.plan_id);
+      if (plan?.soucet_boxu) z.mth = BOXY.reduce((s, b) => s + (mthKDatu(rady2.get(b), z.datum) || 0), 0);
+      else if (z.mista.length === 1) z.mth = mthKDatu(rady2.get(z.mista[0]), z.datum);
+    }
+    ulozit();
+  };
+  d.ulozZaznam = async (z) => {
+    const novy = { id: uuid(), fotky: [], ...z, provedl: kdo(), zapsano: ted() };
+    const plan = st.plany.find((p) => p.id === novy.plan_id);
+    if (plan?.typ === 'mth' && novy.mth == null) {
+      const rady = radyOdectu(st.odecty);
+      novy.mth = plan.soucet_boxu ? BOXY.reduce((s, b) => s + (mthKDatu(rady.get(b), novy.datum) || 0), 0)
+        : novy.mista.length === 1 ? mthKDatu(rady.get(novy.mista[0]), novy.datum) : null;
+      novy.mth_odhad = novy.mth != null;
+    }
+    st.zaznamy.push(novy);
+    ulozit();
+    return [novy];
+  };
+  d.ulozUkol = async (u) => {
+    const novy = { id: uuid(), stav: 'otevreno', fotky: [], mista: [], ...u, zalozil: kdo(), zalozeno: ted() };
+    st.ukoly.push(novy);
+    ulozit();
+    return [novy];
+  };
+  d.zmenUkol = async (id, zmeny) => {
+    const u = st.ukoly.find((x) => x.id === id);
+    Object.assign(u, zmeny);
+    if (zmeny.stav === 'hotovo') Object.assign(u, { vyresil: kdo(), vyreseno: ted() });
+    ulozit();
+    return [u];
+  };
+  d.ulozRutinu = async (z) => {
+    st.rutina = st.rutina.filter((r) => !(r.den === z.den && r.polozka_id === z.polozka_id && r.misto_id === z.misto_id));
+    st.rutina.push({ ...z, zapsal: kdo(), zapsano: ted() });
+    prepocitejDen(z.den);
+    ulozit();
+  };
+  d.smazRutinu = async ({ den, polozka_id, misto_id }) => {
+    st.rutina = st.rutina.filter((r) => !(r.den === den && r.polozka_id === polozka_id && r.misto_id === misto_id));
+    prepocitejDen(den);
+    ulozit();
+  };
+  // Tlačítka jako v databázi: PŘÍCHOD otevře úsek, ODCHOD ho uzavře.
+  d.dochazkaAkce = async (akce) => {
+    const bezi = probihajiciUsek(st.dochazka.filter((u) => u.osoba_id === kdo()), { dnes: dnesISO() });
+    if (akce === 'prichod') {
+      if (bezi) chyba(`Už jsi v práci od ${formatCas(bezi.prichod)}. Nejdřív ťukni ODCHOD.`);
+      const u = { id: uuid(), osoba_id: kdo(), den: dnesISO(), prichod: ted(), odchod: null, odeslano: {},
+        vyplaceno: false, rucne_upraveno: false, zaloha_kc: null };
+      st.dochazka.push(u);
+      ulozit();
+      return u;
+    }
+    if (!bezi) chyba('Nejdřív zapiš příchod.');
+    bezi.odchod = ted();
+    ulozit();
+    return bezi;
+  };
+  const casyUseku = (u, zmeny) => {
+    const novy = { ...u, ...zmeny };
+    novy.den = dnesISO(new Date(novy.prichod));
+    const problem = kontrolaUseku(novy, st.dochazka);
+    if (problem) chyba(problem);
+    return novy;
+  };
+  d.upravDochazku = async (id, zmeny) => {
+    const u = st.dochazka.find((x) => x.id === id);
+    const casy = 'prichod' in zmeny || 'odchod' in zmeny;
+    Object.assign(u, casy ? { ...casyUseku(u, zmeny), rucne_upraveno: true } : zmeny);
+    ulozit();
+    return [u];
+  };
+  d.pridejUsek = async (zadani) => {
+    const novy = casyUseku({ id: uuid(), odeslano: {}, vyplaceno: false, zaloha_kc: null }, zadani);
+    st.dochazka.push({ ...novy, rucne_upraveno: true });
+    ulozit();
+    return [novy];
+  };
+  d.smazUsek = async (id) => { st.dochazka = st.dochazka.filter((u) => u.id !== id); ulozit(); };
+  d.limitDne = async () => limitDne(st.dochazka, {
+    zamestnanci: new Set(st.osoby.filter((o) => o.role === 'zamestnanec').map((o) => o.id)),
+    limitMin: Math.round(Number(st.nastaveni.limit_hodin_den ?? 8) * 60), dnes: dnesISO(),
+  });
+  d.dochazkaDuvod = async (duvod) => {
+    const moje = st.dochazka.filter((u) => u.osoba_id === kdo() && (u.den === dnesISO() || !u.odchod))
+      .sort((a, b) => Date.parse(b.prichod) - Date.parse(a.prichod));
+    if (!moje.length) chyba('Nejdřív zapiš příchod.');
+    moje[0].prescas_duvod = duvod.trim().slice(0, 300);
+    ulozit();
+    return moje[0];
+  };
+  d.ulozSazbu = async (osoba_id, { sazba_kc_h, vyplata = 'tyden' }) => {
+    st.sazby = st.sazby.filter((s) => s.osoba_id !== osoba_id);
+    st.sazby.push({ osoba_id, sazba_kc_h, vyplata });
+    ulozit();
+  };
+  d.ulozNastaveni = async (klic, hodnota) => { st.nastaveni[klic] = hodnota; ulozit(); };
+  d.ulozPlan = async (plan) => {
+    st.plany = [...st.plany.filter((p) => p.id !== plan.id), plan].sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
+    ulozit();
+    return [plan];
+  };
+  d.upravOsobu = async (id, zmeny) => { Object.assign(st.osoby.find((o) => o.id === id), zmeny); ulozit(); };
+  d.pridatOsobu = async ({ jmeno, email, role }) => {
+    st.osoby.push({ id: uuid(), jmeno, email, role, aktivni: true });
+    ulozit();
+    return { heslo: 'ukazka-123' };
+  };
+  d.resetHesla = async () => ({ heslo: 'ukazka-456' });
+  d.nahrajFotky = async (bloby) => Promise.all(bloby.map((b) => new Promise((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.readAsDataURL(b);
+  })));
+  d.urlFotky = async (cesta) => cesta;
+
+  // Hlášení od zákazníků – stejná pravidla jako nahlasit_zavadu v databázi.
+  d.zakaznickaHlaseni = async () => st.ukoly.filter((u) => u.od_zakaznika && u.stav !== 'hotovo')
+    .sort((a, b) => (a.zalozeno < b.zalozeno ? 1 : -1));
+  d.hlaseniKUkolu = async (id) => (d.ja?.role === 'spravce' ? st.hlaseni.filter((x) => x.ukol_id === id) : []);
+  d.nahlasitZavadu = async ({ popis, misto = null, kontakt = null }) => {
+    const text = String(popis || '').replace(/[ \t]+/g, ' ').trim();
+    if (text.length < 3) chyba('Napište prosím, co nefunguje.');
+    const mistoId = mistoZHlaseni(misto, MISTA);
+    const id = uuid();
+    st.ukoly.push({
+      id, nazev: nazevZHlaseni(text), druh: 'zavada', mista: mistoId ? [mistoId] : [], urgentni: false, stav: 'otevreno',
+      popis: mistoId || !misto ? text : `${text}\nMísto: ${misto}`, fotky: [], zalozil: null, zalozeno: ted(), od_zakaznika: true,
+    });
+    st.hlaseni.push({ id: uuid(), ukol_id: id, misto, popis: text, kontakt, prijato: ted() });
+    ulozit();
+    return { ok: true, id };
+  };
+  d.pocasi = async () => ukazkovePocasi(new Date());
+  d.navstevnost = nactiNavstevnost;
+  // Sud RIMu jako v databázi: zapíše každý (podepsáno), smazat vlastní do 24 h nebo správce.
+  const smiSmazatRim = (x) => d.ja?.role === 'spravce' || (x.zapsal === kdo() && Date.now() - Date.parse(x.zapsano) < 24 * 3600e3);
+  d.rimKalibrace = async () => [...st.rimKalibrace].sort((a, b) => (a.cas < b.cas ? 1 : -1));
+  d.rimMichani = async () => [...st.rimMichani].sort((a, b) => (a.cas < b.cas ? 1 : -1));
+  d.ulozRimKalibraci = async (k) => {
+    if (!(Number(k.podil) >= 0 && Number(k.podil) <= 1)) chyba('Podíl koncentrátu musí být 0–100 %.');
+    if (k.objem != null && !(Number(k.objem) >= 0 && Number(k.objem) <= 200)) chyba('Objem sudu 0–200 l.');
+    const novy = { cas: ted(), objem: null, stupne: null, poznamka: '', ...k, id: k.id || uuid(), zapsal: kdo(), zapsano: ted() };
+    st.rimKalibrace.push(novy);
+    ulozit();
+    return [novy];
+  };
+  d.ulozRimMichani = async (m) => {
+    if (!(Number(m.koncentrat) >= 0 && Number(m.koncentrat) <= 25)) chyba('Koncentrátu 0–25 l.');
+    const novy = { cas: ted(), doliti: 25, poznamka: '', ...m, id: m.id || uuid(), zapsal: kdo(), zapsano: ted() };
+    st.rimMichani.push(novy);
+    ulozit();
+    return [novy];
+  };
+  d.smazRimKalibraci = async (id) => {
+    const x = st.rimKalibrace.find((k) => k.id === id);
+    if (x && !smiSmazatRim(x)) chyba('Smazat jde jen vlastní zápis do 24 hodin.');
+    st.rimKalibrace = st.rimKalibrace.filter((k) => k.id !== id);
+    ulozit();
+  };
+  d.smazRimMichani = async (id) => {
+    const x = st.rimMichani.find((k) => k.id === id);
+    if (x && !smiSmazatRim(x)) chyba('Smazat jde jen vlastní zápis do 24 hodin.');
+    st.rimMichani = st.rimMichani.filter((k) => k.id !== id);
+    ulozit();
+  };
+  d.provoz = async () => {
+    const snezi = (st.snehDo || 0) > Date.now();
+    // Ukázka na vlastní adrese (ne v náhledu Claude, ten spojení jinam nepustí) může ukázat kamery naživo.
+    if (config?.kameryVUkazce) {
+      try {
+        const s = await nactiProvoz();
+        return snezi ? { ...s, pocasi: { ...(s.pocasi || {}), snezi: true, snih: Math.max(0.6, s.pocasi?.snih || 0) } } : s;
+      } catch { /* bez spojení ukázková čísla */ }
+    }
+    return ukazkovyProvoz(new Date(), { snezi });
+  };
+
+  // ---------- Posyp ----------
+  const jenSpravce = () => { if (d.ja?.role !== 'spravce') chyba('Tohle může jen správce.'); };
+  d.posypy = async (od) => st.posypy.filter((p) => p.kdy >= od).sort((a, b) => (a.kdy < b.kdy ? 1 : -1));
+  d.zapisPosyp = async (p) => {
+    const s = { id: uuid(), ...p, kdy: ted(), zapsal: kdo(), zapsano: ted() };
+    st.posypy.push(s);
+    ulozit();
+    return s;
+  };
+  d.zrusPosyp = async (id) => {
+    const p = st.posypy.find((x) => x.id === id);
+    if (!p) return;
+    if (d.ja?.role !== 'spravce' && (p.zapsal !== kdo() || Date.now() - Date.parse(p.zapsano) > 3600000)) chyba('Smazat jde jen vlastní posyp do hodiny.');
+    st.posypy = st.posypy.filter((x) => x.id !== id);
+    ulozit();
+  };
+
+  // ---------- Odstávky zařízení (stejná pravidla jako v databázi) ----------
+  d.odstavky = async () => [...st.odstavky].sort((a, b) => (a.zacatek < b.zacatek ? 1 : -1));
+  d.vypniZarizeni = async ({ zarizeni, duvod = null, ukol_id = null }) => {
+    if (st.odstavky.some((o) => o.zarizeni === zarizeni && !o.konec)) chyba('Tohle zařízení už je mimo provoz.');
+    const o = { id: uuid(), zarizeni, duvod: duvod || null, ukol_id, zacatek: ted(), konec: null, zalozil: kdo(), zalozeno: ted() };
+    st.odstavky.push(o);
+    ulozit();
+    return o;
+  };
+  d.zapniZarizeni = async (id) => {
+    const o = st.odstavky.find((x) => x.id === id);
+    if (!o || o.konec) return;
+    Object.assign(o, { konec: ted(), ukoncil: kdo(), ukonceno: ted() });
+    ulozit();
+  };
+
+  // ---------- Kontakty, sklad, nákup, návody (stejná pravidla jako v databázi) ----------
+  const upsert = (pole, x) => {
+    const i = st[pole].findIndex((y) => y.id === x.id);
+    const novy = { ...(i >= 0 ? st[pole][i] : {}), ...x, id: x.id || uuid(), zmenil: kdo(), zmeneno: ted() };
+    if (i >= 0) st[pole][i] = novy; else st[pole].push(novy);
+    ulozit();
+    return [novy];
+  };
+  // Jako databáze: telefony lidí z myčky (kategorie lide) vidí jen správce.
+  d.kontakty = async () => st.kontakty.filter((k) => d.ja?.role === 'spravce' || k.kategorie !== 'lide')
+    .sort((a, b) => (a.poradi - b.poradi) || a.nazev.localeCompare(b.nazev, 'cs'));
+  d.ulozKontakt = async (k) => { jenSpravce(); return upsert('kontakty', { havarie: false, poradi: 999, kategorie: 'ostatni', ...k }); };
+  d.smazKontakt = async (id) => { jenSpravce(); st.kontakty = st.kontakty.filter((k) => k.id !== id); ulozit(); };
+  d.dily = async () => st.dily.filter((x) => x.aktivni !== false).sort((a, b) => a.nazev.localeCompare(b.nazev, 'cs'));
+  d.ulozDil = async (x) => { jenSpravce(); return upsert('dily', { nabidky: [], jednotka: 'ks', skladem: 0, ...x }); };
+  d.pohybyDilu = async (id) => st.pohyby.filter((p) => p.dil_id === id).sort((a, b) => (a.zapsano < b.zapsano ? 1 : -1)).slice(0, 15);
+  d.skladPohyb = async (dilId, zmena, poznamka = null) => {
+    const x = st.dily.find((y) => y.id === dilId);
+    if (!x) chyba('Díl nenalezen.');
+    if (!zmena) chyba('Zadej, kolik kusů.');
+    if (Number(x.skladem) + zmena < 0) chyba(`Na skladě tolik není – je tam ${x.skladem} ${x.jednotka}.`);
+    x.skladem = Math.round((Number(x.skladem) + zmena) * 1000) / 1000;
+    st.pohyby.push({ id: uuid(), dil_id: dilId, zmena, stav_po: x.skladem, poznamka, zapsal: kdo(), zapsano: ted() });
+    ulozit();
+    return x;
+  };
+  d.nakup = async () => {
+    const hranice = pridejDny(dnesISO(), -60);
+    return st.nakup.filter((n) => n.stav !== 'doruceno' || (n.doruceno || n.zalozeno) >= hranice)
+      .sort((a, b) => (a.zalozeno < b.zalozeno ? 1 : -1));
+  };
+  d.pridejNakup = async (n) => {
+    const novy = { id: uuid(), kategorie: 'dil', stav: 'k_nakupu', urgentni: false, kolik: null, poznamka: null, dil_id: null,
+      ...n, zalozil: kdo(), zalozeno: ted(), objednal: null, objednano: null, prevzal: null, doruceno: null };
+    st.nakup.push(novy);
+    ulozit();
+    return [novy];
+  };
+  d.zmenNakup = async (id, zmeny) => {
+    const n = st.nakup.find((x) => x.id === id);
+    if (!n) return [];
+    if (zmeny.stav && zmeny.stav !== n.stav) {
+      if (zmeny.stav === 'k_nakupu') Object.assign(n, { objednal: null, objednano: null, prevzal: null, doruceno: null });
+      if (zmeny.stav === 'objednano') Object.assign(n, { objednal: kdo(), objednano: ted(), prevzal: null, doruceno: null });
+      if (zmeny.stav === 'doruceno') Object.assign(n, { prevzal: kdo(), doruceno: ted() });
+    }
+    Object.assign(n, zmeny);
+    ulozit();
+    return [n];
+  };
+  d.smazNakup = async (id) => { jenSpravce(); st.nakup = st.nakup.filter((x) => x.id !== id); ulozit(); };
+  d.navody = async () => [...st.navody].sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
+  // Kalendář: směny plánuje správce; akci přidá každý, mění ji ten, kdo ji založil, a správce (jako v databázi).
+  d.smeny = async (od, do_) => st.smeny.filter((s) => s.den >= od && s.den <= do_)
+    .sort((a, b) => (a.den + a.zacatek < b.den + b.zacatek ? -1 : 1));
+  d.akce = async (od, do_) => st.akce.filter((a) => a.den >= od && a.den <= do_);
+  d.zaznamyOd = async (od, do_) => st.zaznamy.filter((z) => z.datum >= od && z.datum <= do_);
+  const casDb = (t) => (t ? `${String(t).slice(0, 5)}:00` : null);
+  d.ulozSmenu = async (s) => {
+    jenSpravce();
+    if (!(s.konec > s.zacatek)) chyba('Konec směny musí být po začátku.');
+    return upsert('smeny', { ...s, zacatek: casDb(s.zacatek), konec: casDb(s.konec) });
+  };
+  d.smazSmenu = async (id) => { jenSpravce(); st.smeny = st.smeny.filter((x) => x.id !== id); ulozit(); };
+  const smiAkci = (a) => d.ja?.role === 'spravce' || a.zalozil === kdo();
+  d.ulozAkci = async (a) => {
+    const puvodni = a.id ? st.akce.find((x) => x.id === a.id) : null;
+    if (puvodni && !smiAkci(puvodni)) chyba('Upravit jde jen vlastní akci.');
+    if (a.zacatek && a.konec && !(a.konec > a.zacatek)) chyba('Konec musí být po začátku.');
+    const novy = { mista: [], plan_id: null, osoba_id: null, popis: null, ...puvodni, ...a, id: a.id || uuid(),
+      zacatek: casDb(a.zacatek), konec: casDb(a.konec),
+      zalozil: puvodni ? puvodni.zalozil : kdo(), zalozeno: puvodni ? puvodni.zalozeno : ted(), zmenil: kdo(), zmeneno: ted() };
+    st.akce = [...st.akce.filter((x) => x.id !== novy.id), novy];
+    ulozit();
+    return [novy];
+  };
+  d.smazAkci = async (id) => {
+    const a = st.akce.find((x) => x.id === id);
+    if (a && !smiAkci(a)) chyba('Smazat jde jen vlastní akci.');
+    st.akce = st.akce.filter((x) => x.id !== id);
+    ulozit();
+  };
+  // Tržby: jen správce; každá změna nechá předchozí verzi v historii (jako trigger v databázi).
+  d.trzby = async (rok) => { jenSpravce(); return st.trzby.filter((t) => t.rok === rok).sort((a, b) => a.mesic - b.mesic); };
+  d.ulozTrzbu = async ({ rok, mesic, vstup }) => {
+    jenSpravce();
+    const puvodni = st.trzby.find((t) => t.rok === rok && t.mesic === mesic);
+    if (puvodni && JSON.stringify(puvodni.vstup) === JSON.stringify(vstup)) return [puvodni];
+    if (puvodni) {
+      st.trzbyHistorie.push({ id: uuid(), rok, mesic, vstup: puvodni.vstup, zmenil: puvodni.zmenil, zmeneno: puvodni.zmeneno, nahrazeno: ted() });
+    }
+    const novy = { rok, mesic, vstup: structuredClone(vstup), google_odeslano: null, zmenil: kdo(), zmeneno: ted() };
+    st.trzby = [...st.trzby.filter((t) => !(t.rok === rok && t.mesic === mesic)), novy];
+    ulozit();
+    return [novy];
+  };
+  d.oznacGoogle = async ({ rok, mesic, kdy }) => {
+    const t = st.trzby.find((x) => x.rok === rok && x.mesic === mesic);
+    if (t) { t.google_odeslano = kdy; ulozit(); }
+  };
+  d.historieTrzby = async (rok, mesic) => {
+    jenSpravce();
+    return st.trzbyHistorie.filter((x) => x.rok === rok && x.mesic === mesic).sort((a, b) => (a.nahrazeno < b.nahrazeno ? 1 : -1));
+  };
+  // Náklady a odvozy: stejná pravidla jako databáze (jen správce, kontrola částky, historie, měsíc znovu do Google).
+  const poradiNakladu = (a, b) => a.mesic - b.mesic || String(a.datum || '').localeCompare(String(b.datum || ''));
+  const mesicZnovuDoGoogle = (rok, mesic) => {
+    const t = st.trzby.find((x) => x.rok === rok && x.mesic === mesic);
+    if (t) t.google_odeslano = null;
+  };
+  d.naklady = async (rok) => { jenSpravce(); return st.naklady.filter((n) => n.rok === rok).sort(poradiNakladu); };
+  d.nakladyKProplaceni = async () => { jenSpravce(); return st.naklady.filter((n) => n.ze_svych && !n.proplaceno); };
+  d.ulozNaklad = async (n) => {
+    jenSpravce();
+    if (!/^[0-9]{1,9}(\+[0-9]{1,9}){0,29}$/.test(String(n.castka ?? ''))) chyba('Částka jen jako celá čísla, třeba 1150+1100.');
+    if (!['obsluha', 'rezie', 'pokladnicky', 'mimoradne', 'vratky'].includes(n.druh)) chyba('Neznámý druh nákladu.');
+    if (n.proplaceno && !n.ze_svych) chyba('Proplatit jde jen to, co jsi platil ze svého.');
+    const puvodni = st.naklady.find((x) => x.id === n.id);
+    if (puvodni) {
+      st.nakladyHistorie.push({ naklad_id: puvodni.id, puvodni: structuredClone(puvodni), smazano: false, kdo: kdo(), kdy: ted() });
+      mesicZnovuDoGoogle(puvodni.rok, puvodni.mesic);
+    }
+    const novy = { datum: null, popis: '', komu: '', ze_svych: false, proplaceno: null, ...n, id: n.id || uuid(), zmenil: kdo(), zmeneno: ted() };
+    st.naklady = [...st.naklady.filter((x) => x.id !== novy.id), novy];
+    mesicZnovuDoGoogle(novy.rok, novy.mesic);
+    ulozit();
+    return [novy];
+  };
+  d.smazNaklad = async (id) => {
+    jenSpravce();
+    const puvodni = st.naklady.find((x) => x.id === id);
+    if (!puvodni) return;
+    st.nakladyHistorie.push({ naklad_id: id, puvodni: structuredClone(puvodni), smazano: true, kdo: kdo(), kdy: ted() });
+    st.naklady = st.naklady.filter((x) => x.id !== id);
+    mesicZnovuDoGoogle(puvodni.rok, puvodni.mesic);
+    ulozit();
+  };
+  d.odvozy = async (rok) => {
+    jenSpravce();
+    return st.odvozy.filter((o) => o.datum.startsWith(`${rok}-`)).sort((a, b) => a.datum.localeCompare(b.datum));
+  };
+  d.ulozOdvoz = async (o) => {
+    jenSpravce();
+    if (!(Number.isInteger(o.castka) && o.castka >= 1 && o.castka <= 100_000_000)) chyba('Částka odvozu musí být kladná.');
+    const novy = { poznamka: '', vycetka: null, ...o, id: o.id || uuid(), zmenil: kdo(), zmeneno: ted() };
+    st.odvozy = [...st.odvozy.filter((x) => x.id !== novy.id), novy];
+    ulozit();
+    return [novy];
+  };
+  d.smazOdvoz = async (id) => { jenSpravce(); st.odvozy = st.odvozy.filter((x) => x.id !== id); ulozit(); };
+  d.panelOdecty = async () => { jenSpravce(); return [...st.panelOdecty].sort((a, b) => (a.cas < b.cas ? 1 : -1)); };
+  d.ulozPanelOdecet = async (o) => {
+    jenSpravce();
+    if (!o.hodnoty || typeof o.hodnoty !== 'object' || Array.isArray(o.hodnoty)) chyba('Chybí čísla z panelu.');
+    const novy = { reset: null, poznamka: '', ...o, id: o.id || uuid(), zmenil: kdo(), zmeneno: ted() };
+    st.panelOdecty = [...st.panelOdecty.filter((x) => x.id !== novy.id), novy];
+    ulozit();
+    return [novy];
+  };
+  d.smazPanelOdecet = async (id) => { jenSpravce(); st.panelOdecty = st.panelOdecty.filter((x) => x.id !== id); ulozit(); };
+  d.fotkaNavodu = async (id) => `navody/${id}.jpg`;
+  // Ukázka: 15 minut „sněží“, aby šlo vyzkoušet upozornění na posyp.
+  d.ukazkaSnezeni = () => { st.snehDo = Date.now() + 15 * 60000; ulozit(); };
+  return d;
+}
+
+const casVPraze = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+const hodinaVPraze = (ts) => Number(casVPraze.format(new Date(ts)).slice(11, 13));
+
+/** Ukázková předpověď ve tvaru pocasi.json (skutečnou dělá scripts/pocasi.py z dat ČHMÚ). */
+function ukazkovePocasi(ted) {
+  const zacatek = Math.floor(ted.getTime() / 3600000) * 3600000 - 3600000;
+  const hodiny = [];
+  for (let i = 0; i < 32; i++) {
+    const cas = zacatek + i * 3600000;
+    const hod = hodinaVPraze(cas);
+    const snezi = i >= 9 && i <= 12;
+    hodiny.push({
+      cas: new Date(cas).toISOString().replace('.000', ''),
+      t: Math.round((3 + 2.4 * Math.sin(((hod - 8) / 24) * 2 * Math.PI) - (i > 20 ? 4 : 0)) * 10) / 10,
+      srazky: snezi ? 0.3 : 0, snih: snezi ? 0.25 : 0,
+      mraky: snezi ? 100 : i < 5 ? 90 : i > 16 ? 25 : 70,
+      vitr: Math.round((2.4 + (i % 5) * 0.7) * 10) / 10, naraz: 6 + (i % 7),
+    });
+  }
+  const dnes = dnesISO(ted);
+  const zitra = pridejDny(dnes, 1);
+  const v = (den, hhmm) => okamzikVPraze(den, hhmm).replace('.000', '');
+  return {
+    verze: 1, ukazka: true, vytvoreno: new Date(ted.getTime() - 20 * 60000).toISOString(),
+    misto: { nazev: 'U Dýhárny 1162, Kralupy nad Vltavou', lat: 50.2416, lon: 14.3293 },
+    zdroj: 'ČHMÚ', licence: 'CC BY 4.0', model: { nazev: 'ALADIN CZ 1 km', beh: v(dnes, '07:00'), bod_km: 0.4 },
+    hodiny,
+    text: [
+      { druh: 'dnes', od: v(dnes, '06:00'), do: v(dnes, '22:00'), uvod: 'Večer od západu slabé sněžení.',
+        pocasi: 'Zataženo až oblačno, k večeru místy slabé sněžení.', teplota: 'Nejvyšší teploty 0 až 3 °C.',
+        vitr: 'Slabý západní vítr 2 až 5 m/s.', srazky: '0 až 2 mm' },
+      { druh: 'noc', od: v(dnes, '22:00'), do: v(zitra, '07:00'), uvod: '',
+        pocasi: 'Postupně ubývání oblačnosti, místy mlhy.', teplota: 'Nejnižší teploty −5 až −1 °C.',
+        vitr: 'Slabý vítr do 3 m/s.', srazky: '0 mm' },
+      { druh: 'zitra', od: v(zitra, '07:00'), do: v(zitra, '22:00'), uvod: '',
+        pocasi: 'Skoro jasno až polojasno.', teplota: 'Nejvyšší teploty 0 až 4 °C.', vitr: 'Slabý vítr.', srazky: '0 mm' },
+    ],
+    vystrahy: [{
+      udalost: 'Náledí', stupen: 'zluta', od: v(dnes, '22:00'), do: v(zitra, '09:00'),
+      popis: 'Ukázka: na zmrzlý povrch může mrznout mrholení, kluzké plochy u boxů.',
+      pokyny: 'Ukázka – skutečné výstrahy přebírá aplikace od ČHMÚ pro Kralupsko.',
+    }],
+  };
+}
+
+/** Ukázková obsazenost ve tvaru odpovědi MyckaCam /api/stav (mění se každých 5 minut). */
+function ukazkovyProvoz(ted, { snezi = false } = {}) {
+  const hod = hodinaVPraze(ted);
+  const provoz = hod >= 7 && hod < 21;
+  const kolo = Math.floor(ted.getTime() / 300000);
+  const boxy = [1, 2, 3, 4, 5].map((n) => {
+    const auto = provoz && (kolo * 7 + n * 3) % 5 < 2;
+    return { jmeno: `Box ${n}/${n + 5}`, stav: auto ? 'auto' : 'prazdno', typ: auto ? (n === 4 && kolo % 3 === 0 ? 'dodavka' : 'osobni') : 'zadne' };
+  });
+  return {
+    ukazka: true,
+    aktualizovano: casVPraze.format(new Date(ted.getTime() - 90000)).replace(' ', 'T'),
+    obsazeno: boxy.filter((b) => b.stav === 'auto').length,
+    boxy,
+    dnes: { prijezdy: provoz ? Math.round((hod - 7) * 6 + (kolo % 6)) : hod >= 21 ? 81 : 0, prumer_aut_den: 78.0, nejrusnejsi: 15 },
+    vcera: { den: pridejDny(dnesISO(ted), -1), prijezdy: 74 },
+    delky: { median: 11.5 },
+    okoli: { vysavace: provoz ? kolo % 3 : 0, menicka: provoz && kolo % 4 === 0 },
+    alarm: { stav: 'ok', online: true, poruch: 0 },
+    pocasi: { cas: `${casVPraze.format(ted).slice(0, 13).replace(' ', 'T')}:00:00`, teplota: snezi ? -0.8 : 2.4,
+      srazky: snezi ? 0.5 : 0, snih: snezi ? 0.6 : 0, snezi, prsi: false },
+  };
+}
+
+export function vytvorData(config) {
+  return config?.supabaseUrl && config?.supabaseKlic
+    ? supabaseData({ url: config.supabaseUrl, klic: config.supabaseKlic })
+    : ukazkaData(config);
+}

@@ -1,0 +1,158 @@
+// Výchozí data aplikace: místa, plány servisu, Denní rutina, nastavení.
+// Jediný zdroj – z něj se generuje db/002_data.sql (scripts/generuj_sql.mjs) a používá ho ukázkový režim.
+// Zjednodušeno proti Notionu: 66 řádků plánů → 20 plánů (každý platí pro víc míst),
+// Denní rutina 50 → 37 ťuknutí (funkce pistolí a vysavače jako jedna položka).
+
+export const MISTA = [
+  { id: 'box1', nazev: 'Box 1', druh: 'box', poradi: 1 },
+  { id: 'box2', nazev: 'Box 2', druh: 'box', poradi: 2 },
+  { id: 'box3', nazev: 'Box 3', druh: 'box', poradi: 3 },
+  { id: 'box4', nazev: 'Box 4', druh: 'box', poradi: 4 },
+  { id: 'box5', nazev: 'Box 5', druh: 'box', poradi: 5 },
+  { id: 'vys1', nazev: 'Vysavač 1', druh: 'vysavac', poradi: 11 },
+  { id: 'vys2', nazev: 'Vysavač 2', druh: 'vysavac', poradi: 12 },
+  { id: 'vys3', nazev: 'Vysavač 3', druh: 'vysavac', poradi: 13 },
+  { id: 'vys4', nazev: 'Vysavač 4', druh: 'vysavac', poradi: 14 },
+  { id: 'mycka', nazev: 'Celá myčka', druh: 'mycka', poradi: 20 },
+];
+
+export const NASTAVENI = {
+  zimni_provoz: true,
+  blizi_se_dni: 7,
+  // Odečet motohodin v pondělí a ve čtvrtek (1 = po … 7 = ne).
+  dny_odectu: [1, 4],
+  // Za den nejvýš 8 hodin pro všechny zaměstnance dohromady (správce se nepočítá), pokud se neřeší problém.
+  limit_hodin_den: 8,
+  // Pravidla výplaty (Michal 28. 11.): týden končí pátkem, nezaokrouhluje se. Sazba a týdně/měsíčně je u každého člověka.
+  vyplata: { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: true },
+  // Nastavení s názvem „spravce_…“ vidí jen správce (hlídá databáze). Report provozu z kamer je jen pro Michala.
+  spravce_odkaz_report: 'https://myckacam.nextup.workers.dev/report',
+};
+
+// Počítání aut z kamer (MyckaCam). Přehled obsazenosti vidí všichni.
+// Stav se čte přes server webu: MyckaCam sama nedovolí jiné stránce svá data číst (chybí hlavička CORS)
+// a server navíc vynechá náklady na rozpoznávání a historii (od verze serveru 1.8.1).
+export const KAMERY = {
+  prehled: 'https://myckacam.nextup.workers.dev/',
+  stav: 'https://api.myckakralupy.cz/api/kamery',
+};
+
+const B = ['box1', 'box2', 'box3', 'box4', 'box5'];
+const V = ['vys1', 'vys2', 'vys3', 'vys4'];
+const p = (id, nazev, typ, interval_hodnota, mista, poradi, postup = null, soucet_boxu = false) =>
+  ({ id, nazev, typ, interval_hodnota, soucet_boxu, mista, poradi, aktivni: true, postup });
+
+export const PLANY = [
+  p('olej', 'Výměna oleje v čerpadle', 'mth', 450, B, 10, 'Interpump i Ehrle. Limit výrobce je 500 mth, 450 je záměrná rezerva.'),
+  p('tryska', 'Výměna trysky červené pistole', 'mth', 900, B, 20, 'Červená pistole = pistole hlavního mytí.'),
+  p('osmoza', 'Výměna předfiltru osmózy 5 µm', 'mth', 1000, ['mycka'], 30, 'Interval se počítá ze součtu motohodin všech 5 boxů. Filtr cca 100 Kč.', true),
+  p('ventil_oplach', 'Čištění elektromagnetického ventilu oplachu', 'dny', 120, B, 40, 'Zanáší se špinou z vody.'),
+  p('jimka_kontrola', 'Kontrola jímky', 'dny', 60, B, 50),
+  p('sitko_cerpadlo', 'Čištění sítka u čerpadla', 'dny', 60, B, 60),
+  p('prasek', 'Čištění nádoby na prášek a šneků', 'dny', 65, B, 70, 'Čištění dávkovačů je součást vážení prášku.'),
+  p('vys_kontrola', 'Kontrola vysavače', 'dny', 60, V, 80),
+  p('vys_filtr', 'Praní filtru vysavače', 'dny', 25, V, 90),
+  p('vys_kos', 'Vysypání koše vysavače', 'dny', 36, V, 100),
+  p('lapol', 'Kontrola lapolu a sedimentační nádrže', 'dny', 182, ['mycka'], 110),
+  p('kloub', 'Repase kloubu červené pistole', 'potreba', null, B, 200, 'Kloub červené pistole se nesmí míchat s RIM.'),
+  p('tlumic', 'Výměna tlumiče rázů / akumulátoru', 'potreba', null, B, 210),
+  p('jimka_vyvoz', 'Vyvezení / čištění jímky', 'potreba', null, B, 220),
+  p('tlak_ventil', 'Výměna tlakového ventilu', 'potreba', null, B, 230),
+  p('sitko_pena', 'Sítko pěny (zelená pistole)', 'potreba', null, B, 240),
+  p('vazeni_prasku', 'Vážení prášku', 'potreba', null, B, 250),
+  p('filtr_privod', 'Čištění filtru přívodu vody', 'potreba', null, ['mycka'], 260),
+  p('filtr_vodomer', 'Čištění filtru u vodoměru', 'potreba', null, ['mycka'], 270),
+  p('redukcni_ventil', 'Čištění redukčního ventilu', 'potreba', null, ['mycka'], 280),
+];
+
+const VSECHNY_DNY = [1, 2, 3, 4, 5, 6, 7];
+const r = (id, sekce, nazev, poradi, o = {}) => ({
+  id, sekce, nazev, poradi, napoveda: null, napoveda_mista: {}, pro_kazdy_box: false,
+  dny: VSECHNY_DNY, jen_zima: false, moznosti: null, jednotka: null, aktivni: true, ...o,
+});
+
+export const RUTINA = [
+  r('qr', 'ctecky', 'QR čtečka + pětikoruna', 10, {
+    napoveda: 'Všech 5 boxů a 4 vysavače. Načíst QR → bez chyby a ukáže částky = OK → šipka vlevo dole → zrušit načtení. Pak prohodit pětikorunu.',
+    moznosti: ['Box 1', 'Box 2', 'Box 3', 'Box 4', 'Box 5', 'Vysavač 1', 'Vysavač 2', 'Vysavač 3', 'Vysavač 4'],
+  }),
+  r('funkce', 'boxy', 'Funkce pistolí', 20, {
+    napoveda: 'Červená pistole, pěna, RIM', pro_kazdy_box: true, moznosti: ['Červená pistole', 'Pěna', 'RIM'],
+  }),
+  r('tlak', 'boxy', 'Tlak pěna / oplach', 21, {
+    napoveda: 'Pěna 130–140 bar, oplach 117–130 bar',
+    napoveda_mista: { box4: 'Pěna 130–135 bar, oplach 125–130 bar ⚠️ Box 4 má užší rozsah' },
+    pro_kazdy_box: true, dny: [1, 2, 4, 5], moznosti: ['Pěna', 'Oplach'], jednotka: 'bar',
+  }),
+  r('olej', 'boxy', 'Hladina oleje', 22, { pro_kazdy_box: true }),
+  r('snek', 'boxy', 'Šneky se točí, padá prášek', 23, { pro_kazdy_box: true }),
+  r('rim', 'technika', 'Tlak RIMu', 30, {
+    napoveda: '5,8–6,5 bar bez zmáčknuté pistole, 4,3–4,8 bar se zmáčknutou. ⚠️ Ve vypnutém stavu nesmí kapalina padat z hadice zpět do barelu – hrozí zadření čerpadla!',
+    jednotka: 'bar',
+  }),
+  r('voda', 'technika', 'Tlak vody na přívodu', 31, {
+    napoveda: 'Při mytí nesmí pod 1,5 bar. Jinak vyčistit filtr na vstupu a u vodoměru.', jednotka: 'bar',
+  }),
+  r('tepla', 'technika', 'Teplota teplé vody', 32, { napoveda: '41–50 °C', jednotka: '°C' }),
+  r('osmoza_displej', 'technika', 'Svítí displej osmózy', 33, { napoveda: 'Když nesvítí, často hoří pojistka.' }),
+  r('osmoza_vyroba', 'technika', 'Výroba osmózy', 34, { napoveda: 'Levý válec min. 120 l/h', jednotka: 'l/h' }),
+  r('chemie', 'technika', 'Doplnit chemii a pěnu u FUN boxů', 35),
+  r('topeni', 'technika', 'Podlahové topení ❄️', 36, {
+    napoveda: 'Modrá (výstup) 17–20 °C, červená (vstup) cca 42 °C', jen_zima: true,
+    moznosti: ['Modrá (výstup)', 'Červená (vstup)'], jednotka: '°C',
+  }),
+  r('vysavace', 'vysavace', 'Tah vysavačů 1–4', 40, { moznosti: ['Vysavač 1', 'Vysavač 2', 'Vysavač 3', 'Vysavač 4'] }),
+  r('kose', 'uklid', 'Vysypat koše', 50),
+  r('vajgly', 'uklid', 'Zamést vajgly a nepořádek', 51),
+  r('ulicky', 'uklid', 'Vyčistit uličky vedle technické', 52),
+  r('oklepavace', 'uklid', 'Vyčistit oklepávače', 53),
+  r('plachty', 'uklid', 'Umýt plachty (oplach wapkou)', 54),
+  r('pistole', 'uklid', 'Umýt pistole', 55),
+  r('spary', 'uklid', 'Práškem vyčistit bílé spáry mezi panely', 56),
+  r('panel', 'odchod', 'Kontrola hlavního panelu', 60, { napoveda: 'Před odchodem domů.' }),
+];
+
+// Kontakty: kategorie v pořadí, jak se ukazují. Samotné kontakty jsou v databázi (nejsou ve veřejném kódu).
+export const KATEGORIE_KONTAKTU = [
+  ['vedeni', '💼', 'Vedení'],
+  ['lide', '👷', 'Lidé na myčce'],
+  ['servis', '🛠️', 'Servis myčky'],
+  ['voda', '💧', 'Voda a kanalizace'],
+  ['elektro', '⚡', 'Elektro a energie'],
+  ['platby', '💳', 'Platby, terminál, měnička'],
+  ['it', '🖥️', 'Internet a kamery'],
+  ['chemie', '🧪', 'Chemie'],
+  ['dodavatele', '🚚', 'Dodavatelé dílů'],
+  ['odpady', '🗑️', 'Odpady a jímky'],
+  ['objekt', '🏢', 'Objekt a pronajímatel'],
+  ['urady', '📋', 'Úřady'],
+  ['ucetni', '💰', 'Účetní, banka, pojištění'],
+  ['ostatni', '📇', 'Ostatní'],
+];
+export const TISNOVE_LINKY = [['112', 'Tísňová linka'], ['150', 'Hasiči'], ['155', 'Záchranka'], ['158', 'Policie']];
+
+// Sklad: okruhy dílů a další číselníky.
+export const OKRUHY_DILU = [
+  ['pistole', '🔫', 'Pistole a hadice'],
+  ['cerpadlo', '⚙️', 'Čerpadla a ventily'],
+  ['vysavac', '🌀', 'Vysavače'],
+  ['rim', '🛞', 'RIM'],
+  ['voda', '💧', 'Voda a filtrace'],
+  ['platby', '🪙', 'Mincovník a platby'],
+  ['elektro', '🔌', 'Elektronika a senzory'],
+  ['ostatni', '📦', 'Ostatní'],
+];
+export const STAVY_DILU = { novy: 'nový', repasovany: 'repasovaný', pouzity: 'použitý', nekompletni: 'nekompletní', nefunkcni: 'nefunkční', k_prodeji: 'k prodeji' };
+export const KRITICNOST = { kriticky: 'kritický – stojí provoz', stredni: 'střední', nizka: 'nízká' };
+export const KATEGORIE_NAKUPU = [['dil', 'Díl / nářadí'], ['chemie', 'Chemie'], ['drogerie', 'Drogerie / kancelář'], ['ostatni', 'Ostatní']];
+
+// Návody: kategorie (návody samotné jsou v databázi).
+export const KATEGORIE_NAVODU = [
+  ['pistole', '🔫', 'Pistole a hadice'],
+  ['pena', '🫧', 'Pěna a chemie'],
+  ['vysavac', '🌀', 'Vysavače'],
+  ['voda', '💧', 'Voda a osmóza'],
+  ['cerpadla', '⚙️', 'Čerpadla a ventily'],
+  ['platby', '🪙', 'Totem a platby'],
+  ['ostatni', '📖', 'Ostatní'],
+];

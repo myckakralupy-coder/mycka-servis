@@ -1,0 +1,7 @@
+node_modules/
+# Soukromá data: tržby, kontakty, import z Notionu, ukázková data náhledu, fotky
+soukrome/
+ukazka-data.js
+ukazka/
+*.local.*
+.DS_Store

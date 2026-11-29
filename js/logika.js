@@ -1,0 +1,1452 @@
+// Logika servisní aplikace myčky: splatnost plánů, motohodiny, Denní rutina, docházka.
+// Čisté funkce bez závislostí – používá je appka, testy i případná upozornění na serveru.
+
+export const BOXY = ['box1', 'box2', 'box3', 'box4', 'box5'];
+const DEN_MS = 86400000;
+
+// ---------- Datumy (ISO „YYYY-MM-DD“, pražský čas) ----------
+const fmtPraha = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+export function dnesISO(ted = new Date()) { return fmtPraha.format(ted); }
+const utc = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+export function rozdilDni(od, do_) { return Math.round((utc(do_) - utc(od)) / DEN_MS); }
+export function pridejDny(iso, n) { return new Date(utc(iso) + n * DEN_MS).toISOString().slice(0, 10); }
+export function denVTydnu(iso) { const d = new Date(utc(iso)).getUTCDay(); return d === 0 ? 7 : d; } // 1 = po … 7 = ne
+export function pondeliTydne(iso) { return pridejDny(iso, 1 - denVTydnu(iso)); }
+
+// ---------- Motohodiny ----------
+/** Odečty seskupené po boxech, seřazené podle data. */
+export function radyOdectu(odecty) {
+  const rady = new Map(BOXY.map((b) => [b, []]));
+  for (const o of odecty) {
+    if (!rady.has(o.misto_id)) rady.set(o.misto_id, []);
+    rady.get(o.misto_id).push({ datum: o.datum, mth: Number(o.mth) });
+  }
+  for (const r of rady.values()) r.sort((a, b) => (a.datum < b.datum ? -1 : 1));
+  return rady;
+}
+
+/** Průměrné mth za den: poslední odečet proti odečtu aspoň 21 dní staršímu (jako v databázi). */
+export function tempo(rada) {
+  if (!rada || rada.length < 2) return null;
+  const posl = rada[rada.length - 1];
+  for (let i = rada.length - 2; i >= 0; i--) {
+    const dni = rozdilDni(rada[i].datum, posl.datum);
+    if (dni >= 21) return (posl.mth - rada[i].mth) / dni;
+  }
+  const prvni = rada[0];
+  const dni = rozdilDni(prvni.datum, posl.datum);
+  return dni >= 7 ? (posl.mth - prvni.mth) / dni : null;
+}
+
+/** Odhad stavu počítadla k danému dni: mezi odečty lineárně, za posledním podle tempa. */
+export function mthKDatu(rada, datum) {
+  if (!rada || rada.length === 0) return null;
+  let a = null;
+  let b = null;
+  for (const o of rada) {
+    if (o.datum <= datum) a = o;
+    else { b = o; break; }
+  }
+  if (a && a.datum === datum) return a.mth;
+  if (a && b) return Math.round(a.mth + (b.mth - a.mth) * rozdilDni(a.datum, datum) / rozdilDni(a.datum, b.datum));
+  if (a) return Math.round(a.mth + (tempo(rada) ?? 0) * rozdilDni(a.datum, datum));
+  return null;
+}
+
+/** Poslední den odečtu motohodin (dnes nebo dřív) podle dnů odečtu, např. pondělí a čtvrtek (1 = po … 7 = ne). */
+export function posledniDenOdectu(dnes, dny = [1]) {
+  for (let k = 0; k < 7; k += 1) {
+    const d = pridejDny(dnes, -k);
+    if (dny.includes(denVTydnu(d))) return d;
+  }
+  return pondeliTydne(dnes);
+}
+
+/** Kterým boxům chybí odečet od posledního dne odečtu (pondělí, čtvrtek…). */
+export function chybejiciOdecty(rady, dnes, dny = [1]) {
+  const od = posledniDenOdectu(dnes, dny);
+  return BOXY.filter((b) => {
+    const r = rady.get(b) || [];
+    return !r.length || r[r.length - 1].datum < od;
+  });
+}
+
+/** Kontrola nového odečtu ještě v telefonu (stejná pravidla jako databáze). */
+export function kontrolaOdectu(rada, datum, mth) {
+  if (!Number.isFinite(mth) || mth < 0) return 'Zadej číslo z počítadla.';
+  const predtim = [...(rada || [])].reverse().find((o) => o.datum < datum);
+  if (predtim) {
+    if (mth < predtim.mth) return `Minule (${formatDatum(predtim.datum)}) bylo ${predtim.mth}. Nová hodnota nemůže být menší.`;
+    const dni = rozdilDni(predtim.datum, datum);
+    if (mth - predtim.mth > 24 * dni) return `Od ${formatDatum(predtim.datum)} by to bylo +${mth - predtim.mth} mth. To nejde – zkontroluj číslo.`;
+  }
+  return null;
+}
+
+/** Upozornění na nezvyklý odečet (nezastaví zápis): o hodně víc nebo míň než obvykle. */
+export function neobvyklyOdecet(rada, datum, mth) {
+  const predtim = [...(rada || [])].reverse().find((o) => o.datum < datum);
+  const t = tempo(rada);
+  if (!predtim || !t) return null;
+  const dni = rozdilDni(predtim.datum, datum);
+  const ocekavano = t * dni;
+  const skutecne = mth - predtim.mth;
+  if (ocekavano >= 10 && (skutecne > ocekavano * 2.5 || skutecne < ocekavano * 0.2)) {
+    return `Obvykle přibude asi ${Math.round(ocekavano)} mth, teď ${skutecne}. Sedí to?`;
+  }
+  return null;
+}
+
+// ---------- Splatnost plánů ----------
+/**
+ * Stav každého plánu na každém místě.
+ * @param plany     řádky tabulky plan
+ * @param posledni  řádky pohledu plan_posledni {plan_id, misto_id, datum, mth}
+ * @param odecty    řádky tabulky odecet {misto_id, datum, mth}
+ */
+export function stavyPlanu({ plany, posledni, odecty, dnes, bliziSeDni = 7 }) {
+  const rady = radyOdectu(odecty);
+  const posl = new Map(posledni.map((p) => [`${p.plan_id}|${p.misto_id}`, p]));
+  const vysledek = [];
+  for (const plan of plany) {
+    if (plan.aktivni === false) continue;
+    for (const misto_id of plan.mista) {
+      const p = posl.get(`${plan.id}|${misto_id}`) || null;
+      const s = { plan, misto_id, posledni: p, stav: 'ok', zbyvaDni: null, zbyvaMth: null, dniOd: null };
+      if (p) s.dniOd = rozdilDni(p.datum, dnes);
+      if (plan.typ === 'potreba') {
+        s.stav = 'potreba';
+      } else if (!p) {
+        s.stav = 'nezname';
+      } else if (plan.typ === 'dny') {
+        s.zbyvaDni = Number(plan.interval_hodnota) - s.dniOd;
+      } else if (plan.typ === 'mth') {
+        const boxy = plan.soucet_boxu ? BOXY : [misto_id];
+        let ted = 0;
+        let rychlost = 0;
+        let datumOdectu = null;
+        let posledniMth = p.mth == null ? 0 : Number(p.mth);
+        for (const b of boxy) {
+          const r = rady.get(b) || [];
+          if (!r.length) { ted = null; break; }
+          ted += r[r.length - 1].mth;
+          rychlost += tempo(r) ?? 0;
+          if (!datumOdectu || r[r.length - 1].datum < datumOdectu) datumOdectu = r[r.length - 1].datum;
+          if (p.mth == null) posledniMth += mthKDatu(r, p.datum) ?? 0;
+        }
+        if (ted == null) {
+          s.stav = 'nezname';
+        } else {
+          s.mthTed = ted;
+          s.mthOd = ted - posledniMth;
+          s.zbyvaMth = Math.round(Number(plan.interval_hodnota) - s.mthOd);
+          s.tempo = rychlost;
+          if (rychlost > 0) s.zbyvaDni = Math.floor(s.zbyvaMth / rychlost - rozdilDni(datumOdectu, dnes));
+          if (s.zbyvaMth <= 0) s.zbyvaDni = Math.min(s.zbyvaDni ?? -1, -1);
+        }
+      }
+      if (s.zbyvaDni != null && s.stav === 'ok') {
+        s.stav = s.zbyvaDni < 0 ? 'po_terminu' : s.zbyvaDni <= bliziSeDni ? 'blizi_se' : 'ok';
+      }
+      vysledek.push(s);
+    }
+  }
+  return vysledek;
+}
+
+// Číslo a „mth“ drží pohromadě (nezlomitelná mezera), aby se nerozdělily na dva řádky.
+const cisloMth = (n) => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 0 }).format(Math.round(n));
+const mth = (n) => `${cisloMth(n)}\u00a0mth`;
+
+/**
+ * Motohodinový termín k termínu ve dnech: „při 2 950 mth (zbývá 38)“ – stav počítadla, kdy je servis na řadě.
+ * U osmózy (součet všech boxů) jen kolik zbývá ze součtu.
+ */
+export function terminMth(s) {
+  if (s.plan.typ !== 'mth' || s.zbyvaMth == null) return '';
+  const z = s.zbyvaMth;
+  if (s.plan.soucet_boxu) return z >= 0 ? `zbývá ${mth(z)} (součet boxů)` : `${mth(-z)} po termínu (součet boxů)`;
+  const cil = Number(s.mthTed) + z;
+  return `při ${mth(cil)} (${z >= 0 ? `zbývá ${cisloMth(z)}` : `${mth(-z)} po`})`;
+}
+
+/** Co je potřeba udělat: plány po termínu nebo do týdne, seskupené podle plánu (nejnaléhavější nahoře). */
+export function kReseni(stavy) {
+  const skupiny = new Map();
+  for (const s of stavy) {
+    if (s.stav !== 'po_terminu' && s.stav !== 'blizi_se') continue;
+    if (!skupiny.has(s.plan.id)) skupiny.set(s.plan.id, { plan: s.plan, polozky: [] });
+    skupiny.get(s.plan.id).polozky.push(s);
+  }
+  const vysl = [...skupiny.values()];
+  for (const g of vysl) {
+    g.polozky.sort((a, b) => a.zbyvaDni - b.zbyvaDni);
+    g.nejdrive = g.polozky[0].zbyvaDni;
+  }
+  return vysl.sort((a, b) => a.nejdrive - b.nejdrive);
+}
+
+// ---------- Denní rutina ----------
+export const SEKCE = [
+  { id: 'ctecky', nazev: 'Čtečky a mincovníky', ikona: '💰' },
+  { id: 'boxy', nazev: 'Boxy a čerpadla', ikona: '⚙️' },
+  { id: 'technika', nazev: 'Technika', ikona: '🔧' },
+  { id: 'vysavace', nazev: 'Vysavače', ikona: '🌀' },
+  { id: 'uklid', nazev: 'Úklid', ikona: '🧹' },
+  { id: 'odchod', nazev: 'Před odchodem domů', ikona: '🏠' },
+];
+
+/** Položky rutiny pro daný den; „pro každý box“ se rozpadne na Box 1–5. */
+export function polozkyDne({ polozky, dnes, zimniProvoz }) {
+  const den = denVTydnu(dnes);
+  const out = [];
+  for (const p of [...polozky].sort((a, b) => a.poradi - b.poradi)) {
+    if (p.aktivni === false || !p.dny.includes(den)) continue;
+    if (p.jen_zima && !zimniProvoz) continue;
+    const mista = p.pro_kazdy_box ? BOXY : ['mycka'];
+    for (const misto_id of mista) {
+      out.push({
+        klic: `${p.id}|${misto_id}`,
+        polozka: p,
+        misto_id,
+        napoveda: (p.napoveda_mista && p.napoveda_mista[misto_id]) || p.napoveda || '',
+        upozorneni: Boolean(p.napoveda_mista && p.napoveda_mista[misto_id]),
+      });
+    }
+  }
+  return out;
+}
+
+export function postupRutiny(polozky, zapisy) {
+  const podle = new Map(zapisy.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
+  let hotovo = 0;
+  let problemy = 0;
+  for (const p of polozky) {
+    const z = podle.get(p.klic);
+    if (z) { hotovo += 1; if (z.vysledek === 'problem') problemy += 1; }
+  }
+  return { hotovo, celkem: polozky.length, problemy };
+}
+
+/** Kdy byla položka odkliknutá (u zápisu bez signálu čas z telefonu). */
+export const casOdklikuZ = (z) => z.odklik || z.zapsano;
+
+/**
+ * Den rutiny jako v databázi: z uloženého seznamu položek a zápisů dopočítá hotovo, problémy,
+ * začátek, lidi a razítko dokončení. Razítko se po dokončení nemění, dokud den zase není neúplný.
+ */
+export function souhrnDneRutiny(den, zapisy) {
+  const klice = new Set(den.polozky || []);
+  const z = (zapisy || []).filter((x) => x.den === den.den)
+    .sort((a, b) => Date.parse(casOdklikuZ(a)) - Date.parse(casOdklikuZ(b)));
+  const hotovo = z.filter((x) => klice.has(`${x.polozka_id}|${x.misto_id}`)).length;
+  const kompletni = klice.size > 0 && hotovo >= klice.size;
+  const posledni = z.at(-1);
+  return {
+    ...den,
+    hotovo,
+    problemu: z.filter((x) => x.vysledek === 'problem').length,
+    zacato: z[0] ? casOdklikuZ(z[0]) : null,
+    lide: [...new Set(z.map((x) => x.zapsal).filter(Boolean))],
+    dokonceno: kompletni ? den.dokonceno || casOdklikuZ(posledni) : null,
+    dokoncil: kompletni ? (den.dokonceno ? den.dokoncil : posledni.zapsal) : null,
+  };
+}
+
+// ---------- Docházka ----------
+// Docházka jsou úseky v práci: příchod → odchod. Za den jich může být víc,
+// přestávka je mezera mezi nimi a do odpracovaných hodin se nepočítá.
+const minuty = (a, b) => (new Date(b) - new Date(a)) / 60000;
+const PRES_PULNOC_MS = 8 * 3600000;
+const podlePrichodu = (a, b) => Date.parse(a.prichod) - Date.parse(b.prichod);
+
+/** Úsek, který právě probíhá: bez odchodu a začal dnes, nebo před méně než 8 hodinami (práce přes půlnoc). */
+export function probihajiciUsek(useky, { dnes = dnesISO(), ted = new Date() } = {}) {
+  return (useky || []).filter((u) => !u.odchod && (u.den === dnes || ted - new Date(u.prichod) < PRES_PULNOC_MS))
+    .sort(podlePrichodu).at(-1) || null;
+}
+
+/** Další krok docházky: ODCHOD, když člověk právě je v práci, jinak PŘÍCHOD. */
+export function dalsiAkce(useky, moznosti) {
+  return probihajiciUsek(useky, moznosti) ? 'odchod' : 'prichod';
+}
+
+/** Dnešní úseky včetně toho, který běží od včerejška (práce přes půlnoc). */
+export function dnesniUseky(useky, dnes = dnesISO(), ted = new Date()) {
+  const bezi = probihajiciUsek(useky, { dnes, ted });
+  return (useky || []).filter((u) => u.den === dnes || u === bezi).sort(podlePrichodu);
+}
+
+/** Zapomenuté odchody: úseky bez odchodu, které už neprobíhají. Doplní je správce. */
+export function chybiOdchod(useky, moznosti) {
+  const bezi = probihajiciUsek(useky, moznosti);
+  return (useky || []).filter((u) => !u.odchod && u !== bezi).sort(podlePrichodu);
+}
+
+/** Odpracované minuty za úseky. Probíhající úsek se počítá do „ted“, zapomenutý odchod se nepočítá. */
+export function minutyUseku(useky, { zaokrouhleni = 0, ted = new Date(), dnes = dnesISO() } = {}) {
+  const bezi = probihajiciUsek(useky, { dnes, ted });
+  let m = 0;
+  for (const u of useky || []) {
+    if (u.odchod) m += minuty(u.prichod, u.odchod);
+    else if (u === bezi) m += Math.max(0, minuty(u.prichod, ted));
+  }
+  if (zaokrouhleni > 0) m = Math.round(m / zaokrouhleni) * zaokrouhleni;
+  return m;
+}
+
+/** Úseky po dnech, nejnovější den první: { den, useky, minut, zalohy, vyplaceno }. */
+export function dnyDochazky(useky, { zaokrouhleni = 0, ted, dnes } = {}) {
+  const dny = new Map();
+  for (const u of useky || []) {
+    if (!dny.has(u.den)) dny.set(u.den, []);
+    dny.get(u.den).push(u);
+  }
+  return [...dny.entries()].map(([den, us]) => ({
+    den,
+    useky: us.sort(podlePrichodu),
+    minut: minutyUseku(us, { zaokrouhleni, ted, dnes }),
+    zalohy: us.reduce((s, u) => s + Number(u.zaloha_kc || 0), 0),
+    vyplaceno: us.every((u) => u.vyplaceno),
+  })).sort((a, b) => (a.den < b.den ? 1 : -1));
+}
+
+/**
+ * Denní limit pro všechny zaměstnance dohromady (správce se nepočítá) – jako dochazka_limit_dnes() v databázi.
+ * zbyvaMin < 0 znamená, o kolik se přetahuje.
+ */
+export function limitDne(useky, { zamestnanci, limitMin = 480, dnes = dnesISO(), ted = new Date() }) {
+  const dnesni = (useky || []).filter((u) => zamestnanci.has(u.osoba_id)
+    && (u.den === dnes || (!u.odchod && ted - new Date(u.prichod) < PRES_PULNOC_MS)));
+  const odpracovanoMin = Math.round(dnesni.reduce((s, u) => s + Math.max(0, minuty(u.prichod, u.odchod || ted)), 0));
+  return { limitMin, odpracovanoMin, zbyvaMin: limitMin - odpracovanoMin,
+    duvody: [...new Set(dnesni.map((u) => u.prescas_duvod).filter(Boolean))] };
+}
+
+/** Dny, kdy zaměstnanci dohromady přetáhli denní limit: kolik celkem, o kolik, kdo kolik a proč. */
+export function dnyNadLimitem(useky, { zamestnanci, limitMin = 480, dnes = dnesISO(), ted = new Date() }) {
+  const dny = new Map();
+  for (const u of useky || []) {
+    if (!zamestnanci.has(u.osoba_id)) continue;
+    const bezi = !u.odchod && (u.den === dnes || ted - new Date(u.prichod) < PRES_PULNOC_MS);
+    if (!u.odchod && !bezi) continue; // zapomenutý odchod se nepočítá
+    if (!dny.has(u.den)) dny.set(u.den, { den: u.den, minut: 0, lide: new Map(), duvody: new Set() });
+    const d = dny.get(u.den);
+    const m = Math.max(0, minuty(u.prichod, u.odchod || ted));
+    d.minut += m;
+    d.lide.set(u.osoba_id, (d.lide.get(u.osoba_id) || 0) + m);
+    if (u.prescas_duvod) d.duvody.add(u.prescas_duvod);
+  }
+  return [...dny.values()]
+    .map((d) => ({ den: d.den, minut: Math.round(d.minut), prescas: Math.round(d.minut) - limitMin,
+      lide: [...d.lide.entries()].map(([osoba_id, m]) => ({ osoba_id, minut: Math.round(m) })), duvody: [...d.duvody] }))
+    .filter((d) => d.prescas > 0)
+    .sort((a, b) => (a.den < b.den ? 1 : -1));
+}
+
+/** Kontrola úseku jako v databázi: odchod po příchodu, nejvýš 24 h, nekříží se s jinými. Vrátí text chyby, nebo null. */
+export function kontrolaUseku(u, ostatni) {
+  const p = Date.parse(u.prichod);
+  const o = u.odchod ? Date.parse(u.odchod) : null;
+  if (p > Date.now() + 5 * 60000 || (o != null && o > Date.now() + 5 * 60000)) return 'Čas nemůže být v budoucnosti.';
+  if (o != null && o <= p) return 'Odchod musí být až po příchodu.';
+  if (o != null && o - p > 24 * 3600000) return 'Úsek v práci je delší než 24 hodin. Zkontroluj časy.';
+  for (const x of ostatni || []) {
+    if (x.id === u.id || x.osoba_id !== u.osoba_id) continue;
+    const a = Date.parse(x.prichod);
+    const b = x.odchod ? Date.parse(x.odchod) : null;
+    // Uzavřený úsek je [příchod, odchod), úsek bez odchodu jen okamžik příchodu.
+    const kriz = o == null && b == null ? p === a
+      : o == null ? p >= a && p < b
+        : b == null ? a >= p && a < o
+          : p < b && a < o;
+    if (kriz) return `Časy se kříží s jiným úsekem (${formatDatum(x.den)} ${formatCas(x.prichod)} – ${b ? formatCas(x.odchod) : 'bez odchodu'}).`;
+  }
+  return null;
+}
+
+/** Výplatní den pro daný den práce: nejbližší den v týdnu „tydenKonci“ (5 = pátek) od tohoto dne. */
+export function vyplatniDen(den, tydenKonci = 5) {
+  return pridejDny(den, (tydenKonci - denVTydnu(den) + 7) % 7);
+}
+
+const MESICE = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
+
+/** Výplatní období dne: týdně (končí výplatním dnem, 5 = pátek), nebo měsíčně (kalendářní měsíc). */
+export function obdobiVyplaty(den, { obdobi = 'tyden', tydenKonci = 5 } = {}) {
+  if (obdobi === 'mesic') {
+    const [r, m] = [+den.slice(0, 4), +den.slice(5, 7)];
+    const dalsi = m === 12 ? `${r + 1}-01-01` : `${r}-${String(m + 1).padStart(2, '0')}-01`;
+    return { obdobi, klic: den.slice(0, 7), od: `${den.slice(0, 7)}-01`, do: pridejDny(dalsi, -1), nazev: `${MESICE[m - 1]} ${r}` };
+  }
+  const konec = vyplatniDen(den, tydenKonci);
+  return { obdobi, klic: konec, od: pridejDny(konec, -6), do: konec, nazev: `${formatDatum(pridejDny(konec, -6))} – ${formatDatum(konec)}` };
+}
+
+/** Souhrn po výplatních obdobích (týdnech nebo měsících) pro jednoho člověka. */
+export function souhrnVyplat(useky, { sazba = null, obdobi = 'tyden', tydenKonci = 5, zaokrouhleni = 0, ted, dnes } = {}) {
+  const tydny = new Map();
+  for (const d of dnyDochazky(useky, { zaokrouhleni, ted, dnes })) {
+    const o = obdobiVyplaty(d.den, { obdobi, tydenKonci });
+    if (!tydny.has(o.klic)) tydny.set(o.klic, { ...o, vyplatniDen: o.do, minut: 0, zalohy: 0, dny: [], useky: [], vyplaceno: true });
+    const t = tydny.get(o.klic);
+    t.minut += d.minut;
+    t.zalohy += d.zalohy;
+    t.dny.push(d);
+    t.useky.push(...d.useky);
+    if (!d.vyplaceno) t.vyplaceno = false;
+  }
+  return [...tydny.values()]
+    .map((t) => {
+      const castka = sazba == null ? null : Math.round((t.minut / 60) * Number(sazba));
+      return { ...t, hodin: t.minut / 60, castka, kProplaceni: castka == null ? null : castka - t.zalohy };
+    })
+    .sort((a, b) => (a.klic < b.klic ? 1 : -1));
+}
+
+/** Čas „HH:MM“ v Praze pro políčko s časem. */
+export function casPole(ts) {
+  if (!ts) return '';
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(new Date(ts));
+}
+
+/** Okamžik ze dne a času „HH:MM“ v Praze, nezávisle na časovém pásmu telefonu. */
+export function okamzikVPraze(den, hhmm) {
+  const [hod, min] = hhmm.split(':').map(Number);
+  const odhad = Date.UTC(+den.slice(0, 4), +den.slice(5, 7) - 1, +den.slice(8, 10), hod, min);
+  const c = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Prague', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(new Date(odhad)).map((x) => [x.type, x.value]));
+  const vPraze = Date.UTC(+c.year, +c.month - 1, +c.day, +c.hour, +c.minute);
+  return new Date(odhad - (vPraze - odhad)).toISOString();
+}
+
+// ---------- Česky ----------
+export function sklonujDny(n) {
+  const a = Math.abs(n);
+  return a === 1 ? 'den' : a >= 2 && a <= 4 ? 'dny' : 'dní';
+}
+export function formatZbyva(dni) {
+  if (dni == null) return '';
+  if (dni < 0) return `${-dni} ${sklonujDny(dni)} po termínu`;
+  if (dni === 0) return 'dnes';
+  if (dni === 1) return 'zítra';
+  return `za ${dni} ${sklonujDny(dni)}`;
+}
+export function formatPred(dni) {
+  if (dni == null) return 'zatím nikdy';
+  if (dni <= 0) return 'dnes';
+  if (dni === 1) return 'včera';
+  if (dni < 60) return `před ${dni} dny`;
+  return `před ${Math.round(dni / 30.4)} měsíci`;
+}
+export function formatDatum(iso, sRokem = false) {
+  if (!iso) return '';
+  const [r, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return sRokem ? `${d}. ${m}. ${r}` : `${d}. ${m}.`;
+}
+export function formatCas(ts) {
+  if (!ts) return '';
+  return new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', hour: 'numeric', minute: '2-digit' }).format(new Date(ts));
+}
+export function formatHodiny(minut) {
+  const h = Math.floor(minut / 60);
+  const m = Math.round(minut % 60);
+  return `${h} h ${String(m).padStart(2, '0')} min`;
+}
+export function formatKc(n) {
+  return n == null ? '–' : `${new Intl.NumberFormat('cs-CZ').format(Math.round(n))} Kč`;
+}
+const DNY = ['', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota', 'neděle'];
+export function nazevDne(iso) { return DNY[denVTydnu(iso)]; }
+
+// ---------- Počasí (pocasi.json z ČHMÚ, viz scripts/pocasi.py) ----------
+const RAD = Math.PI / 180;
+const MYCKA = { lat: 50.2416, lon: 14.3293 };
+
+/** Výška slunce nad obzorem ve stupních (zjednodušený astronomický výpočet, přesnost na desetiny stupně). */
+export function vyskaSlunce(ts, { lat = MYCKA.lat, lon = MYCKA.lon } = {}) {
+  const dny = new Date(ts).getTime() / DEN_MS - 10957.5; // dny od J2000.0
+  const g = (357.529 + 0.98560028 * dny) * RAD;
+  const delka = (280.459 + 0.98564736 * dny + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+  const sklon = (23.439 - 0.00000036 * dny) * RAD;
+  const deklinace = Math.asin(Math.sin(sklon) * Math.sin(delka));
+  const rektascenze = Math.atan2(Math.cos(sklon) * Math.sin(delka), Math.cos(delka));
+  const hvezdnyCas = (18.697374558 + 24.06570982441908 * dny) % 24;
+  const hodinovyUhel = (hvezdnyCas * 15 + lon) * RAD - rektascenze;
+  const sirka = lat * RAD;
+  return Math.asin(Math.sin(sirka) * Math.sin(deklinace) + Math.cos(sirka) * Math.cos(deklinace) * Math.cos(hodinovyUhel)) / RAD;
+}
+export const jeNoc = (ts) => vyskaSlunce(ts) < -0.8;
+
+/** Popis hodiny slovy a obrázkem: srážky (déšť/sníh), jinak oblačnost; v noci měsíc místo slunce. */
+export function popisHodiny(hod) {
+  const noc = jeNoc(hod.cas);
+  const mm = hod.srazky ?? 0;
+  const mraky = hod.mraky;
+  if (mm >= 0.1) {
+    const snih = (hod.snih ?? 0) / mm;
+    const slabe = mm < 0.5;
+    if (snih >= 0.6) return { symbol: '🌨️', text: slabe ? 'slabé sněžení' : 'sněžení' };
+    if (snih > 0.2) return { symbol: '🌨️', text: 'déšť se sněhem' };
+    return { symbol: mraky != null && mraky < 60 && !noc ? '🌦️' : '🌧️', text: slabe ? 'slabý déšť' : 'déšť' };
+  }
+  if (mraky == null || mraky < 20) return { symbol: noc ? '🌙' : '☀️', text: 'jasno' };
+  if (mraky < 50) return { symbol: noc ? '🌙' : '🌤️', text: 'skoro jasno' };
+  if (mraky < 85) return { symbol: noc ? '☁️' : '⛅', text: 'oblačno' };
+  return { symbol: '☁️', text: 'zataženo' };
+}
+
+/** Teplota zaokrouhlená na celé stupně s pravým minusem (−3°). */
+export function formatTeplota(t) {
+  if (t == null || Number.isNaN(t)) return '–';
+  const n = Math.round(t);
+  return `${n < 0 ? '−' : ''}${Math.abs(n)}°`;
+}
+export function formatMm(mm) {
+  if (!mm) return '0 mm';
+  return `${new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: mm < 10 ? 1 : 0 }).format(Math.max(0.1, mm))} mm`;
+}
+
+/**
+ * Co ukázat na kartě: hodiny od teď na 24 h dopředu, souhrn, platné texty a výstrahy.
+ * Vrací null, když předpověď chybí nebo je celá v minulosti.
+ */
+export function pocasiNa24h(p, ted = new Date()) {
+  if (!p) return null;
+  const t = ted.getTime();
+  const hodiny = (p.hodiny || []).filter((h) => Date.parse(h.cas) >= t - 30 * 60000).slice(0, 25);
+  const texty = (p.text || []).filter((x) => Date.parse(x.do) > t).sort((a, b) => (a.od < b.od ? -1 : 1));
+  const vystrahy = (p.vystrahy || []).filter((v) => (!v.do || Date.parse(v.do) > t) && (!v.od || Date.parse(v.od) < t + DEN_MS));
+  if (!hodiny.length && !texty.length) return null;
+  let souhrn = null;
+  if (hodiny.length) {
+    const s = { min: hodiny[0], max: hodiny[0], srazky: 0, snih: 0, vitr: 0, naraz: 0, mrazOd: null };
+    for (const h of hodiny.slice(0, 24)) {
+      if (h.t < s.min.t) s.min = h;
+      if (h.t > s.max.t) s.max = h;
+      s.srazky += h.srazky || 0;
+      s.snih += h.snih || 0;
+      s.vitr = Math.max(s.vitr, h.vitr || 0);
+      s.naraz = Math.max(s.naraz, h.naraz || 0);
+      if (s.mrazOd == null && h.t <= 0) s.mrazOd = h.cas;
+    }
+    souhrn = s;
+  }
+  const vytvoreno = Date.parse(p.vytvoreno);
+  return {
+    ted: hodiny[0] || null, hodiny, souhrn, texty, vystrahy,
+    stariMin: Number.isNaN(vytvoreno) ? null : Math.round((t - vytvoreno) / 60000),
+  };
+}
+
+// ---------- Provoz z kamer (MyckaCam /api/stav) ----------
+const SLOVA_BOXU = { prazdno: 'volno', nejisto: 'nejisté', vypadek: 'bez signálu' };
+const VOZIDLA = { osobni: 'auto', dodavka: 'dodávka', kamion: 'kamion' };
+
+/** Stav boxu slovy jako na přehledu kamer: volno / auto / dodávka / nejisté / bez signálu. */
+export function stavBoxu(b) {
+  if (b?.stav === 'auto') return { text: VOZIDLA[b.typ] || 'auto', trida: 'obsazeno' };
+  return { text: SLOVA_BOXU[b?.stav] || 'bez dat', trida: b?.stav === 'prazdno' ? 'volno' : 'nejiste' };
+}
+
+/** Jak staré je poslední odečtení kamer (MyckaCam píše pražský čas bez pásma, např. 2026-11-29T00:49:46). */
+export function stariOdectu(aktualizovano, ted = new Date()) {
+  if (!aktualizovano) return null;
+  const den = aktualizovano.slice(0, 10);
+  const cas = aktualizovano.slice(11, 16);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(den) || !/^\d{2}:\d{2}$/.test(cas)) return null;
+  const sekundy = Number(aktualizovano.slice(17, 19)) || 0;
+  return Math.round((ted.getTime() - Date.parse(okamzikVPraze(den, cas)) - sekundy * 1000) / 60000);
+}
+
+// ---------- Hlášení závad od zákazníků (stejná pravidla jako nahlasit_zavadu v databázi) ----------
+const bezMezer = (s) => String(s).toLowerCase().replace(/\s+/g, '');
+
+/** Místo z hlášení zákazníka: „box2“, „Box 2“ nebo jen „2“ → id místa; jinak null (text zůstane v popisu). */
+export function mistoZHlaseni(text, mista) {
+  if (text == null || !String(text).trim()) return null;
+  const t = bezMezer(text);
+  const m = mista.find((x) => x.id.toLowerCase() === t || bezMezer(x.nazev) === t);
+  if (m) return m.id;
+  return /^\d+$/.test(t) ? mista.find((x) => x.id === `box${t}`)?.id ?? null : null;
+}
+
+/** Název závady z textu zákazníka: první řádek, nejvýš 80 znaků. */
+export function nazevZHlaseni(popis) {
+  const prvni = String(popis).trim().split('\n')[0].trim();
+  return prvni.length > 80 ? `${prvni.slice(0, 79).trimEnd()}…` : prvni;
+}
+
+/** Počasí z přehledu kamer (MyckaCam /api/stav → pocasi), jen čerstvé (do 3 h): { snezi, snih, teplota } nebo null. */
+export function pocasiZKamer(p, ted = new Date()) {
+  if (!p || (p.cas && (stariOdectu(p.cas, ted) ?? 0) > 180)) return null;
+  return { snezi: Boolean(p.snezi), snih: p.snih || 0, teplota: Number.isFinite(p.teplota) ? p.teplota : null };
+}
+
+/**
+ * Je potřeba posypat? Když podle kamer sněží, nebo když mrzne (0 °C a méně podle kamer nebo předpovědi ČHMÚ –
+ * platí nižší z obou, ať se raději posype). Vrací { duvod: 'snezi' | 'mrzne', snih, mrzne, teplota } nebo null.
+ */
+export function posyp({ kamery = null, teplotaChmu = null } = {}) {
+  const teploty = [kamery?.teplota, teplotaChmu].filter((t) => Number.isFinite(t));
+  const teplota = teploty.length ? Math.min(...teploty) : null;
+  const mrzne = teplota != null && teplota <= 0;
+  if (kamery?.snezi) return { duvod: 'snezi', snih: kamery.snih, mrzne, teplota };
+  return mrzne ? { duvod: 'mrzne', snih: 0, mrzne, teplota } : null;
+}
+
+// ---------- Posyp (sníh a mráz) ----------
+export const POSYP_PLATI_H = 6;   // jeden posyp platí 6 hodin, pak se při sněžení nebo mrazu hlásí znovu
+
+/** Je posypáno? Poslední ťuknutí „Posypáno“ platí 6 hodin. Vrací i dnešní posypy (kdo a v kolik). */
+export function stavPosypu({ potreba = false, posypy = [], ted = new Date() } = {}) {
+  const serazene = [...posypy].sort((a, b) => (a.kdy < b.kdy ? 1 : -1));
+  const posledni = serazene[0] || null;
+  const platnyDo = posledni ? new Date(Date.parse(posledni.kdy) + POSYP_PLATI_H * 3600000) : null;
+  const dnes = dnesISO(ted);
+  return {
+    potreba: Boolean(potreba),
+    hotovo: Boolean(platnyDo && platnyDo > ted),
+    posledni,
+    platnyDo,
+    dnesni: serazene.filter((p) => dnesISO(new Date(p.kdy)) === dnes),
+  };
+}
+
+// ---------- Ředění RIMu nemrznoucí směsí (Notion, 14. 11. 2026) ----------
+// Kanystr 25 l = 3 l MA-FRA Power Wheel + 2 l Ehrle CW WheelCleaner + 20 l vody; v zimě část vody nahradí koncentrát −80.
+// Index = noční minimum bez znaménka (0 … 30 °C), hodnota = litry koncentrátu −80 na kanystr 25 l.
+export const RIM_KONCENTRAT = [0.4, 0.9, 1.5, 2, 2.7, 3.3, 4, 4.5, 5, 5.3, 5.5, 5.8, 6, 6.3, 6.7, 7, 7.2, 7.3, 7.5, 7.7,
+  7.8, 8, 8.3, 8.7, 9, 9.2, 9.3, 9.5, 9.7, 9.8, 10];
+export const RIM_KANYSTR = 25;
+export const RIM_SUD = 120;
+const des = (x) => Math.round(x * 10) / 10;
+
+/** Řádek tabulky pro noční minimum: nejbližší chladnější celý stupeň (−4,3 °C → do −5 °C). Striktně z tabulky, bez rezervy. */
+export function radekRim(minTeplota) {
+  const t = Math.max(-30, Math.min(0, Math.floor((Number(minTeplota) || 0) + 1e-9)));
+  const koncentrat = RIM_KONCENTRAT[-t];
+  return { teplota: t, koncentrat, voda: des(20 - koncentrat), podil: koncentrat / RIM_KANYSTR, sud: des((koncentrat * RIM_SUD) / RIM_KANYSTR) };
+}
+
+/** Kolik koncentrátu přilít do už namíchaného sudu, aby ho ve směsi byl daný podíl (přilitím objem přibude). */
+export function pridatDoSudu({ objem, koncentrat = 0, podil }) {
+  if (!(objem > 0) || !(podil > 0) || podil >= 1) return 0;
+  return Math.max(0, des((podil * objem - koncentrat) / (1 - podil)));
+}
+
+/**
+ * Nemrzka podle předpovědi ČHMÚ na 24 h (stejné okno jako karta počasí): nejnižší teplota → řádek tabulky.
+ * Striktně z tabulky – jasná noc, celodenní mráz ani vítr řádek neposouvají (Michal 29. 11. 2026). Vrací { min, radek } nebo null.
+ */
+export function rimZPredpovedi(p, ted = new Date()) {
+  const v = pocasiNa24h(p, ted);
+  if (!v?.souhrn) return null;
+  const { min } = v.souhrn;
+  return { min, radek: radekRim(min.t) };
+}
+
+/** Do kolika stupňů směs s daným podílem koncentrátu vydrží (podle tabulky). null = ani na 0 °C. */
+export function ochranaRim(podil) {
+  let t = null;
+  RIM_KONCENTRAT.forEach((k, i) => { if (k / RIM_KANYSTR <= podil + 1e-9) t = -i; });
+  return t;
+}
+
+// ---------- Sklad dílů ----------
+/** Cena za jednotku: u dílu, jinak z preferované (nebo nejlevnější) nabídky. */
+export function cenaDilu(d) {
+  if (d?.cena_kc != null) return Number(d.cena_kc);
+  const s = (d?.nabidky || []).filter((n) => n.cena_kc != null)
+    .map((n) => ({ ...n, zaJednotku: Number(n.cena_kc) / (Number(n.baleni) || 1) }))
+    .sort((a, b) => (Number(Boolean(b.preferovana)) - Number(Boolean(a.preferovana))) || (a.zaJednotku - b.zaJednotku));
+  return s.length ? Math.round(s[0].zaJednotku) : null;
+}
+
+/** Stav zásoby: došlo / dochází (pod minimem) / ok. */
+export function zasobaDilu(d) {
+  const skladem = Number(d?.skladem) || 0;
+  const min = d?.min_zasoba == null ? null : Number(d.min_zasoba);
+  if (min != null && min > 0 && skladem < min) return skladem <= 0 ? 'doslo' : 'dochazi';
+  return skladem <= 0 ? 'neni' : 'ok';
+}
+
+/** Kolik koupit, aby byl díl zase nad minimem (aspoň 1). */
+export function doplnitDil(d) {
+  const min = Number(d?.min_zasoba) || 0;
+  return Math.max(1, min * 2 - (Number(d?.skladem) || 0));
+}
+
+/** Text pro hledání: bez diakritiky a malými písmeny („Čištění“ najde i „cisteni“). */
+export const bezDiakritiky = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// ---------- Kalendář: směny, akce a servis ----------
+const minutyCasu = (t) => (t ? Number(String(t).slice(0, 2)) * 60 + Number(String(t).slice(3, 5)) : null);
+/** „7–11“, „7:30–15“ (časy z databáze jsou „07:00:00“). */
+export function formatRozsah(od, do_) {
+  const f = (t) => { const [hh, mm] = String(t).split(':'); return mm === '00' ? String(Number(hh)) : `${Number(hh)}:${mm}`; };
+  if (!od) return '';
+  return do_ ? `${f(od)}–${f(do_)}` : f(od);
+}
+/** Délka směny v minutách. */
+export const minutySmeny = (s) => Math.max(0, minutyCasu(s.konec) - minutyCasu(s.zacatek));
+/** Sedm dní týdne (po–ne), do kterého patří daný den. */
+export function dnyTydne(den) {
+  const po = pondeliTydne(den);
+  return Array.from({ length: 7 }, (_, i) => pridejDny(po, i));
+}
+
+/**
+ * Je naplánovaný servis hotový? Ano, když se úkon zapsal do servisní knihy v den naplánování nebo později,
+ * a to na všech jeho místech. Nic se neodškrtává ručně. Vrací poslední záznam (kdy a kdo) nebo null.
+ */
+export function hotovyServis(akce, posledni) {
+  if (!akce?.plan_id) return null;
+  const od = dnesISO(new Date(akce.zalozeno || Date.now()));
+  const mista = akce.mista?.length ? akce.mista : null;
+  const zapsane = posledni.filter((p) => p.plan_id === akce.plan_id && p.datum >= od && (!mista || mista.includes(p.misto_id)));
+  const hotovo = mista ? mista.every((m) => zapsane.some((p) => p.misto_id === m)) : zapsane.length > 0;
+  return hotovo ? zapsane.reduce((a, p) => (p.datum > a.datum ? p : a)) : null;
+}
+
+/**
+ * Kalendář po dnech: směny, akce, naplánovaný servis, termíny servisu spočítané z plánů a zapsané úkony.
+ * - Termín servisu se ukáže v den, kdy je na řadě (po termínu dnes); naplánovaný (a ještě nehotový) servis ho nahradí.
+ * - Akce se berou ze širšího okna, aby naplánovaný servis schoval termín i v jiném týdnu.
+ * Vrací [{ den, smeny, polozky }], položka má druh 'akce' | 'servis' | 'termin' | 'zaznam'.
+ */
+export function kalendarDni({ dny, dnes, smeny = [], akce = [], stavy = [], posledni = [], zaznamy = [], plany = [] }) {
+  const naplanovano = new Set();
+  const polozky = [];
+  for (const a of akce) {
+    if (!a.plan_id) { polozky.push({ druh: 'akce', den: a.den, cas: a.zacatek, akce: a }); continue; }
+    const hotovo = hotovyServis(a, posledni);
+    const mista = a.mista?.length ? a.mista : plany.find((p) => p.id === a.plan_id)?.mista || [];
+    if (!hotovo) mista.forEach((m) => naplanovano.add(`${a.plan_id}|${m}`));
+    const termin = stavy.filter((s) => s.plan.id === a.plan_id && mista.includes(s.misto_id) && s.zbyvaDni != null)
+      .reduce((min, s) => (min == null || s.zbyvaDni < min ? s.zbyvaDni : min), null);
+    polozky.push({ druh: 'servis', den: a.den, cas: a.zacatek, akce: a, hotovo, mista,
+      terminDen: termin == null ? null : pridejDny(dnes, termin) });
+  }
+  const terminy = new Map();
+  for (const s of stavy) {
+    if (s.zbyvaDni == null || !['po_terminu', 'blizi_se', 'ok'].includes(s.stav)) continue;
+    if (naplanovano.has(`${s.plan.id}|${s.misto_id}`)) continue;
+    const den = s.zbyvaDni < 0 ? dnes : pridejDny(dnes, s.zbyvaDni);
+    const k = `${s.plan.id}|${den}`;
+    if (!terminy.has(k)) terminy.set(k, { druh: 'termin', den, plan: s.plan, stavy: [] });
+    terminy.get(k).stavy.push(s);
+  }
+  for (const t of terminy.values()) {
+    t.stavy.sort((a, b) => a.zbyvaDni - b.zbyvaDni);
+    t.mista = t.stavy.map((s) => s.misto_id);
+    t.zbyvaDni = t.stavy[0].zbyvaDni;
+    polozky.push(t);
+  }
+  const hotoveZaznamy = new Set(polozky.filter((p) => p.druh === 'servis' && p.hotovo).map((p) => `${p.den}|${p.hotovo.zaznam_id}`));
+  for (const z of zaznamy) {
+    if (z.datum > dnes || hotoveZaznamy.has(`${z.datum}|${z.id}`)) continue;
+    polozky.push({ druh: 'zaznam', den: z.datum, zaznam: z });
+  }
+  const PORADI = { akce: 0, servis: 0, termin: 1, zaznam: 2 };
+  return dny.map((den) => ({
+    den,
+    smeny: smeny.filter((s) => s.den === den).sort((a, b) => (a.zacatek < b.zacatek ? -1 : a.zacatek > b.zacatek ? 1 : 0)),
+    polozky: polozky.filter((p) => p.den === den).sort((a, b) => (PORADI[a.druh] - PORADI[b.druh])
+      || ((a.cas ? minutyCasu(a.cas) : 9999) - (b.cas ? minutyCasu(b.cas) : 9999))
+      || ((a.zbyvaDni ?? 0) - (b.zbyvaDni ?? 0))),
+  }));
+}
+
+// ---------- Tržby (jen správce): přesný výpočet v celých korunách ----------
+// Stejné oddíly a vzorce jako Michalův Excel „Tržby myčka“, opravené:
+//  - bankovky celkem počítají i 5000 Kč, „vysavače cash“ je ze spočítaných mincí (nebo z počítadla, když se vyplní),
+//  - mince, které šly z trezoru do kasy nebo do měničky, se odečítají (píšou se kladně),
+//  - jen celá čísla; když něco nejde přečíst, výpočet se neuloží a pole se ukáže.
+export const TRZBY_BANKOVKY = [100, 200, 500, 1000, 2000, 5000];
+export const TRZBY_MINCE = [10, 20, 50];
+export const TRZBY_DROBNE = [100, 200, 500];
+export const DRUHY_VYDAJU = [['vratky', 'Vratky zákazníkům'], ['rezie', 'Režie'], ['obsluha', 'Obsluha'], ['pokladnicky', 'Doplnění pokladniček'], ['mimoradne', 'Mimořádné výdaje']];
+export const NAZVY_MESICU = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
+const MAX_CISLO = 100_000_000;   // víc v jednom políčku je skoro jistě překlep
+
+/**
+ * Číslo z políčka tak, jak ho Michal psal do Excelu: „47+4+44+22+125“ (i s „=“ a mezerami).
+ * Jen celá čísla; se znaménkem jen tam, kde to dává smysl (zaporne). Vrací { hodnota, casti, chyba }.
+ */
+export function cteniCisla(text, { zaporne = false } = {}) {
+  const s = String(text ?? '').replace(/[\s ]/g, '').replace(/[−–]/g, '-').replace(/^=/, '');
+  if (!s) return { hodnota: 0, casti: [], chyba: null };
+  if (!(zaporne ? /^[+-]?\d+([+-]\d+)*$/ : /^\d+(\+\d+)*$/).test(s)) {
+    let chyba = zaporne ? 'Jen celá čísla spojená + nebo −.' : 'Jen celá čísla spojená +, třeba 47+4+44.';
+    if (/\d[.,]\d/.test(s)) chyba = 'Jen celá čísla – bez desetin a bez teček.';
+    else if (!zaporne && /-/.test(s)) chyba = 'Bez mínusu – odečte se samo.';
+    return { hodnota: 0, casti: [], chyba };
+  }
+  const casti = s.match(/[+-]?\d+/g).map(Number);
+  if (casti.some((c) => Math.abs(c) > MAX_CISLO)) return { hodnota: 0, casti: [], chyba: 'Moc velké číslo – překlep?' };
+  return { hodnota: casti.reduce((a, c) => a + c, 0), casti, chyba: null };
+}
+
+/**
+ * Výpočet jednoho měsíce. vstup je jako v databázi (texty z políček). Všechny částky jsou celé koruny.
+ * Vrací výsledky po oddílech, celkové součty, chyby (výpočet neplatí) a varování (zkontrolovat).
+ */
+export function vypocetTrzby(vstup = {}, moznosti = {}) {
+  vstup = vstup || {};
+  const chyby = [];
+  const varovani = [];
+  const cti = (pole, text, moznosti) => {
+    const r = cteniCisla(text, moznosti);
+    if (r.chyba) chyby.push({ pole, text: r.chyba });
+    return r.hodnota;
+  };
+  const soucet = (radky) => radky.reduce((a, r) => a + r.soucet, 0);
+
+  const bankovky = TRZBY_BANKOVKY.map((n) => {
+    const kusu = cti(`bankovky.${n}`, vstup.bankovky?.[n]);
+    return { nominal: n, kusu, soucet: n * kusu };
+  });
+  const trezor = TRZBY_MINCE.map((n) => {
+    const t = vstup.trezor?.[n] || {};
+    const pocet = cti(`trezor.${n}.pocet`, t.pocet);
+    const kasa = cti(`trezor.${n}.kasa`, t.kasa);
+    const menicka = cti(`trezor.${n}.menicka`, t.menicka);
+    const konecny = pocet - kasa - menicka;
+    if (konecny < 0) {
+      varovani.push({ pole: `trezor.${n}`, text: `Trezor ${n} Kč: do kasy a měničky šlo o ${-konecny} ks víc, než se vybralo – mince z minulého měsíce?` });
+    }
+    return { nominal: n, pocet, kasa, menicka, konecny, soucet: n * konecny };
+  });
+  const vysavace = TRZBY_MINCE.map((n) => {
+    const t = vstup.vysavace?.[n] || {};
+    const pocet = cti(`vysavace.${n}.pocet`, t.pocet);
+    const kasa = cti(`vysavace.${n}.kasa`, t.kasa);
+    const konecny = pocet - kasa;
+    if (konecny < 0) varovani.push({ pole: `vysavace.${n}`, text: `Vysavače ${n} Kč: do měničky a kasy šlo o ${-konecny} ks víc, než se vybralo.` });
+    return { nominal: n, pocet, kasa, konecny, soucet: n * konecny };
+  });
+  const drobne = TRZBY_DROBNE.map((n) => {
+    const t = vstup.drobne?.[n] || {};
+    const kasa = cti(`drobne.${n}.kasa`, t.kasa);
+    const trezor_ = cti(`drobne.${n}.trezor`, t.trezor);
+    const vys = cti(`drobne.${n}.vysavace`, t.vysavace);
+    const poskozene = cti(`drobne.${n}.poskozene`, t.poskozene);
+    const kusu = kasa + trezor_ + vys + poskozene;
+    return { nominal: n, kasa, trezor: trezor_, vysavace: vys, poskozene, kusu, soucet: n * kusu };
+  });
+  const terminal = cti('terminal', vstup.terminal);
+
+  const menickaCelkem = soucet(bankovky);
+  const trezorCelkem = soucet(trezor);
+  const vysavaceCelkem = soucet(vysavace);
+  const drobneCelkem = soucet(drobne);
+  const minceCelkem = trezorCelkem + vysavaceCelkem + drobneCelkem;
+  const trzbaCelkem = menickaCelkem + trezorCelkem + vysavaceCelkem + drobneCelkem + terminal;
+
+  // Výdaje měsíce: ze sekce Náklady (když je appka předá), jinak staré výdaje vepsané přímo ve výčetce (Excel).
+  const zNakladu = Array.isArray(moznosti.naklady);
+  const polozky = (zNakladu ? moznosti.naklady : (vstup.vydaje || [])).map((v, i) => ({
+    id: v.id || null,
+    druh: DRUHY_VYDAJU.some(([k]) => k === v.druh) ? v.druh : 'mimoradne',
+    popis: v.popis || '', datum: v.datum || null, komu: v.komu || '',
+    zeSvych: Boolean(v.ze_svych), proplaceno: v.proplaceno || null,
+    castka: cti(zNakladu ? `naklad.${v.id || i}` : `vydaje.${i}`, v.castka),
+  }));
+  const podleDruhu = Object.fromEntries(DRUHY_VYDAJU.map(([k]) => [k, polozky.filter((p) => p.druh === k).reduce((a, p) => a + p.castka, 0)]));
+  const vydajeCelkem = polozky.reduce((a, p) => a + p.castka, 0);
+
+  const p = vstup.pocitadla || {};
+  const cash = cti('pocitadla.cash', p.cash);
+  const karty = cti('pocitadla.karty', p.karty);
+  const vysavaceKarty = cti('pocitadla.vysavace_karty', p.vysavace_karty);
+  const flotily = cti('pocitadla.flotily', p.flotily);
+  // Vysavače cash: když není vyplněné počítadlo, platí spočítané mince z vysavačů (jako =E25 v Excelu).
+  const vysavaceCashVyplneno = String(p.vysavace_cash ?? '').trim() !== '';
+  const vysavaceCash = vysavaceCashVyplneno ? cti('pocitadla.vysavace_cash', p.vysavace_cash) : vysavaceCelkem;
+  if (vysavaceCashVyplneno && vysavaceCash !== vysavaceCelkem) {
+    varovani.push({ pole: 'pocitadla.vysavace_cash',
+      text: `Vysavače cash: počítadlo ${vysavaceCash} Kč, spočítané mince ${vysavaceCelkem} Kč (rozdíl ${vysavaceCash - vysavaceCelkem} Kč).` });
+  }
+  const pocitadla = {
+    cash, karty, mycka: cash + karty, vysavaceCash, vysavaceCashZMinci: !vysavaceCashVyplneno, vysavaceKarty, flotily,
+    celkem: cash + karty + vysavaceCash + vysavaceKarty + flotily,
+  };
+
+  const kasa = (k) => {
+    const x = vstup.kasy?.[k] || {};
+    return {
+      soucet: cti(`kasy.${k}.soucet`, x.soucet), utraty: cti(`kasy.${k}.utraty`, x.utraty),
+      chybelo: cti(`kasy.${k}.chybelo`, x.chybelo, { zaporne: true }),
+    };
+  };
+  const kasy = { kasa1: kasa('kasa1'), kasa2: kasa('kasa2') };
+  kasy.celkem = kasy.kasa1.soucet + kasy.kasa2.soucet;
+  const zasobniky = [20, 50].map((n) => {
+    const kusu = cti(`zasobniky.${n}`, vstup.zasobniky?.[n]);
+    return { nominal: n, kusu, soucet: n * kusu };
+  });
+
+  return {
+    bankovky, trezor, vysavace, drobne, terminal,
+    menickaCelkem, bankovkyCelkem: menickaCelkem, trezorCelkem, vysavaceCelkem, drobneCelkem, minceCelkem, trzbaCelkem,
+    vydaje: { polozky, ...podleDruhu, celkem: vydajeCelkem },
+    poVydajich: trzbaCelkem - vydajeCelkem,
+    pocitadla, kasy, zasobniky: { radky: zasobniky, celkem: soucet(zasobniky) },
+    chyby, varovani,
+  };
+}
+
+/**
+ * Rok po měsících: [{ mesic, vypocet | null }] a součty za rok (jen měsíce bez chyb).
+ * naklady (volitelné) = všechny náklady roku ze sekce Náklady; každý měsíc pak počítá výdaje z nich.
+ */
+export function souhrnRokuTrzeb(radky, naklady = null) {
+  const mesice = Array.from({ length: 12 }, (_, i) => {
+    const r = radky.find((x) => Number(x.mesic) === i + 1);
+    const moznosti = naklady ? { naklady: nakladyMesice(naklady, r?.rok, i + 1) } : {};
+    return { mesic: i + 1, radek: r || null, vypocet: r ? vypocetTrzby(r.vstup, moznosti) : null };
+  });
+  const platne = mesice.filter((m) => m.vypocet && !m.vypocet.chyby.length);
+  const secti = (f) => platne.reduce((a, m) => a + f(m.vypocet), 0);
+  return {
+    mesice,
+    celkem: {
+      menicka: secti((v) => v.menickaCelkem), mince: secti((v) => v.minceCelkem), trzba: secti((v) => v.trzbaCelkem),
+      vydaje: secti((v) => v.vydaje.celkem), poVydajich: secti((v) => v.poVydajich),
+      karty: secti((v) => v.pocitadla.karty), flotily: secti((v) => v.pocitadla.flotily), pocitadla: secti((v) => v.pocitadla.celkem),
+      cash: secti((v) => v.pocitadla.cash), vysavaceCash: secti((v) => v.pocitadla.vysavaceCash), vysavaceKarty: secti((v) => v.pocitadla.vysavaceKarty),
+    },
+  };
+}
+
+// ---------- Náklady (jen správce): výplaty, nákupy a další výdaje, které se propíšou do výčetky měsíce ----------
+// Druhy jsou stejné jako řádky VÝDAJE v Excelu (Obsluha, Režie, Mimořádné výdaje, Vratky zákazníkům),
+// v appce se jmenují po lidsku. Každý náklad patří do jedné výčetky (rok + měsíc), datum je kdy se platilo.
+export const DRUHY_NAKLADU = [
+  { druh: 'obsluha', nazev: 'Výplata', ikona: '👷', napoveda: 'zaměstnanci z firemních peněz' },
+  { druh: 'rezie', nazev: 'Nákup', ikona: '🛒', napoveda: 'materiál, chemie, drobnosti' },
+  { druh: 'pokladnicky', nazev: 'Pokladnička', ikona: '👛', napoveda: 'doplnění pokladničky zaměstnanci' },
+  { druh: 'mimoradne', nazev: 'Jiný náklad', ikona: '🧾', napoveda: 'opravy, služby, poplatky…' },
+  { druh: 'vratky', nazev: 'Vratka zákazníkovi', ikona: '↩️', napoveda: 'peníze zpět zákazníkovi' },
+];
+export const druhNakladu = (druh) => DRUHY_NAKLADU.find((d) => d.druh === druh) || DRUHY_NAKLADU.find((d) => d.druh === 'mimoradne');
+
+/** Náklady jedné výčetky (rok a měsíc, do kterého patří). */
+export const nakladyMesice = (naklady, rok, mesic) =>
+  (naklady || []).filter((n) => Number(n.rok) === Number(rok) && Number(n.mesic) === Number(mesic));
+
+/** Co firma dluží Michalovi: náklady zaplacené z jeho peněz, které si ještě neproplatil. */
+export function dluhFirmy(naklady) {
+  const polozky = (naklady || []).filter((n) => n.ze_svych && !n.proplaceno)
+    .map((n) => ({ ...n, castkaKc: cteniCisla(n.castka).hodnota }))
+    .sort((a, b) => String(a.datum || '').localeCompare(String(b.datum || '')));
+  return { polozky, celkem: polozky.reduce((a, n) => a + n.castkaKc, 0) };
+}
+
+// ---------- Rozdělení financí (jen správce) ----------
+// Jako Michalova tabulka „Myčka rozdělení financí“: z „tržba minus náklad“ jde 15 % společníkům podle podílů.
+// Tržba minus náklad = tržba podle počítadel − náklady měsíce ze sekce Náklady (rozhodnuto 29. 11. 2026),
+// jde přepsat ručně s poznámkou (staré měsíce mají Michalova původní čísla). Z podílu jde ještě něco odečíst.
+// Počítá se přesně v miliontinách koruny, na koruny se zaokrouhluje až výsledek – jako to ukáže tabulka.
+export const VYCHOZI_ROZDELENI = { procento: '15', osoby: [] };
+const MILION = 1_000_000n;
+/** Kladné zaokrouhlení půlek nahoru, záporné dolů (jako tabulka). x a jednotka jsou BigInt. */
+const zaokrouhliBig = (x, jednotka) => {
+  const pul = jednotka / 2n;
+  return x >= 0n ? (x + pul) / jednotka : -((-x + pul) / jednotka);
+};
+
+/** Procento „15“ nebo „26,6666“ (nejvýš 4 desetinná místa) → miliontiny (15 % = 150 000). */
+export function cteniProcenta(text) {
+  const s = String(text ?? '').replace(/[\s %]/g, '').replace(',', '.');
+  if (!/^\d{1,3}(\.\d{1,4})?$/.test(s)) return { ppm: 0, chyba: 'Procento piš jako 15 nebo 26,6666.' };
+  const [cele, des = ''] = s.split('.');
+  const ppm = Number(cele) * 10_000 + Number(des.padEnd(4, '0'));
+  if (ppm > 1_000_000) return { ppm: 0, chyba: 'Víc než 100 %.' };
+  return { ppm, chyba: null };
+}
+/** Miliontiny jako procento k zobrazení: 266666 → „26,6666 %“. */
+export const formatProcent = (ppm) => `${String(Number(ppm) / 10_000).replace('.', ',')} %`;
+
+/**
+ * Rozdělení jednoho měsíce. v = vypocetTrzby měsíce (s náklady), roz = vstup.rozdeleni ({ zaklad, odecet, poznamka }),
+ * nastaveni = { procento: '15', osoby: [{ jmeno, podil: '10' }] }.
+ * Vrací základ (pravidlo / ručně), podíl celkem (pot), podíly lidí v celých korunách a kontrolní součet jako tabulka.
+ */
+export function vypocetRozdeleni(v, roz = {}, nastaveni = VYCHOZI_ROZDELENI) {
+  roz = roz || {};
+  const chyby = [];
+  const pravidlo = v && !v.chyby.length && v.pocitadla.celkem > 0 ? v.pocitadla.celkem - v.vydaje.celkem : null;
+  const rucne = String(roz.zaklad ?? '').trim() !== '';
+  let zaklad = pravidlo;
+  if (rucne) {
+    const x = cteniCisla(roz.zaklad, { zaporne: true });
+    if (x.chyba) chyby.push({ pole: 'rozdeleni.zaklad', text: x.chyba });
+    else zaklad = x.hodnota;
+  }
+  const od = cteniCisla(roz.odecet);
+  if (od.chyba) chyby.push({ pole: 'rozdeleni.odecet', text: od.chyba });
+  const odecet = od.chyba ? 0 : od.hodnota;
+  const procento = cteniProcenta(nastaveni?.procento ?? '15');
+  if (procento.chyba) chyby.push({ pole: 'procento', text: procento.chyba });
+  const osoby = (nastaveni?.osoby || []).map((o, i) => {
+    const p = cteniProcenta(o.podil);
+    if (p.chyba) chyby.push({ pole: `osoby.${i}`, text: `${o.jmeno || 'Podíl'}: ${p.chyba}` });
+    return { jmeno: o.jmeno, ppm: p.ppm };
+  });
+  const zaklad_ = { pravidlo, zaklad, rucne, odecet, procentoPpm: procento.ppm, poznamka: roz.poznamka || '', chyby };
+  if (zaklad == null || chyby.length) {
+    return { ...zaklad_, pot: null, podily: osoby.map((o) => ({ ...o, castka: null })), soucet: null, kontrolni: null, zbytek: null };
+  }
+  const potU = BigInt(zaklad) * BigInt(procento.ppm) - BigInt(odecet) * MILION;   // miliontiny koruny
+  const pot = Number(zaokrouhliBig(potU, MILION));
+  const podily = osoby.map((o) => ({ ...o, castka: Number(zaokrouhliBig(potU * BigInt(o.ppm), MILION * MILION)) }));
+  const soucet = podily.reduce((a, p) => a + p.castka, 0);
+  const kontrolni = Number(zaokrouhliBig(osoby.reduce((a, o) => a + potU * BigInt(o.ppm), 0n), MILION * MILION));
+  return { ...zaklad_, pot, podily, soucet, kontrolni, zbytek: pot - soucet };
+}
+
+/** Rok rozdělení: měsíce a součty po lidech (jen měsíce, které jdou spočítat). */
+export function souhrnRozdeleni(mesice, nastaveni = VYCHOZI_ROZDELENI) {
+  const platne = mesice.filter((m) => m.rozdeleni?.pot != null);
+  const osoby = (nastaveni?.osoby || []).map((o, i) => ({
+    jmeno: o.jmeno, castka: platne.reduce((a, m) => a + (m.rozdeleni.podily[i]?.castka || 0), 0),
+  }));
+  return { osoby, pot: platne.reduce((a, m) => a + m.rozdeleni.pot, 0), mesicu: platne.length };
+}
+
+// ---------- Výčetka do banky: kusy × nominál (jako Michalova tabulka „Výčetka“) ----------
+export const VYCETKA_NOMINALY = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+export function vypocetVycetky(kusy = {}) {
+  const chyby = [];
+  const radky = VYCETKA_NOMINALY.map((n) => {
+    const r = cteniCisla(kusy?.[n]);
+    if (r.chyba) chyby.push({ pole: `vycetka.${n}`, text: r.chyba });
+    return { nominal: n, kusu: r.hodnota, casti: r.casti, soucet: n * r.hodnota };
+  });
+  const bankovky = radky.filter((r) => r.nominal >= 100).reduce((a, r) => a + r.soucet, 0);
+  const mince = radky.filter((r) => r.nominal < 100).reduce((a, r) => a + r.soucet, 0);
+  return { radky, bankovky, mince, celkem: bankovky + mince, chyby };
+}
+
+// ---------- Srovnání let: tržba podle počítadel po měsících (jako tabulka „Tržby myčka – srovnání let“) ----------
+/** 12 čísel (nebo null) za rok: ze spočítaných měsíců appky, jinak z historie (starší roky z Michalovy tabulky). */
+export function trzbaPodlePocitadel(radky, historieRoku = {}) {
+  return Array.from({ length: 12 }, (_, i) => {
+    const r = (radky || []).find((x) => Number(x.mesic) === i + 1);
+    const v = r ? vypocetTrzby(r.vstup) : null;
+    if (v && !v.chyby.length && v.pocitadla.celkem > 0) return v.pocitadla.celkem;
+    const h = historieRoku?.[i + 1] ?? historieRoku?.[String(i + 1)];
+    return Number.isInteger(h) ? h : null;
+  });
+}
+/** Poměr v promile zaokrouhlený na celé (24,5 % = 245), půlky od nuly. */
+export function pomerPromile(citatel, jmenovatel) {
+  const n = BigInt(citatel) * 1000n;
+  const d = BigInt(jmenovatel);
+  if (d === 0n) return null;
+  const zaporne = (n < 0n) !== (d < 0n);
+  const an = n < 0n ? -n : n;
+  const ad = d < 0n ? -d : d;
+  const q = (2n * an + ad) / (2n * ad);
+  return Number(zaporne ? -q : q);
+}
+export const formatPromile = (p) => (p == null ? '' : `${p > 0 ? '+' : p < 0 ? '−' : ''}${(Math.abs(p) / 10).toFixed(1).replace('.', ',')}\u00a0%`);
+export function srovnaniLet(ted, minule) {
+  const radky = ted.map((a, i) => {
+    const b = minule[i];
+    const obe = a != null && b != null;
+    return { mesic: i + 1, ted: a, minule: b, rozdil: obe ? a - b : null, promile: obe ? pomerPromile(a - b, b) : null };
+  });
+  const porovnatelne = radky.filter((r) => r.rozdil != null);
+  const celkemTed = porovnatelne.reduce((s, r) => s + r.ted, 0);
+  const celkemMinule = porovnatelne.reduce((s, r) => s + r.minule, 0);
+  return {
+    radky, pocet: porovnatelne.length, celkemTed, celkemMinule, rozdil: celkemTed - celkemMinule,
+    promile: porovnatelne.length ? pomerPromile(celkemTed - celkemMinule, celkemMinule) : null,
+  };
+}
+
+// ---------- Sud RIMu: kolik nemrzky přidat do dnešního kanystru (postup Michal 29. 11. 2026) ----------
+// 1) Cíl: nejnižší teplota z předpovědi ČHMÚ na 24 h od míchání, dolů na celý stupeň (−4,8 °C → do −5 °C), bez rezervy;
+//    podíl koncentrátu −80 je řádek tabulky / 25 l kanystru.
+// 2) Stav sudu: od poslední kalibrace refraktometrem (objem a podíl) se odečítá spotřeba podle aut z kamer
+//    (litry na auto × počet aut; podíl se odběrem nemění) a přičítají se dolité kanystry.
+// 3) Kanystr 25 l jen když se vejde (V + 25 ≤ 120 l): koncentrátu A = cíl × (V + 25) − co v sudu je, 0 až 20 l,
+//    k tomu 3 l MA-FRA + 2 l Ehrle a zbytek do 20 l voda.
+export const RIM_MAFRA = 3;
+export const RIM_EHRLE = 2;
+export const RIM_VYCHOZI_SPOTREBA = { naAuto: 0.19 };   // ≈ 15 l za den při průměrných 79 autech
+/** Podíl koncentrátu v řádku tabulky „do t °C“ (t = 0 … −30). */
+export const rimPodilRadku = (t) => RIM_KONCENTRAT[Math.min(30, Math.max(0, -Math.round(t)))] / RIM_KANYSTR;
+
+/** Cíl podle nejnižší teploty: dolů na celý stupeň, bez rezervy. Nad nulou nemrzka netřeba (podíl 0). */
+export function rimCil(minTeplota) {
+  const x = Number(minTeplota);
+  if (minTeplota == null || !Number.isFinite(x)) return null;
+  const t = Math.floor(x + 1e-9);
+  if (t > 0) return { teplota: t, podil: 0, nadNulou: true };
+  return { teplota: Math.max(-30, t), podil: rimPodilRadku(Math.max(-30, t)), mimoTabulku: t < -30 };
+}
+
+/** Bod tuhnutí ze stupnice refraktometru (°C) → podíl koncentrátu podle tabulky (mezi řádky lineárně). */
+export function rimPodilZeStupnu(stupne) {
+  const x = -Number(stupne);
+  if (!Number.isFinite(x)) return null;
+  if (x <= 0) return 0;
+  if (x >= 30) return RIM_KONCENTRAT[30] / RIM_KANYSTR;
+  const i = Math.floor(x);
+  return (RIM_KONCENTRAT[i] + (x - i) * (RIM_KONCENTRAT[i + 1] - RIM_KONCENTRAT[i])) / RIM_KANYSTR;
+}
+
+/**
+ * Kolik aut přijelo (odhadem) mezi dvěma okamžiky. nav = navstevnost.json z kamer: { na_den, hodiny[24], dny[{ den, cely, hodin, aut }],
+ * aktualizovano (pražský čas) }. Auta dne se rozloží do hodin podle průměrného průběhu dne. Den s výpadkem kamer
+ * (méně aut než průměr) a hodiny po posledním měření se počítají průměrem.
+ */
+export function autMezi(nav, od, do_, { naDen = null } = {}) {
+  const t1 = new Date(od).getTime();
+  const t2 = new Date(do_).getTime();
+  if (!(t2 > t1)) return 0;
+  const profil = Array.isArray(nav?.hodiny) && nav.hodiny.length === 24 && nav.hodiny.some((x) => x > 0) ? nav.hodiny.map(Number) : Array(24).fill(1);
+  const soucetProfilu = profil.reduce((a, x) => a + x, 0);
+  const prumer = Number(nav?.na_den) > 0 ? Number(nav.na_den) : (naDen ?? 79);
+  const poDnech = new Map((nav?.dny || []).map((d) => [d.den, d]));
+  const posledni = nav?.aktualizovano ? Date.parse(okamzikVPraze(nav.aktualizovano.slice(0, 10), nav.aktualizovano.slice(11, 16))) : null;
+  const denPosledniho = nav?.aktualizovano ? nav.aktualizovano.slice(0, 10) : null;
+  let soucet = 0;
+  for (let den = dnesISO(new Date(t1)); den <= dnesISO(new Date(t2 - 1)); den = pridejDny(den, 1)) {
+    const hranice = Array.from({ length: 25 }, (_, h) => Date.parse(h < 24
+      ? okamzikVPraze(den, `${String(h).padStart(2, '0')}:00`) : okamzikVPraze(pridejDny(den, 1), '00:00')));
+    const z = poDnech.get(den);
+    const naHodinu = (h) => {
+      const zacatek = hranice[h];
+      if (den === denPosledniho && z && posledni != null) {
+        // Den posledního měření: auta do teď rozložit do uplynulých hodin, zbytek dne odhadnout průměrem.
+        const ubehlo = profil.reduce((a, x, i) => a + (hranice[i + 1] <= posledni ? x : hranice[i] < posledni ? x * (posledni - hranice[i]) / (hranice[i + 1] - hranice[i]) : 0), 0);
+        if (zacatek < posledni) return ubehlo > 0 ? (z.aut * profil[h]) / ubehlo : 0;
+        return (prumer * profil[h]) / soucetProfilu;
+      }
+      const aut = z ? (z.cely ? z.aut : Math.max(z.aut, prumer)) : prumer;
+      return (aut * profil[h]) / soucetProfilu;
+    };
+    for (let h = 0; h < 24; h++) {
+      const a = Math.max(t1, hranice[h]);
+      const b = Math.min(t2, hranice[h + 1]);
+      if (b > a) {
+        // Hodina, ve které leží poslední měření, se počítá zvlášť před ním a po něm.
+        if (den === denPosledniho && z && posledni != null && posledni > hranice[h] && posledni < hranice[h + 1]) {
+          const ubehlo = profil.reduce((s, x, i) => s + (hranice[i + 1] <= posledni ? x : hranice[i] < posledni ? x * (posledni - hranice[i]) / (hranice[i + 1] - hranice[i]) : 0), 0);
+          const pred = Math.max(0, Math.min(b, posledni) - a);
+          const po = Math.max(0, b - Math.max(a, posledni));
+          const delka = hranice[h + 1] - hranice[h];
+          soucet += (ubehlo > 0 ? (z.aut * profil[h]) / ubehlo : 0) * (pred / delka) + ((prumer * profil[h]) / soucetProfilu) * (po / delka);
+        } else {
+          soucet += naHodinu(h) * ((b - a) / (hranice[h + 1] - hranice[h]));
+        }
+      }
+    }
+  }
+  return soucet;
+}
+
+/**
+ * Stav sudu k okamžiku `ted`: z kalibrací (cas, objem v l – může chybět, podil 0–1) a dolitých kanystrů (cas, koncentrat l, doliti l)
+ * odečte spotřebu podle aut (spotreba.naAuto l na auto). Vrací null, dokud není kalibrace s objemem.
+ */
+export function rimStavSudu({ kalibrace = [], michani = [], navstevnost = null, spotreba = RIM_VYCHOZI_SPOTREBA, ted = new Date() } = {}) {
+  const casMs = (x) => new Date(x.cas).getTime();
+  const doTed = (xs) => xs.filter((x) => casMs(x) <= ted.getTime());
+  const sObjemem = doTed(kalibrace).filter((k) => k.objem != null).sort((a, b) => casMs(a) - casMs(b));
+  if (!sObjemem.length) return null;
+  const zaklad = sObjemem.at(-1);
+  const naAuto = Number(spotreba?.naAuto) > 0 ? Number(spotreba.naAuto) : RIM_VYCHOZI_SPOTREBA.naAuto;
+  const udalosti = [
+    ...doTed(kalibrace).filter((k) => casMs(k) > casMs(zaklad)).map((k) => ({ ...k, druh: 'kalibrace' })),
+    ...doTed(michani).filter((m) => casMs(m) > casMs(zaklad)).map((m) => ({ ...m, druh: 'michani' })),
+  ].sort((a, b) => casMs(a) - casMs(b));
+  let objem = Number(zaklad.objem);
+  let koncentrat = objem * Number(zaklad.podil);
+  let aut = 0;
+  let spotrebovano = 0;
+  let dolito = 0;
+  let cas = casMs(zaklad);
+  const odeber = (doCasu) => {
+    const a = autMezi(navstevnost, cas, doCasu);
+    const litru = Math.min(objem, a * naAuto);
+    if (objem > 0) koncentrat *= (objem - litru) / objem;
+    objem -= litru;
+    aut += a;
+    spotrebovano += litru;
+    cas = doCasu;
+  };
+  for (const u of udalosti) {
+    odeber(casMs(u));
+    if (u.druh === 'michani') {
+      objem += Number(u.doliti ?? RIM_KANYSTR);
+      koncentrat += Number(u.koncentrat) || 0;
+      dolito += Number(u.doliti ?? RIM_KANYSTR);
+    } else if (u.druh === 'kalibrace') {
+      koncentrat = objem * Number(u.podil);   // změřen jen podíl, objem z odhadu
+    }
+  }
+  odeber(ted.getTime());
+  return {
+    objem, koncentrat, podil: objem > 0 ? koncentrat / objem : 0, ochrana: ochranaRim(objem > 0 ? koncentrat / objem : 0),
+    od: zaklad, aut, spotrebovano, dolito, naAuto, posledniUdalost: udalosti.at(-1) || zaklad,
+  };
+}
+
+/** Dnešní kanystr podle stavu sudu a cíle. Vrací, jestli dolévat, kolik koncentrátu a vody, a co bude v sudu potom. */
+export function rimRecept(stav, cil, { sud = RIM_SUD } = {}) {
+  if (!stav || !cil) return null;
+  const V = stav.objem;
+  const Z = stav.koncentrat;
+  const podilTed = V > 0 ? Z / V : 0;
+  const nahoru = (x) => Math.ceil(x * 10 - 1e-9) / 10;
+  if (V + RIM_KANYSTR > sud + 1e-9) {
+    // Kanystr se nevejde. Když směs nestačí, dá se přilít čistý koncentrát (přilitím objem přibude).
+    const prilit = cil.podil > podilTed ? nahoru(Math.max(0, (cil.podil * V - Z) / (1 - cil.podil))) : 0;
+    return { dolevat: false, misto: sud - V, podilTed, ochranaTed: ochranaRim(podilTed), staci: cil.podil <= podilTed + 1e-9, prilit, prilitSeVejde: V + prilit <= sud + 1e-9 };
+  }
+  const F = V + RIM_KANYSTR;
+  const potreba = F * cil.podil - Z;
+  const koncentrat = Math.max(0, Math.min(RIM_KANYSTR - RIM_MAFRA - RIM_EHRLE, nahoru(Math.max(0, potreba))));
+  const podilPo = (Z + koncentrat) / F;
+  return {
+    dolevat: true, objemPo: F, potrebaCelkem: F * cil.podil, vSudu: Z, koncentrat, voda: Math.round((20 - koncentrat) * 10) / 10,
+    mafra: RIM_MAFRA, ehrle: RIM_EHRLE, podilTed, podilPo, ochranaPo: ochranaRim(podilPo), nestaci: potreba > 20 + 1e-9,
+  };
+}
+
+/** Spotřeba na auto z posledních dvou kalibrací s objemem: (objem + dolito − změřeno) / auta mezi nimi. */
+export function rimNavrhSpotreby({ kalibrace = [], michani = [], navstevnost = null } = {}) {
+  const k = kalibrace.filter((x) => x.objem != null).sort((a, b) => new Date(a.cas) - new Date(b.cas));
+  if (k.length < 2) return null;
+  const [a, b] = k.slice(-2);
+  const od = new Date(a.cas).getTime();
+  const do_ = new Date(b.cas).getTime();
+  const dolito = michani.filter((m) => new Date(m.cas).getTime() > od && new Date(m.cas).getTime() <= do_).reduce((s, m) => s + Number(m.doliti ?? RIM_KANYSTR), 0);
+  const aut = autMezi(navstevnost, od, do_);
+  const spotreba = Number(a.objem) + dolito - Number(b.objem);
+  if (aut < 50 || spotreba <= 0) return null;   // aspoň ~2/3 dne provozu, jinak je to jen šum odečtu hladiny
+  return { naAuto: Math.round((spotreba / aut) * 1000) / 1000, spotreba, aut, od: a.cas, do: b.cas };
+}
+
+// ---------- Síla provozu podle aut za celý den (Michal 29. 11. 2026) ----------
+export const UROVNE_PROVOZU = [
+  { max: 50, stupen: 1, nazev: 'Velmi slabý provoz', kratce: 'Velmi slabý' },
+  { max: 80, stupen: 2, nazev: 'Slabý provoz', kratce: 'Slabý' },
+  { max: 110, stupen: 3, nazev: 'Střední provoz', kratce: 'Střední' },
+  { max: 140, stupen: 4, nazev: 'Silný provoz', kratce: 'Silný' },
+  { max: Infinity, stupen: 5, nazev: 'Velmi silný provoz', kratce: 'Velmi silný' },
+];
+/** Úroveň provozu pro počet aut za celý den (nebo průměr za den): do 50, 51–80, 81–110, 111–140, 141 a víc. */
+export function urovenProvozu(aut) {
+  const n = Math.round(Number(aut));
+  if (aut == null || !Number.isFinite(n) || n < 0) return null;
+  return UROVNE_PROVOZU.find((u) => n <= u.max);
+}
+
+/** Jaká část denního provozu (podle průměrného průběhu dne po hodinách) je za námi v čase 'HH:MM'. */
+export function podilDneProvozu(hodiny, hhmm) {
+  if (!Array.isArray(hodiny) || hodiny.length !== 24) return null;
+  const celkem = hodiny.reduce((a, x) => a + (Number(x) || 0), 0);
+  const [hh, mm] = String(hhmm || '').split(':').map(Number);
+  if (!(celkem > 0) || !Number.isFinite(hh) || hh < 0 || hh > 23) return null;
+  const ubehlo = hodiny.slice(0, hh).reduce((a, x) => a + (Number(x) || 0), 0) + (Number(hodiny[hh]) || 0) * ((mm || 0) / 60);
+  return ubehlo / celkem;
+}
+
+/**
+ * Síla provozu dnes a včera (obojí vidět pořád). Dnešek je odhad celého dne: ráno vychází hlavně z průměrného dne,
+ * s přibývajícím dnem čím dál víc z dnešního tempa – od čtvrtiny denního provozu (zhruba 11:00) už jen z něj.
+ * Pozdě večer (97 % dne) skutečný počet. Bez průměru se ráno (pod pětinu dne) neodhaduje.
+ * vstup: { aut (dnes zatím), cas 'HH:MM' (kdy napočítáno), hodiny (průběh dne), prumer (aut za průměrný den), vcera (aut včera) }
+ * vrací { dnes: { aut, odhad, druh: 'odhad'|'den'|'zatim', hruby, uroven } | null, vcera: { aut, uroven } | null } nebo null.
+ */
+export function silaProvozu({ aut, cas, hodiny, prumer = null, vcera = null } = {}) {
+  const vceraUroven = vcera != null ? urovenProvozu(vcera) : null;
+  const vysledek = { dnes: null, vcera: vceraUroven ? { aut: Number(vcera), uroven: vceraUroven } : null };
+  const zatim = Number(aut);
+  if (aut != null && Number.isFinite(zatim) && zatim >= 0) {
+    const podil = podilDneProvozu(hodiny, cas);
+    let odhad = null;
+    let druh = 'zatim';
+    if (podil != null && podil >= 0.97) {
+      odhad = zatim;
+      druh = 'den';
+    } else if (podil != null) {
+      const tempo = podil > 0 ? zatim / podil : 0;
+      const vaha = Math.min(1, podil / 0.25);
+      const den = Number(prumer) > 0 ? vaha * tempo + (1 - vaha) * Number(prumer) : podil >= 0.2 ? tempo : null;
+      if (den != null) {
+        odhad = Math.max(zatim, Math.round(zatim + (1 - podil) * den));
+        druh = 'odhad';
+      }
+    }
+    vysledek.dnes = { aut: zatim, odhad, druh, podil, hruby: druh === 'odhad' && podil < 0.2, uroven: odhad != null ? urovenProvozu(odhad) : null };
+  }
+  return vysledek.dnes || vysledek.vcera ? vysledek : null;
+}
+
+/** Den se do statistiky počítá, když kamery měřily celý den (aspoň 20 hodin). */
+export const platnyDenProvozu = (d) => Boolean(d) && d.aut != null && (Boolean(d.cely) || Number(d.hodin) >= 20);
+
+/**
+ * Trend provozu za posledních `dni` celých dnů (bez dneška) proti stejně dlouhému období před nimi.
+ * Dny s výpadkem kamer se vynechají; období potřebuje aspoň 60 % platných dnů.
+ * Vrací { dni, prumer, uroven, platnych, vynechano, predchozi: { prumer, platnych } | null, zmena } nebo null.
+ */
+export function trendProvozu(dny, dnes, dni) {
+  const poDnech = new Map((dny || []).map((d) => [d.den, d]));
+  const obdobi = (od) => {
+    const platne = [];
+    for (let i = od; i < od + dni; i++) {
+      const d = poDnech.get(pridejDny(dnes, -i));
+      if (platnyDenProvozu(d)) platne.push(Number(d.aut));
+    }
+    return { platnych: platne.length, prumer: platne.length ? platne.reduce((a, x) => a + x, 0) / platne.length : null };
+  };
+  const minimum = Math.ceil(dni * 0.6);
+  const ted = obdobi(1);
+  if (ted.platnych < minimum) return null;
+  const pred = obdobi(1 + dni);
+  const predchozi = pred.platnych >= minimum ? pred : null;
+  return {
+    dni, prumer: ted.prumer, uroven: urovenProvozu(ted.prumer), platnych: ted.platnych, vynechano: dni - ted.platnych,
+    predchozi, zmena: predchozi ? ted.prumer / predchozi.prumer - 1 : null,
+  };
+}
+
+/** Posledních `dni` celých dnů (bez dneška) pro graf, od nejstaršího: { den, aut | null, platny }. */
+export function dnyProvozu(dny, dnes, dni = 30) {
+  const poDnech = new Map((dny || []).map((d) => [d.den, d]));
+  return Array.from({ length: dni }, (_, i) => {
+    const den = pridejDny(dnes, -(dni - i));
+    const d = poDnech.get(den);
+    return { den, aut: d?.aut ?? null, platny: platnyDenProvozu(d) };
+  });
+}
+
+// ---------- Panel myčky Ehrle: stav počítadel kdykoli, ne jen na konci měsíce (Michal 29. 11. 2026) ----------
+// Ekonomika → TOTAL: sloupec ACTUAL – 24 H, WEEK, MONTH, YEAR (od začátku týdne/měsíce/roku) a TOTAL (od resetu panelu).
+// Zapisuje se jen hotovost a kreditní karty (Michal 29. 11.); žetony a carwash klíč appka nesleduje.
+export const PANEL_PLATBY = [
+  { klic: 'cash', nazev: 'Hotově', panel: 'CASH CZK', hledat: /cash|hotov/i },
+  { klic: 'karta', nazev: 'Kartou', panel: 'CREDIT CARD', hledat: /credit|card|kartou|karta|karty/i },
+];
+export const PANEL_OBDOBI = [
+  { klic: 'h24', nazev: '24 h', panel: '24 H' },
+  { klic: 'tyden', nazev: 'Týden', panel: 'WEEK' },
+  { klic: 'mesic', nazev: 'Měsíc', panel: 'MONTH' },
+  { klic: 'rok', nazev: 'Rok', panel: 'YEAR' },
+  { klic: 'celkem', nazev: 'Celkem', panel: 'TOTAL' },
+];
+const OBDOBI_TEXT = { h24: /^24\s*h/i, tyden: /^(week|týden|tyden)/i, mesic: /^(month|měsíc|mesic)/i, rok: /^(year|rok)/i, celkem: /^(total|celkem)/i };
+
+/** Číslo z panelu nebo od Groka: „1 234 567“, „1.234.567“, „5678,00“ → celé koruny; jinak null. */
+function cisloPanelu(text) {
+  let t = String(text ?? '').replace(/[\s  ]/g, '');
+  if (!t) return null;
+  t = t.replace(/[.,]\d{2}$/, (m) => (/^[.,]00$/.test(m) ? '' : m));
+  if (/^\d{1,3}([.,]\d{3})+$/.test(t)) t = t.replace(/[.,]/g, '');
+  return /^\d{1,10}$/.test(t) ? Number(t) : null;
+}
+
+/**
+ * Přečte text od Groka (nebo opsaný z panelu): řádek pro každý druh platby se slovy 24H / WEEK / MONTH / YEAR / TOTAL
+ * a čísly, nebo jen pět čísel v pořadí panelu. Řádek s datem = čas odečtu, řádek s „reset“ = datum resetu.
+ * Vrací { hodnoty: { cash: { h24, tyden, mesic, rok, celkem }, … }, cas: 'YYYY-MM-DD HH:MM' | null, reset, nalezeno }.
+ */
+export function cteniPaneluZTextu(text) {
+  const hodnoty = {};
+  let cas = null;
+  let reset = null;
+  const datum = (r) => {
+    const m = /(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})(?:[\sT,]+(\d{1,2}):(\d{2}))?/.exec(r);
+    return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}${m[4] ? ` ${m[4].padStart(2, '0')}:${m[5]}` : ''}` : null;
+  };
+  for (const radek of String(text || '').split(/\r?\n/)) {
+    if (!radek.trim()) continue;
+    if (/reset/i.test(radek)) { reset = datum(radek) || reset; continue; }
+    const platba = PANEL_PLATBY.find((p) => p.hledat.test(radek));
+    if (!platba) { cas = cas || datum(radek); continue; }
+    const zbytek = radek.replace(platba.hledat, ' ').replace(/czk|kč|kc/gi, ' ');
+    const vysledek = {};
+    const vzor = /(24\s*h|week|týden|tyden|month|měsíc|mesic|year|rok|total|celkem)\s*[:=|]?\s*(\d[\d\s .,]*)/gi;
+    let m;
+    while ((m = vzor.exec(zbytek))) {
+      const obdobi = Object.keys(OBDOBI_TEXT).find((k) => OBDOBI_TEXT[k].test(m[1]));
+      const n = cisloPanelu(m[2]);
+      if (obdobi && n != null) vysledek[obdobi] = n;
+    }
+    if (!Object.keys(vysledek).length) {
+      // Tabulka bez popisků: pět čísel v pořadí panelu (24 H, WEEK, MONTH, YEAR, TOTAL).
+      const cisla = (zbytek.match(/\d[\d .,]*(?:\s\d{3})*/g) || []).map(cisloPanelu).filter((n) => n != null);
+      if (cisla.length === 5) PANEL_OBDOBI.forEach((o, i) => { vysledek[o.klic] = cisla[i]; });
+    }
+    if (Object.keys(vysledek).length) hodnoty[platba.klic] = { ...(hodnoty[platba.klic] || {}), ...vysledek };
+  }
+  return { hodnoty, cas, reset, nalezeno: Object.keys(hodnoty).length };
+}
+
+/** Kontrola jednoho odečtu (a proti předchozímu): co je divné, ať se to nepřepíše omylem. Vrací seznam textů. */
+export function kontrolaPanelu(odecet, predchozi = null) {
+  const varovani = [];
+  const h = odecet?.hodnoty || {};
+  for (const p of PANEL_PLATBY) {
+    const x = h[p.klic];
+    if (!x) continue;
+    if (x.mesic != null && x.rok != null && x.mesic > x.rok) varovani.push(`${p.nazev}: měsíc je větší než rok – překlep?`);
+    if (x.rok != null && x.celkem != null && x.rok > x.celkem) {
+      varovani.push(`${p.nazev}: rok (${x.rok}) je větší než celkem od resetu (${x.celkem}) – počítadlo Celkem asi bylo vynulované zvlášť. Tržbu mezi zápisy beru z Roku.`);
+    }
+    const y = predchozi?.hodnoty?.[p.klic];
+    if (y && new Date(predchozi.cas) < new Date(odecet.cas)) {
+      const stejnyRok = dnesISO(new Date(predchozi.cas)).slice(0, 4) === dnesISO(new Date(odecet.cas)).slice(0, 4);
+      if (stejnyRok && x.rok != null && y.rok != null && x.rok < y.rok) varovani.push(`${p.nazev}: rok je menší než při minulém zápisu (${y.rok}) – překlep?`);
+      if (x.celkem != null && y.celkem != null && x.celkem < y.celkem) varovani.push(`${p.nazev}: celkem je menší než při minulém zápisu (${y.celkem}) – panel vynulovaný, nebo překlep?`);
+    }
+  }
+  return varovani;
+}
+
+/**
+ * Tržba mezi dvěma odečty: ve stejném roce rozdíl počítadla Rok (spolehlivé i když Celkem zlobí),
+ * přes Nový rok rozdíl Celkem. Vrací { cash, karta, trzba (hotově + kartou), dni } – null tam, kde to nejde.
+ */
+export function rozdilPanelu(predchozi, odecet) {
+  if (!predchozi || !odecet) return null;
+  const od = new Date(predchozi.cas);
+  const do_ = new Date(odecet.cas);
+  if (!(do_ > od)) return null;
+  const stejnyRok = dnesISO(od).slice(0, 4) === dnesISO(do_).slice(0, 4);
+  const vysledek = { dni: (do_ - od) / 86400000 };
+  for (const p of PANEL_PLATBY) {
+    const a = predchozi.hodnoty?.[p.klic];
+    const b = odecet.hodnoty?.[p.klic];
+    let r = null;
+    if (a && b && stejnyRok && a.rok != null && b.rok != null && b.rok >= a.rok) r = b.rok - a.rok;
+    else if (a && b && a.celkem != null && b.celkem != null && b.celkem >= a.celkem) r = b.celkem - a.celkem;
+    vysledek[p.klic] = r;
+  }
+  vysledek.trzba = vysledek.cash != null && vysledek.karta != null ? vysledek.cash + vysledek.karta : null;
+  return vysledek;
+}
+
+/** Poslední odečet v daném měsíci (pražský čas) – jeho počítadlo Měsíc je tržba měsíce podle panelu k tomu okamžiku. */
+export function panelZaMesic(odecty, rok, mesic) {
+  const klic = `${rok}-${String(mesic).padStart(2, '0')}`;
+  const vMesici = (odecty || []).filter((o) => dnesISO(new Date(o.cas)).slice(0, 7) === klic).sort((a, b) => new Date(b.cas) - new Date(a.cas));
+  const o = vMesici[0];
+  if (!o) return null;
+  const cash = o.hodnoty?.cash?.mesic ?? null;
+  const karta = o.hodnoty?.karta?.mesic ?? null;
+  return { odecet: o, cash, karta, celkem: cash != null && karta != null ? cash + karta : null, posledniDen: dnesISO(new Date(o.cas)) === pridejDny(`${klic}-01`, new Date(rok, mesic, 0).getDate() - 1) };
+}

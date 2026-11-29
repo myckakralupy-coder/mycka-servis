@@ -1,0 +1,505 @@
+// Servis: co je k řešení, závady a úkoly, servisní kniha, plány. Zápis úkonu a nahlášení závady.
+import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
+import {
+  kReseni, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
+  posledniDenOdectu, nazevDne, formatCas, hotovyServis, formatRozsah,
+} from '../logika.js';
+import { hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu } from './spolecne.js';
+import { nactiStavy } from './dnes.js';
+import { naplanovatServis, kdyDen } from './kalendar.js';
+import { kartaZarizeni, tlacitkaZavady, vypnout, zapnout, mimoProvoz, zarizeniZavady } from './odstavky.js';
+
+const ZALOZKY = [['reseni', 'K řešení'], ['zavady', 'Závady'], ['kniha', 'Kniha']];
+
+export async function obrazovkaServis(ctx, zalozka = 'reseni') {
+  // Plány jsou od 29. 11. součástí K řešení (jedna tabulka); stará adresa vede tam.
+  if (!ZALOZKY.some(([z]) => z === zalozka)) zalozka = 'reseni';
+  const obsah = await { reseni: kResenu, zavady, kniha }[zalozka](ctx);
+  return h('div', null,
+    hlavicka(ctx, 'Servis'),
+    obrazovka(
+      pruhUkazky(ctx),
+      h('nav', { class: 'zalozky' }, ZALOZKY.map(([z, text]) =>
+        h('a', { href: `#/servis/${z}`, class: z === zalozka ? 'aktivni' : '' }, text))),
+      h('div', { class: 'tlacitka', style: { marginBottom: '14px' } },
+        h('a', { class: 'tl velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
+        h('a', { class: 'tl svetle velke', href: '#/servis/zavada' }, '⚠️ Závada')),
+      obsah));
+}
+
+// ---------- K řešení: všechny opakované servisy v jedné tabulce ----------
+// Olej a ostatní servisy na motohodiny jsou ve stejné tabulce jako servisy na dny.
+// Nahoře je to, co je na řadě; plány v pořádku a podle potřeby jsou sbalené do jednoho řádku.
+const PORADI_STAVU = { po_terminu: 0, blizi_se: 1, nezname: 2, ok: 3, potreba: 4 };
+const SKUPINY_PLANU = [['po_terminu', 'Po termínu'], ['blizi_se', 'Blíží se'], ['nezname', 'Bez záznamu'],
+  ['ok', 'V pořádku'], ['potreba', 'Podle potřeby']];
+const NA_RADE = ['po_terminu', 'blizi_se'];
+const popisIntervalu = (p) => (p.typ === 'mth' ? `každých ${p.interval_hodnota} mth${p.soucet_boxu ? ' (součet boxů)' : ''}`
+  : p.typ === 'dny' ? `každých ${p.interval_hodnota} dní` : 'podle potřeby');
+const cislo = (n) => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 0 }).format(Number(n));
+
+async function kResenu(ctx) {
+  const { stavy, odecty, posledni } = await nactiStavy(ctx);
+  // Naplánovaný servis z kalendáře (ještě nezapsaný) – u plánu je vidět, na kdy a komu.
+  const akce = await ctx.data.akce(pridejDny(ctx.dnes, -60), pridejDny(ctx.dnes, 180)).catch(() => []);
+  const naplanovane = akce.filter((a) => a.plan_id && !hotovyServis(a, posledni)).sort((a, b) => (a.den < b.den ? -1 : 1));
+  const podlePlanu = new Map();
+  for (const s of stavy) {
+    if (!podlePlanu.has(s.plan.id)) podlePlanu.set(s.plan.id, []);
+    podlePlanu.get(s.plan.id).push(s);
+  }
+  for (const seznam of podlePlanu.values()) {
+    seznam.sort((a, b) => (PORADI_STAVU[a.stav] ?? 3) - (PORADI_STAVU[b.stav] ?? 3) || (a.zbyvaDni ?? 99999) - (b.zbyvaDni ?? 99999));
+  }
+  // Plán se řadí podle svého nejnaléhavějšího místa.
+  const nejhorsi = (p) => {
+    const s = (podlePlanu.get(p.id) || [])[0];
+    return s ? { stav: s.stav, r: PORADI_STAVU[s.stav] ?? 3, d: s.zbyvaDni ?? 99999 } : { stav: p.typ === 'potreba' ? 'potreba' : 'ok', r: 9, d: 99999 };
+  };
+  const zapnute = ctx.zaklad.plany.filter((p) => p.aktivni !== false).map((p) => ({ p, n: nejhorsi(p) }))
+    .sort((a, b) => a.n.r - b.n.r || a.n.d - b.n.d || (a.p.poradi || 0) - (b.p.poradi || 0));
+  const vypnute = ctx.zaklad.plany.filter((p) => p.aktivni === false);
+  const nicNaRade = !zapnute.some((x) => NA_RADE.includes(x.n.stav));
+  return h('div', null,
+    kartaMotohodin(ctx, odecty),
+    h('p', { class: 'tlumene', style: { margin: '0 4px 8px', fontSize: '.9rem' } },
+      'Všechny opakované servisy v jedné tabulce, i olej a další na motohodiny. Nahoře je to, co je na řadě.'),
+    nicNaRade ? h('section', { class: 'karta' }, prazdne('👍', 'Nic není po termínu ani na tento týden.')) : null,
+    SKUPINY_PLANU.map(([stav, nazev]) => {
+      const vSkupine = zapnute.filter((x) => x.n.stav === stav);
+      const otevrena = [...NA_RADE, 'nezname'].includes(stav);
+      return vSkupine.length
+        ? [h('h2', { class: 'sekce-titulek' }, nazev), vSkupine.map(({ p }) => kartaPlanu(ctx, p, podlePlanu.get(p.id) || [], otevrena,
+          naplanovane.filter((a) => a.plan_id === p.id)))] : null;
+    }),
+    ctx.spravce && vypnute.length ? [h('h2', { class: 'sekce-titulek' }, 'Vypnuté'), vypnute.map((p) => kartaPlanu(ctx, p, [], false))] : null,
+    ctx.spravce ? h('button', { class: 'tl svetle', style: { width: '100%', marginTop: '6px' }, onclick: () => upravPlan(ctx, null) },
+      '+ Nový plán') : null);
+}
+
+/** Motohodiny: poslední odečet všech boxů a tlačítko na nový – zapsat jde kdykoli, nejen v den odečtu. */
+function kartaMotohodin(ctx, odecty) {
+  const rady = radyOdectu(odecty);
+  const posledni = BOXY.map((b) => ({ b, o: (rady.get(b) || []).at(-1) })).filter((x) => x.o);
+  const datum = posledni.map((x) => x.o.datum).sort().at(-1);
+  const denOdectu = posledniDenOdectu(ctx.dnes, dnyOdectu(ctx));
+  const chybi = chybejiciOdecty(rady, ctx.dnes, dnyOdectu(ctx)).length > 0;
+  return h('a', { class: 'karta karta-odkaz', href: '#/motohodiny' },
+    h('div', { class: 'radek' },
+      h('div', { class: 'hlavni' },
+        h('h2', null, '⏱️ Motohodiny'),
+        h('p', { class: 'popis' }, datum ? `naposledy ${formatDatum(datum)}` : 'zatím žádný odečet',
+          chybi ? h('span', { style: { color: 'var(--oranzova)', fontWeight: 600 } },
+            denOdectu === ctx.dnes ? ' · dnes je den odečtu' : ` · od ${nazevDne(denOdectu)} ještě chybí`) : null)),
+      h('span', { class: 'tl svetle' }, 'Zapsat')),
+    posledni.length ? h('div', { class: 'stitky', style: { marginTop: '8px' } },
+      posledni.map((x) => h('span', { class: 'stitek' }, `${ctx.misto(x.b)}: ${cislo(x.o.mth)}`))) : null);
+}
+
+function kartaPlanu(ctx, p, stavy, otevrena, naplanovane = []) {
+  const nejnalehavejsi = stavy[0];
+  const naRade = stavy.filter((s) => NA_RADE.includes(s.stav));
+  const zapsat = `#/servis/zapsat?plan=${p.id}&mista=${(naRade.length ? naRade : stavy).map((s) => s.misto_id).join(',')}`;
+  return h('details', { class: `karta sekce-rutiny plan${p.aktivni === false ? ' vypnuty' : ''}`, open: otevrena },
+    h('summary', null,
+      h('div', { style: { flex: 1 } },
+        h('div', null, p.nazev),
+        h('div', { class: 'tlumene', style: { fontWeight: 500, fontSize: '.88rem' } },
+          p.aktivni === false ? 'vypnutý' : `${popisIntervalu(p)} · ${stavy.length} ${stavy.length === 1 ? 'místo' : stavy.length < 5 ? 'místa' : 'míst'}`),
+        naplanovane.length ? h('div', { class: 'naplanovano-radek' }, `📅 naplánováno ${kdyDen(naplanovane[0].den, ctx.dnes)}`
+          + `${naplanovane[0].osoba_id ? ` · ${ctx.jmeno(naplanovane[0].osoba_id)}` : ''}`) : null),
+      nejnalehavejsi ? h('span', { class: 'pocet' }, stitekStavu(nejnalehavejsi)) : null),
+    h('div', { class: 'sekce-obsah' },
+      p.postup ? h('p', { class: 'popis', style: { marginBottom: '6px' } }, p.postup) : null,
+      naplanovane.map((a) => h('a', { class: 'naplanovano', href: `#/kalendar?tyden=${a.den}` },
+        h('span', { 'aria-hidden': 'true' }, '📅'),
+        h('span', null, h('b', null, `Naplánováno ${kdyDen(a.den, ctx.dnes)}${a.zacatek ? ` ${formatRozsah(a.zacatek, a.konec)}` : ''}`),
+          ` · ${ctx.mistaText(a.mista)}${a.osoba_id ? ` · ${ctx.jmeno(a.osoba_id)}` : ''}`))),
+      kartaMist(ctx, stavy),
+      h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+        p.aktivni === false ? null : naRade.length
+          ? h('a', { class: 'tl zelene', href: zapsat }, '✓ Hotovo – zapsat')
+          : h('a', { class: 'tl svetle', href: zapsat }, 'Zapsat úkon'),
+        p.aktivni === false ? null : h('button', {
+          class: 'tl svetle', type: 'button',
+          onclick: () => naplanovatServis(ctx, { plan: p, mista: (naRade.length ? naRade : []).map((s) => s.misto_id), den: ctx.dnes }),
+        }, '📅 Naplánovat'),
+        ctx.spravce ? h('button', { class: 'tl svetle', onclick: () => upravPlan(ctx, p) }, 'Upravit plán') : null)));
+}
+
+function kartaMist(ctx, stavy) {
+  return stavy.length ? h('ul', { class: 'seznam' }, stavy.map((s) => h('li', null, h('div', { class: 'radek' },
+    h('div', { class: 'hlavni' },
+      h('div', { class: 'nazev' }, ctx.misto(s.misto_id)),
+      h('div', { class: 'vedlejsi' }, s.posledni
+        ? [`naposledy ${formatDatum(s.posledni.datum, true)}`, terminMth(s)].filter(Boolean).join(' · ')
+        : 'zatím bez záznamu')),
+    s.stav === 'nezname' && ctx.spravce
+      ? h('button', { class: 'tl svetle', onclick: () => vychoziStav(ctx, s) }, 'Zadat')
+      : stitekStavu(s))))) : null;
+}
+
+// ---------- Závady a úkoly ----------
+async function zavady(ctx) {
+  const [ukoly, odstavky] = await Promise.all([ctx.data.ukoly(), ctx.data.odstavky().catch(() => [])]);
+  const zarizeni = kartaZarizeni(ctx, odstavky);
+  if (!ukoly.length) return h('div', null, zarizeni, h('section', { class: 'karta' }, prazdne('👍', 'Žádné otevřené závady ani úkoly.')));
+  return h('div', null, zarizeni, h('section', { class: 'karta' }, h('ul', { class: 'seznam' }, ukoly.map((u) => h('li', null,
+    h('button', { class: 'radek radek-tl', onclick: () => detailUkolu(ctx, u) },
+      h('div', { class: 'hlavni' },
+        h('div', { class: 'nazev' }, u.nazev),
+        h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes)),
+          u.od_zakaznika ? 'zákazník' : u.zalozil ? ctx.jmeno(u.zalozil) : null].filter(Boolean).join(' · ')),
+        h('div', { class: 'stitky', style: { marginTop: '6px' } },
+          u.od_zakaznika ? h('span', { class: 'stitek zakaznik' }, '🔔 od zákazníka') : null,
+          u.urgentni ? h('span', { class: 'stitek cerveny' }, 'urgentní') : null,
+          u.stav === 'ceka_na_dily' ? h('span', { class: 'stitek oranzovy' }, 'čeká na díly') : null,
+          u.druh === 'ukol' ? h('span', { class: 'stitek modry' }, 'úkol') : null,
+          zarizeniZavady(u).some((z) => mimoProvoz(odstavky).some((o) => o.zarizeni === z)) ? h('span', { class: 'stitek cerveny' }, '⛔ mimo provoz') : null)),
+      ikona('sipka', 20)))))));
+}
+
+/** Kontakt na zákazníka jako odkaz: telefon → zavolat, e-mail → napsat. */
+function odkazKontaktu(kontakt) {
+  const cisla = kontakt.replace(/[^\d+]/g, '');
+  if (/^\S+@\S+\.\S+$/.test(kontakt)) return h('a', { href: `mailto:${kontakt}` }, kontakt);
+  if (/^\+?\d{9,15}$/.test(cisla)) return h('a', { href: `tel:${cisla}` }, kontakt);
+  return kontakt;
+}
+
+/** Původní hlášení zákazníka s kontaktem – jen pro správce (databáze ho nikomu jinému nevydá). */
+function hlaseniZakaznika(ctx, u) {
+  const blok = h('div', { class: 'hlaseni-kontakt' });
+  if (!u.od_zakaznika || !ctx.spravce) return null;
+  ctx.data.hlaseniKUkolu(u.id).then((hlaseni) => {
+    for (const x of hlaseni || []) {
+      blok.append(h('p', null,
+        h('b', null, `Nahlásil zákazník ${formatDatum(x.prijato.slice(0, 10))} v ${formatCas(x.prijato)}`),
+        x.misto ? ` · místo: ${x.misto}` : null, h('br'),
+        x.kontakt ? ['Kontakt: ', odkazKontaktu(x.kontakt)] : 'Kontakt nenechal.'));
+    }
+  }).catch(() => {});
+  return blok;
+}
+
+export async function detailUkolu(ctx, u) {
+  const odstavky = await ctx.data.odstavky().catch(() => []);
+  const nahledy = h('div', { class: 'foto-nahled' });
+  for (const c of u.fotky || []) {
+    ctx.data.urlFotky(c).then((url) => nahledy.append(h('a', { href: url, target: '_blank' }, h('img', { src: url, alt: 'Fotka závady' })))).catch(() => {});
+  }
+  const akce = await panel({
+    titulek: u.nazev,
+    podtitulek: [ctx.mistaText(u.mista), `zapsáno ${formatDatum(u.zalozeno.slice(0, 10), true)}`,
+      u.od_zakaznika ? 'od zákazníka' : u.zalozil ? ctx.jmeno(u.zalozil) : 'z Notionu'].filter(Boolean).join(' · '),
+    obsah: (zavrit) => h('div', null,
+      u.popis ? h('p', { style: { whiteSpace: 'pre-wrap', marginTop: 0 } }, u.popis) : null,
+      hlaseniZakaznika(ctx, u),
+      nahledy,
+      tlacitkaZavady(ctx, u, odstavky, zavrit),
+      h('div', { class: 'mezera' }),
+      h('button', { class: 'tl zelene plne velke', onclick: () => zavrit('vyreseno') }, '✓ Vyřešeno'),
+      h('div', { class: 'mezera' }),
+      h('div', { class: 'tlacitka' },
+        h('button', { class: 'tl svetle', onclick: () => zavrit('dily') }, u.stav === 'ceka_na_dily' ? 'Díly dorazily' : 'Čeká na díly'),
+        h('button', { class: 'tl svetle', onclick: () => zavrit('urgentni') }, u.urgentni ? 'Není urgentní' : 'Urgentní'))),
+  });
+  try {
+    if (akce?.vypnout) { if (await vypnout(ctx, akce.vypnout, { ukol: u })) ctx.obnov(); return; }
+    if (akce?.zapnout) { if (await zapnout(ctx, akce.zapnout)) ctx.obnov(); return; }
+    if (akce === 'dily') await ctx.data.zmenUkol(u.id, { stav: u.stav === 'ceka_na_dily' ? 'otevreno' : 'ceka_na_dily' });
+    if (akce === 'urgentni') await ctx.data.zmenUkol(u.id, { urgentni: !u.urgentni });
+    if (akce === 'vyreseno') {
+      if (!await vyresit(ctx, u)) return;
+      // Vyřešená závada: zařízení, které kvůli ní bylo mimo provoz, rovnou zapnout.
+      const zarizeni = zarizeniZavady(u);
+      for (const o of mimoProvoz(odstavky).filter((x) => x.ukol_id === u.id || zarizeni.includes(x.zarizeni))) await zapnout(ctx, o);
+    }
+    if (akce) ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+async function vyresit(ctx, u) {
+  const poznamka = h('textarea', { class: 'vstup', placeholder: 'Co se udělalo? (nepovinné)' });
+  const naklady = h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', placeholder: 'Kč' });
+  const foto = fotky();
+  const ok = await panel({
+    titulek: 'Vyřešeno',
+    podtitulek: u.nazev,
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'pole' }, poznamka),
+      h('div', { class: 'pole' }, h('label', null, 'Náklady (nepovinné)'), naklady),
+      h('div', { class: 'pole' }, foto.uzel),
+      h('button', { class: 'tl zelene plne velke', onclick: () => zavrit(true) }, 'Uložit')),
+  });
+  if (!ok) return false;
+  const cesty = await nahrajFotky(ctx, foto.soubory(), 'servis');
+  await ctx.data.zmenUkol(u.id, { stav: 'hotovo' });
+  await ctx.data.ulozZaznam({
+    ukol_id: u.id, nazev: u.nazev, mista: u.mista, datum: ctx.dnes,
+    naklady: naklady.value ? Number(naklady.value.replace(/\D/g, '')) : null,
+    poznamka: poznamka.value.trim() || null, fotky: cesty,
+  });
+  toast('Vyřešeno a zapsáno do servisní knihy ✓');
+  return true;
+}
+
+async function nahrajFotky(ctx, soubory, slozka) {
+  if (!soubory.length) return [];
+  try { return await ctx.data.nahrajFotky(soubory, slozka); } catch {
+    toast('Fotku se nepodařilo nahrát (signál?). Zápis se uloží bez ní.', 'chyba');
+    return [];
+  }
+}
+
+// ---------- Servisní kniha ----------
+async function kniha(ctx) {
+  const zaznamy = await ctx.data.zaznamy({ limit: 120 });
+  const plany = new Map(ctx.zaklad.plany.map((p) => [p.id, p]));
+  const seznam = h('ul', { class: 'seznam' });
+  const filtry = vyber([['vse', 'Vše'], ['box', 'Boxy'], ['vys', 'Vysavače'], ['mycka', 'Myčka']], { vybrane: ['vse'], jednaJedina: true });
+  const rokTed = ctx.dnes.slice(0, 4);
+  const vykresli = () => {
+    const f = filtry.hodnoty()[0];
+    const vybrane = zaznamy.filter((z) => f === 'vse' || z.mista.some((m) => m.startsWith(f)));
+    seznam.replaceChildren(...vybrane.map((z) => h('li', null, h('div', { class: 'radek', style: { alignItems: 'flex-start' } },
+      h('div', { style: { width: '62px', flex: 'none', color: 'var(--text2)', fontSize: '.9rem', paddingTop: '2px' } },
+        formatDatum(z.datum, z.datum.slice(0, 4) !== rokTed)),
+      h('div', { class: 'hlavni' },
+        h('div', { class: 'nazev' }, plany.get(z.plan_id)?.nazev || z.nazev),
+        plany.get(z.plan_id) && z.nazev && !/–/.test(z.nazev) ? h('div', { class: 'vedlejsi' }, z.nazev) : null,
+        h('div', { class: 'vedlejsi' }, [ctx.mistaText(z.mista), ctx.jmeno(z.provedl),
+          z.mth != null && plany.get(z.plan_id)?.typ === 'mth' ? `${Math.round(z.mth)} mth${z.mth_odhad ? ' (odhad)' : ''}` : null].filter(Boolean).join(' · ')),
+        z.poznamka ? h('div', { class: 'vedlejsi', style: { fontStyle: 'italic' } }, z.poznamka) : null),
+      z.naklady ? h('span', { class: 'stitek' }, formatKc(z.naklady)) : null))));
+    if (!vybrane.length) seznam.replaceChildren(h('li', null, prazdne('📖', 'Nic tu není.')));
+  };
+  filtry.uzel.addEventListener('change', vykresli);
+  vykresli();
+  return h('div', null, h('div', { style: { marginBottom: '12px' } }, filtry.uzel), h('section', { class: 'karta' }, seznam));
+}
+
+const noveIdPlanu = (nazev) => `${nazev.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'plan'}_${Math.random().toString(36).slice(2, 6)}`;
+
+/** Úprava nebo nový plán (jen správce): podle čeho se počítá, jak často, pro která místa. */
+async function upravPlan(ctx, plan) {
+  const novy = !plan;
+  const nazev = h('input', { class: 'vstup', type: 'text', value: plan?.nazev || '', placeholder: 'např. Výměna filtru' });
+  const typ = vyber([['mth', 'Motohodiny'], ['dny', 'Dny'], ['potreba', 'Podle potřeby']], { vybrane: [plan?.typ || 'dny'], jednaJedina: true });
+  const interval = h('input', { class: 'vstup velky', type: 'number', inputmode: 'numeric', min: '1', value: plan?.interval_hodnota ?? '' });
+  const jednotka = h('span', { class: 'jednotka' });
+  const mista = vyber(ctx.zaklad.mista.map((m) => [m.id, m.nazev]), { vybrane: plan?.mista || [] });
+  const soucet = h('input', { type: 'checkbox', role: 'switch', checked: Boolean(plan?.soucet_boxu) });
+  const postup = h('textarea', { class: 'vstup', placeholder: 'Postup nebo poznámka (nepovinné)' }, plan?.postup || '');
+  const zapnuty = h('input', { type: 'checkbox', role: 'switch', checked: plan ? plan.aktivni !== false : true });
+  const chyba = h('div', { class: 'chyba-text' });
+  const poleIntervalu = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Jak často'),
+    h('div', { class: 'radek-vstup' }, h('span', { class: 'jednotka' }, 'každých'), interval, jednotka));
+  const poleSouctu = h('label', { class: 'prepinac pole' },
+    h('span', null, h('b', null, 'Součet motohodin všech boxů'), h('br'),
+      h('span', { class: 'tlumene' }, 'Jako u osmózy: počítá se z motohodin všech 5 boxů dohromady.')), soucet);
+  const poleMist = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Pro která místa'), mista.uzel);
+  const prepni = () => {
+    const t = typ.hodnoty()[0];
+    poleIntervalu.hidden = t === 'potreba';
+    jednotka.textContent = t === 'mth' ? 'mth' : 'dní';
+    poleSouctu.hidden = t !== 'mth';
+    poleMist.hidden = t === 'mth' && soucet.checked;
+  };
+  typ.uzel.addEventListener('change', prepni);
+  soucet.addEventListener('change', prepni);
+  prepni();
+  const vysledek = await panel({
+    titulek: novy ? 'Nový plán servisu' : 'Upravit plán',
+    podtitulek: 'Termíny se po uložení přepočítají z posledního záznamu.',
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Název'), nazev),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Počítá se podle'), typ.uzel),
+      poleIntervalu, poleSouctu, poleMist,
+      h('div', { class: 'pole' }, postup),
+      novy ? null : h('label', { class: 'prepinac pole' },
+        h('span', null, h('b', null, 'Plán je zapnutý'), h('br'), h('span', { class: 'tlumene' }, 'Vypnutý plán se nehlídá, záznamy zůstanou.')), zapnuty),
+      chyba,
+      h('button', {
+        class: 'tl plne velke', style: { width: '100%' },
+        onclick: () => {
+          const t = typ.hodnoty()[0];
+          const hodnota = Number(interval.value);
+          const zSouctu = t === 'mth' && soucet.checked;
+          const vybrana = zSouctu ? ['mycka'] : mista.hodnoty();
+          const problem = !nazev.value.trim() ? 'Napiš název.'
+            : t !== 'potreba' && !(hodnota > 0) ? 'Zadej, jak často (číslo větší než 0).'
+              : !vybrana.length ? 'Vyber aspoň jedno místo.'
+                : t === 'mth' && !zSouctu && vybrana.some((m) => !BOXY.includes(m))
+                  ? 'Motohodiny mají jen boxy. Pro vysavače a celou myčku zvol dny.' : null;
+          if (problem) { chyba.textContent = problem; return; }
+          zavrit({
+            nazev: nazev.value.trim(), typ: t, interval_hodnota: t === 'potreba' ? null : hodnota, soucet_boxu: zSouctu,
+            mista: vybrana, postup: postup.value.trim() || null, aktivni: novy ? true : zapnuty.checked,
+          });
+        },
+      }, 'Uložit')),
+  });
+  if (!vysledek) return;
+  const poradi = Math.max(0, ...ctx.zaklad.plany.map((p) => p.poradi || 0)) + 10;
+  const ulozeny = { ...(plan || { id: noveIdPlanu(vysledek.nazev), poradi }), ...vysledek };
+  try {
+    await ctx.data.ulozPlan(ulozeny);
+    ctx.zaklad.plany = [...ctx.zaklad.plany.filter((p) => p.id !== ulozeny.id), ulozeny]
+      .sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
+    toast('Plán uložen');
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+async function vychoziStav(ctx, s) {
+  const datum = h('input', { class: 'vstup', type: 'date', max: ctx.dnes, value: ctx.dnes });
+  const ok = await panel({
+    titulek: `${s.plan.nazev} – ${ctx.misto(s.misto_id)}`,
+    podtitulek: 'Kdy se to dělalo naposledy? Od toho se začne počítat termín.',
+    obsah: (zavrit) => h('div', null, h('div', { class: 'pole' }, datum),
+      h('button', { class: 'tl plne velke', onclick: () => zavrit(true) }, 'Uložit')),
+  });
+  if (!ok || !datum.value) return;
+  try {
+    await ctx.data.ulozZaznam({ plan_id: s.plan.id, mista: [s.misto_id], datum: datum.value, poznamka: 'Výchozí stav zadaný ručně.' });
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+// ---------- Zapsat úkon ----------
+export async function obrazovkaZapsat(ctx) {
+  const par = ctx.parametry();
+  const planId = par.get('plan');
+  if (!planId) return vyberUkonu(ctx);
+  const jiny = planId === 'jiny';
+  const plan = ctx.zaklad.plany.find((p) => p.id === planId);
+  if (!plan && !jiny) return vyberUkonu(ctx);
+
+  const mistaPlanu = jiny ? ctx.zaklad.mista.map((m) => m.id) : plan.mista;
+  const predvybrano = par.get('mista') ? par.get('mista').split(',') : mistaPlanu.length === 1 ? mistaPlanu : [];
+  const mista = vyber(mistaPlanu.map((m) => [m, ctx.misto(m)]), { vybrane: predvybrano });
+  const nazev = jiny ? h('input', { class: 'vstup', type: 'text', placeholder: 'např. Výměna zelené hadice' }) : null;
+  const vcera = pridejDny(ctx.dnes, -1);
+  const datumVolba = vyber([[ctx.dnes, 'Dnes'], [vcera, 'Včera'], ['jiny', 'Jiný den']], { vybrane: [ctx.dnes], jednaJedina: true });
+  const datumVstup = h('input', { class: 'vstup skryte', type: 'date', max: ctx.dnes, value: pridejDny(ctx.dnes, -2), style: { marginTop: '10px' } });
+  datumVolba.uzel.addEventListener('change', () => datumVstup.classList.toggle('skryte', datumVolba.hodnoty()[0] !== 'jiny'));
+  const mth = plan?.typ === 'mth' && !plan.soucet_boxu
+    ? h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', placeholder: 'nepovinné' }) : null;
+  const naklady = h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', placeholder: 'Kč (nepovinné)' });
+  const poznamka = h('textarea', { class: 'vstup', placeholder: 'Poznámka (nepovinné)' });
+  const foto = fotky();
+  const chyba = h('div', { class: 'chyba-text' });
+
+  const ulozit = h('button', {
+    class: 'tl zelene plne velke',
+    onclick: async () => {
+      chyba.textContent = '';
+      const vybrana = mista.hodnoty();
+      const datum = datumVolba.hodnoty()[0] === 'jiny' ? datumVstup.value : datumVolba.hodnoty()[0];
+      if (!vybrana.length) { chyba.textContent = 'Vyber, kde se to dělalo.'; return; }
+      if (jiny && !nazev.value.trim()) { chyba.textContent = 'Napiš, co se dělalo.'; return; }
+      if (!datum || datum > ctx.dnes) { chyba.textContent = 'Vyber platné datum.'; return; }
+      if (mth?.value && vybrana.length > 1) { chyba.textContent = 'Stav počítadla jde zadat jen pro jeden box.'; return; }
+      ulozit.disabled = true;
+      try {
+        const cesty = await nahrajFotky(ctx, foto.soubory(), 'servis');
+        const spolecne = {
+          plan_id: jiny ? null : plan.id, nazev: jiny ? nazev.value.trim() : null, datum,
+          naklady: naklady.value ? Number(naklady.value.replace(/\D/g, '')) : null,
+          poznamka: poznamka.value.trim() || null, fotky: cesty,
+        };
+        // Úkon na motohodiny se zapisuje po boxech, aby každý box měl svůj stav počítadla.
+        const davky = plan?.typ === 'mth' && !plan.soucet_boxu ? vybrana.map((m) => [m]) : [vybrana];
+        let vFronte = false;
+        for (const m of davky) {
+          const v = await ctx.data.ulozZaznam({ ...spolecne, mista: m, mth: mth?.value ? Number(mth.value) : null });
+          if (v?.[0]?.vFronte) vFronte = true;
+        }
+        toast(vFronte ? 'Uloženo v telefonu, odešle se, až bude signál.' : 'Zapsáno do servisní knihy ✓');
+        // Ze zápisu otevřeného z kalendáře zpět do kalendáře (naplánovaný servis se tam odškrtne sám).
+        const zpet = par.get('zpet');
+        ctx.prejdi(zpet && zpet.startsWith('/kalendar') ? zpet : '/servis');
+      } catch (e) { ctx.chyba(e); ulozit.disabled = false; }
+    },
+  }, 'Uložit');
+
+  return h('div', null,
+    hlavicka(ctx, jiny ? 'Jiný úkon' : plan.nazev, { pod: 'zápis do servisní knihy', zpet: true }),
+    obrazovka(
+      pruhUkazky(ctx),
+      plan?.postup ? h('div', { class: 'pruh info' }, 'ℹ️', h('div', null, plan.postup)) : null,
+      h('section', { class: 'karta' },
+        jiny ? h('div', { class: 'pole' }, h('label', null, 'Co se dělalo?'), nazev) : null,
+        h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Kde?'), mista.uzel),
+        h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Kdy?'), datumVolba.uzel, datumVstup),
+        mth ? h('div', { class: 'pole' }, h('label', null, 'Stav počítadla motohodin'), mth,
+          h('div', { class: 'napoveda' }, 'Když nevyplníš, dopočítá se z odečtů motohodin.')) : null,
+        h('div', { class: 'pole' }, h('label', null, 'Náklady'), naklady),
+        h('div', { class: 'pole' }, poznamka),
+        h('div', { class: 'pole' }, foto.uzel),
+        chyba, ulozit),
+      h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem' } }, `Zápis podepíše ${ctx.ja.jmeno}.`)));
+}
+
+async function vyberUkonu(ctx) {
+  const { stavy } = await nactiStavy(ctx);
+  const skupiny = kReseni(stavy);
+  const naRade = new Set(skupiny.map((g) => g.plan.id));
+  const polozka = (p, mista, stitek) => h('li', null, h('a', {
+    class: 'radek karta-odkaz', href: `#/servis/zapsat?plan=${p.id}${mista ? `&mista=${mista.join(',')}` : ''}`,
+  }, h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, p.nazev), h('div', { class: 'vedlejsi' }, ctx.mistaText(mista || p.mista))),
+  stitek, ikona('sipka', 20)));
+  return h('div', null,
+    hlavicka(ctx, 'Zapsat úkon', { pod: 'Co se udělalo?', zpet: true }),
+    obrazovka(
+      skupiny.length ? h('h2', { class: 'sekce-titulek' }, 'Na řadě') : null,
+      skupiny.length ? h('section', { class: 'karta' }, h('ul', { class: 'seznam' },
+        skupiny.map((g) => polozka(g.plan, g.polozky.map((s) => s.misto_id), stitekStavu(g.polozky[0]))))) : null,
+      h('h2', { class: 'sekce-titulek' }, 'Všechny úkony'),
+      h('section', { class: 'karta' }, h('ul', { class: 'seznam' },
+        ctx.zaklad.plany.filter((p) => p.aktivni !== false && !naRade.has(p.id)).map((p) => polozka(p)),
+        h('li', null, h('a', { class: 'radek karta-odkaz', href: '#/servis/zapsat?plan=jiny' },
+          h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, 'Jiný úkon…'), h('div', { class: 'vedlejsi' }, 'Něco, co není v seznamu')),
+          ikona('sipka', 20)))))));
+}
+
+// ---------- Nahlásit závadu ----------
+export async function obrazovkaZavada(ctx) {
+  const nazev = h('input', { class: 'vstup', type: 'text', placeholder: 'např. Box 3 – nízký tlak pěny' });
+  const druh = vyber([['zavada', 'Závada'], ['ukol', 'Úkol']], { vybrane: ['zavada'], jednaJedina: true });
+  const mista = vyber(ctx.zaklad.mista.map((m) => [m.id, m.nazev]));
+  const urgentni = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Urgentní – stojí to provoz' });
+  const popis = h('textarea', { class: 'vstup', placeholder: 'Podrobnosti (nepovinné)' });
+  const foto = fotky();
+  const chyba = h('div', { class: 'chyba-text' });
+  const ulozit = h('button', {
+    class: 'tl cervene plne velke',
+    onclick: async () => {
+      if (!nazev.value.trim()) { chyba.textContent = 'Napiš, co se stalo.'; return; }
+      ulozit.disabled = true;
+      try {
+        const cesty = await nahrajFotky(ctx, foto.soubory(), 'zavady');
+        const v = await ctx.data.ulozUkol({
+          nazev: nazev.value.trim(), druh: druh.hodnoty()[0], mista: mista.hodnoty(), urgentni: urgentni.checked,
+          popis: popis.value.trim() || null, fotky: cesty,
+        });
+        toast(v?.[0]?.vFronte ? 'Uloženo v telefonu, odešle se, až bude signál.' : 'Zapsáno ✓');
+        ctx.prejdi('/servis/zavady');
+      } catch (e) { ctx.chyba(e); ulozit.disabled = false; }
+    },
+  }, 'Nahlásit');
+  return h('div', null,
+    hlavicka(ctx, 'Nahlásit závadu', { pod: 'nebo úkol', zpet: true }),
+    obrazovka(
+      pruhUkazky(ctx),
+      h('section', { class: 'karta' },
+        h('div', { class: 'pole' }, h('label', null, 'Co se stalo?'), nazev),
+        h('div', { class: 'pole' }, druh.uzel),
+        h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Kde? (nepovinné)'), mista.uzel),
+        h('label', { class: 'prepinac pole' }, h('span', null, h('b', null, 'Urgentní'), h('br'), h('span', { class: 'tlumene' }, 'Stojí to provoz?')), urgentni),
+        h('div', { class: 'pole' }, popis),
+        h('div', { class: 'pole' }, foto.uzel),
+        chyba, ulozit)));
+}
