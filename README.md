@@ -11,6 +11,7 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
 - `vendor/tesseract` – čtení čísel z fotek panelu přímo v telefonu (Apache 2.0).
+- `sw.js` – appka se otevře i bez signálu. Po každé změně appky přegenerovat: `npm run sw`.
 - `docs/` – [spuštění zkušebního provozu](docs/spusteni.md), [propojení s webem a Klubem](docs/hlaseni-zavad.md).
 
 ## Bezpečnost

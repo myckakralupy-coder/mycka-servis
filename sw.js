@@ -1,0 +1,89 @@
+// Service worker servisní appky – appka se otevře i bez signálu. VYGENEROVÁNO scripts/generuj_sw.mjs, ručně neměnit.
+// Soubory appky: nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase, kamer a počasí se tu neukládají
+// (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
+const VERZE = '819b1660b2a4';
+const CACHE = `mycka-app-${VERZE}`;
+const SOUBORY = [
+  "./",
+  "config.js",
+  "ikony/apple-touch-icon.png",
+  "ikony/ikona-192.png",
+  "ikony/ikona-512.png",
+  "ikony/ikona-maskable-512.png",
+  "index.html",
+  "js/app.js",
+  "js/cteni.js",
+  "js/cteni_panelu.js",
+  "js/data.js",
+  "js/fotky-navodu.js",
+  "js/logika.js",
+  "js/obrazovky/dnes.js",
+  "js/obrazovky/dochazka.js",
+  "js/obrazovky/hlaseni.js",
+  "js/obrazovky/kalendar.js",
+  "js/obrazovky/kontakty.js",
+  "js/obrazovky/motohodiny.js",
+  "js/obrazovky/navody.js",
+  "js/obrazovky/odstavky.js",
+  "js/obrazovky/pocasi.js",
+  "js/obrazovky/posyp.js",
+  "js/obrazovky/prihlaseni.js",
+  "js/obrazovky/provoz.js",
+  "js/obrazovky/rim.js",
+  "js/obrazovky/rim_sud.js",
+  "js/obrazovky/rutina.js",
+  "js/obrazovky/servis.js",
+  "js/obrazovky/sklad.js",
+  "js/obrazovky/spolecne.js",
+  "js/obrazovky/sprava.js",
+  "js/obrazovky/trzby.js",
+  "js/obrazovky/trzby_banka.js",
+  "js/obrazovky/trzby_naklady.js",
+  "js/obrazovky/trzby_pocitadla.js",
+  "js/obrazovky/trzby_rozdeleni.js",
+  "js/obrazovky/trzby_spolecne.js",
+  "js/obrazovky/trzby_srovnani.js",
+  "js/obrazovky/vice.js",
+  "js/supabase.js",
+  "js/ui.js",
+  "js/vychozi.js",
+  "manifest.webmanifest",
+  "styl.css"
+];
+const adresa = (s) => new URL(s, self.registration.scope).href;
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(SOUBORY.map((s) => new Request(adresa(s), { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  // Mazat jen staré verze appky; fotky návodů (mycka-navody) zůstávají.
+  e.waitUntil(caches.keys()
+    .then((klice) => Promise.all(klice.filter((k) => k.startsWith('mycka-app-') && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', (e) => {
+  const r = e.request;
+  if (r.method !== 'GET') return;
+  const url = new URL(r.url);
+  if (url.origin !== self.location.origin) return; // Supabase, kamery a ČHMÚ jdou rovnou na síť
+
+  const zeSite = fetch(r).then(async (odp) => {
+    if (odp.status === 200) await (await caches.open(CACHE)).put(r, odp.clone());
+    return odp;
+  });
+  e.waitUntil(zeSite.catch(() => {}));
+
+  e.respondWith((async () => {
+    try {
+      const odp = await Promise.race([zeSite, new Promise((ok) => setTimeout(ok, 4000, null))]);
+      if (odp) return odp;
+    } catch { /* bez signálu */ }
+    const ulozena = (await caches.match(r, { ignoreSearch: true }))
+      || (r.mode === 'navigate' ? (await caches.match(adresa('index.html'))) || (await caches.match(adresa('./'))) : null);
+    return ulozena || zeSite;
+  })());
+});

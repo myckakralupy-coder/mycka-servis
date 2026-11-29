@@ -5,7 +5,8 @@
   "description": "Servisní aplikace myčky Kralupy (PWA + Supabase)",
   "scripts": {
     "sql": "node scripts/generuj_sql.mjs",
-    "test": "node test/test_db.mjs"
+    "test": "node test/test_db.mjs",
+    "sw": "node scripts/generuj_sw.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1"
