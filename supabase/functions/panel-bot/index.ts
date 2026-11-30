@@ -11,7 +11,9 @@
 // POST JSON { akce: 'test' }                            → { ok }   jen ověří klíč
 // POST JSON { akce: 'pocet' }                           → { ceka } kolik obrázků čeká na přečtení
 // POST JSON { akce: 'ke_cteni' }                        → { polozky: [{ id, cas, obrazky: [dočasný odkaz] }] }
-// POST JSON { akce: 'vysledek', id, hodnoty, reset?, nejiste?, zpravy?, jiste } → { ok, stav, odecet_id? }
+// POST JSON { akce: 'vysledek', id, spojit?, hodnoty, reset?, nejiste?, zpravy?, jiste } → { ok, stav, odecet_id?, spojeno? }
+//   spojit = další položky, které skript četl spolu s touhle (bot poslal záložky CASH a CREDIT CARD zvlášť ve stejnou
+//   chvíli): jejich obrázky přejdou k téhle položce (nejvýš 4) a samy ze schránky zmizí – zápis je jeden.
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -171,6 +173,16 @@ async function vysledek(telo: Record<string, unknown>) {
   const [r] = await rest(`panel_bot?select=*&id=eq.${id}`);
   if (!r) return chyba('Položka už není.', 404);
   if (r.stav !== 'ceka') return odpoved({ ok: true, stav: r.stav, odecet_id: r.odecet_id }); // už vyřízená (skript běžel dvakrát)
+  // Položky čtené spolu s touhle: jen čekající, obrázků dohromady nejvýš 4.
+  const spojit = (Array.isArray(telo.spojit) ? telo.spojit : []).map(String).filter((x) => UUID.test(x) && x !== id).slice(0, 3);
+  const dalsi = spojit.length ? await rest(`panel_bot?select=id,obrazky,stav&stav=eq.ceka&id=in.(${spojit.join(',')})`) : [];
+  const obrazky: string[] = [...r.obrazky];
+  const pripojene: string[] = [];
+  for (const x of dalsi) {
+    if (obrazky.length + x.obrazky.length > 4) continue;
+    obrazky.push(...x.obrazky);
+    pripojene.push(x.id);
+  }
   const hodnoty = cistaCisla(telo.hodnoty);
   const resetT = telo.reset ? new Date(String(telo.reset)) : null;
   const reset = resetT && !Number.isNaN(resetT.getTime()) ? resetT.toISOString() : null;
@@ -179,19 +191,25 @@ async function vysledek(telo: Record<string, unknown>) {
   const ted = new Date().toISOString();
   const vysl = { hodnoty, reset, nejiste, zpravy };
   const uplne = PLATBY.every((p) => hodnoty[p] && OBDOBI.every((o) => hodnoty[p][o] != null));
+  // Připojené položky zmizí ze schránky až po zápisu téhle (jejich obrázky už má tahle položka).
+  const uklid = async () => {
+    if (pripojene.length) await rest(`panel_bot?id=in.(${pripojene.join(',')})&stav=eq.ceka`, 'DELETE');
+  };
   if (telo.jiste === true && uplne && !nejiste.length) {
     const [odecet] = await rest('panel_odecet', 'POST', {
-      cas: r.cas, hodnoty, reset, poznamka: '🤖 Obrazovka panelu od bota', fotky: r.obrazky,
+      cas: r.cas, hodnoty, reset, poznamka: '🤖 Obrazovka panelu od bota', fotky: obrazky,
     });
-    await rest(`panel_bot?id=eq.${id}`, 'PATCH', { stav: 'precteno', vysledek: vysl, odecet_id: odecet.id, vyrizeno: ted, pokusu: r.pokusu + 1 });
-    return odpoved({ ok: true, stav: 'precteno', odecet_id: odecet.id });
+    await rest(`panel_bot?id=eq.${id}`, 'PATCH', { stav: 'precteno', vysledek: vysl, odecet_id: odecet.id, vyrizeno: ted, pokusu: r.pokusu + 1, obrazky });
+    await uklid();
+    return odpoved({ ok: true, stav: 'precteno', odecet_id: odecet.id, spojeno: pripojene.length });
   }
   const stav = Object.keys(hodnoty).length ? 'zkontrolovat' : 'chyba';
   await rest(`panel_bot?id=eq.${id}`, 'PATCH', {
-    stav, vysledek: vysl, pokusu: r.pokusu + 1,
+    stav, vysledek: vysl, pokusu: r.pokusu + 1, obrazky,
     zprava: zpravy.join(' ') || (stav === 'chyba' ? 'Čísla se z obrázku přečíst nepodařilo.' : 'Některá čísla je potřeba zkontrolovat.'),
   });
-  return odpoved({ ok: true, stav });
+  await uklid();
+  return odpoved({ ok: true, stav, spojeno: pripojene.length });
 }
 
 Deno.serve(async (req) => {

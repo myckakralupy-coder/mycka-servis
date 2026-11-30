@@ -82,6 +82,20 @@ export async function prectiObrazky(buffery, rozpoznej, datum) {
 
 const denVPraze = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Prague' });
 
+// Bot může poslat záložky CASH a CREDIT CARD zvlášť (Michal 30. 11.: dvě zprávy 2 s po sobě). Položky do 3 minut
+// od sebe se proto čtou spolu jako jedna obrazovka (obrázků dohromady nejvýš 4) a zapíšou se jedním zápisem.
+const SPOLU_MS = 3 * 60 * 1000;
+export function skupiny(polozky) {
+  const vysledek = [];
+  for (const p of [...polozky].sort((a, b) => Date.parse(a.cas) - Date.parse(b.cas))) {
+    const posledni = vysledek.at(-1);
+    const obrazku = posledni ? posledni.reduce((s, x) => s + x.obrazky.length, 0) : 0;
+    if (posledni && Date.parse(p.cas) - Date.parse(posledni.at(-1).cas) <= SPOLU_MS && obrazku + p.obrazky.length <= 4) posledni.push(p);
+    else vysledek.push([p]);
+  }
+  return vysledek;
+}
+
 async function hlavni() {
   if (!KLIC) { console.log('Klíč bota (PANEL_BOT_KLIC) není nastavený – nic nedělám.'); return; }
   const { polozky } = await volej({ akce: 'ke_cteni' });
@@ -89,18 +103,19 @@ async function hlavni() {
   console.log(`Ke čtení: ${polozky.length}`);
   const { rozpoznej, konec } = await ctecka();
   try {
-    for (const [i, p] of polozky.entries()) {
+    for (const [i, skupina] of skupiny(polozky).entries()) {
+      const [p, ...dalsi] = skupina;
       const buffery = [];
-      for (const url of p.obrazky) {
+      for (const url of skupina.flatMap((x) => x.obrazky)) {
         const r = await fetch(url);
         if (r.ok) buffery.push(Buffer.from(await r.arrayBuffer()));
       }
       const v = buffery.length
         ? await prectiObrazky(buffery, rozpoznej, denVPraze(p.cas))
         : { hodnoty: {}, reset: null, nejiste: [], zpravy: ['Obrázky se nepodařilo stáhnout.'], jiste: false };
-      const odpoved = await volej({ akce: 'vysledek', id: p.id, ...v });
+      const odpoved = await volej({ akce: 'vysledek', id: p.id, spojit: dalsi.map((x) => x.id), ...v });
       const cisel = Object.values(v.hodnoty).reduce((s, x) => s + Object.keys(x).length, 0);
-      console.log(`Položka ${i + 1}: přečteno ${cisel} z 10 čísel, nejistých ${v.nejiste.length} → ${odpoved.stav}`);
+      console.log(`Položka ${i + 1}${dalsi.length ? ` (${skupina.length} zprávy spolu)` : ''}: přečteno ${cisel} z 10 čísel, nejistých ${v.nejiste.length} → ${odpoved.stav}`);
     }
   } finally {
     await konec();
