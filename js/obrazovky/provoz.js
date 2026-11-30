@@ -1,9 +1,11 @@
 // Karta „Provoz teď“: obsazenost boxů z kamer (MyckaCam), vidí ji všichni.
 // Síla provozu podle aut za den (velmi slabý do 50 … velmi silný 141+): dnes (odhad celého dne) a včera vedle sebe,
 // pro správce pod tím trend za 7 a 30 dní s grafem. Odkaz na podrobný report provozu dostane jen správce.
+// Odhad dne bere v úvahu předpověď počasí a den v týdnu (model z provoz_pocasi.json, viz scripts/provoz_pocasi.py).
 import { h, nahrad } from '../ui.js';
 import {
   stavBoxu, stariOdectu, dnesISO, formatDatum, pridejDny, nazevDne, silaProvozu, trendProvozu, dnyProvozu, urovenProvozu, UROVNE_PROVOZU,
+  korekceProvozu,
 } from '../logika.js';
 import { KAMERY } from '../vychozi.js';
 
@@ -13,11 +15,13 @@ export function kartaProvozu(ctx, { priStavu } = {}) {
   const karta = h('section', { class: 'karta provoz' },
     h('h2', null, '📹 Provoz teď'), h('p', { class: 'popis' }, 'Načítám z kamer…'));
   const nacti = async () => {
-    const [stav, navstevnost] = await Promise.all([
+    const [stav, navstevnost, pocasi, model] = await Promise.all([
       ctx.data.provoz().catch(() => null),
       ctx.data.navstevnost ? ctx.data.navstevnost().catch(() => null) : null,
+      ctx.data.pocasi ? ctx.data.pocasi().catch(() => null) : null,
+      ctx.data.provozPocasi ? ctx.data.provozPocasi().catch(() => null) : null,
     ]);
-    vykresli(karta, stav, ctx, navstevnost);
+    vykresli(karta, stav, ctx, navstevnost, { pocasi, model });
     priStavu?.(stav);
   };
   nacti();
@@ -35,8 +39,9 @@ function odkazy(ctx) {
     report ? h('a', { class: 'tl svetle', href: report, target: '_blank', rel: 'noopener noreferrer' }, '📊 Report ↗') : null);
 }
 
-/** Síla provozu dnes a včera: auta z kamer teď (nebo z hodinového souboru návštěvnosti), průběh a průměr dne z návštěvnosti. */
-function silaDnes(stav, nav) {
+/** Síla provozu dnes a včera: auta z kamer teď (nebo z hodinového souboru návštěvnosti), průběh a průměr dne z návštěvnosti,
+ *  korekce podle předpovědi počasí a dne v týdnu z modelu provoz_pocasi.json. */
+function silaDnes(stav, nav, { pocasi, model } = {}) {
   const dnes = dnesISO();
   const zKamer = stav?.dnes?.prijezdy != null && String(stav.aktualizovano || '').slice(0, 10) === dnes;
   const zeSouboru = nav?.dny?.find((d) => d.den === dnes);
@@ -44,13 +49,35 @@ function silaDnes(stav, nav) {
   const vceraDen = pridejDny(dnes, -1);
   const vcera = nav?.dny?.find((d) => d.den === vceraDen);
   const vceraZKamer = stav?.vcera?.den === vceraDen ? stav.vcera.prijezdy ?? null : null;
+  const cas = String((zKamer ? stav.aktualizovano : nav?.aktualizovano) || '').slice(11, 16);
   return silaProvozu({
     aut: zKamer ? stav.dnes.prijezdy : souborDnes ? zeSouboru.aut : null,
-    cas: String((zKamer ? stav.aktualizovano : nav?.aktualizovano) || '').slice(11, 16),
+    cas,
     hodiny: nav?.hodiny,
     prumer: nav?.na_den ?? stav?.dnes?.prumer_aut_den ?? null,
     vcera: vcera && (vcera.cely || vcera.hodin >= 20) ? vcera.aut : vceraZKamer,
+    korekce: korekceProvozu({ kalibrace: model, pocasi, profil: nav?.hodiny, den: dnes, cas }),
   });
+}
+
+/** Vliv počasí na dnešní odhad krátce („🌧️ počasí −35 %: déšť, zataženo“) a všechny vlivy pro popisek. */
+const procentaText = (p) => `${p > 0 ? '+' : '−'}${Math.abs(p)} %`;
+function vlivyPocasi(k) {
+  if (!k) return { kratce: null, vse: null };
+  const p = k.pocasiProcenta;
+  let kratce = null;
+  if (k.pocasi && p != null) {
+    const smer = k.vlivy.filter((v) => v.klic !== 'volno' && Math.sign(v.procenta) === Math.sign(p) && Math.abs(v.procenta) >= 3)
+      .sort((a, b) => Math.abs(b.procenta) - Math.abs(a.procenta));
+    kratce = Math.abs(p) < 5 ? '🌤️ počasí běžné'
+      : `${smer[0]?.ikona || '🌦️'} počasí ${procentaText(p)}${smer.length ? `: ${smer.slice(0, 2).map((v) => v.nazev).join(', ')}` : ''}`;
+  }
+  const vse = k.vlivy.filter((v) => v.procenta).map((v) => `${v.nazev} ${procentaText(v.procenta)}`).join(', ');
+  return {
+    kratce,
+    vse: `Odhad podle ${k.pocasi ? 'předpovědi počasí' : 'průměrného počasí (předpověď chybí)'} a dne v týdnu`
+      + `${vse ? `: ${vse}` : ''}. Běžný den ${Math.round(k.zaklad)} aut.`,
+  };
 }
 
 const STUPNICE = UROVNE_PROVOZU.map((u, i) => `${u.kratce.toLowerCase()} ${i === 0 ? `do ${u.max}`
@@ -72,9 +99,25 @@ function silaUzel(sila) {
     : d.druh === 'den' ? aut(d.aut)
       : d.druh === 'odhad' ? `zatím ${d.aut}, odhad ${d.odhad}${d.hruby ? ' (ráno hrubě)' : ''}`
         : `zatím ${aut(d.aut)}`;
+  const vlivy = vlivyPocasi(d?.korekce);
+  const dnes = dlazdice('Dnes', d?.uroven, dnesText);
+  if (vlivy.vse) {
+    dnes.title = vlivy.vse;
+    dnes.setAttribute('aria-label', `${dnes.getAttribute('aria-label')}. ${vlivy.vse}`);
+    if (vlivy.kratce) dnes.append(h('span', { class: 'provoz-sila-pocasi' }, vlivy.kratce));
+  }
   return h('div', { class: 'provoz-sila', title: `Aut za den: ${STUPNICE}` },
-    dlazdice('Dnes', d?.uroven, dnesText),
+    dnes,
     dlazdice('Včera', sila.vcera?.uroven, sila.vcera ? aut(sila.vcera.aut) : 'bez dat z kamer'));
+}
+
+/** Pro správce: jak přesný je odhad dne podle počasí (ověřeno na dnech, které model předem neznal). */
+function presnostUzel(model) {
+  const o = model?.overeni;
+  if (!o?.dnu || o.chyba_s == null) return null;
+  return h('p', { class: 'provoz-presnost' },
+    `🌦️ Odhad dne podle počasí: na ${o.dnu} minulých dnech vyšel v průměru o ${cz(o.chyba_s)} aut vedle, bez počasí o ${cz(o.chyba_bez)}. `
+    + 'Ověřeno se změřeným počasím (předpověď přidá svou chybu); model se každý den doučí z měření ČHMÚ a aut z kamer.');
 }
 
 /** Trend za 7 a 30 dní (průměr aut za den, úroveň, změna proti předchozímu období) a graf posledních 30 dnů – jen správce. */
@@ -147,14 +190,16 @@ function graf(dny, prumer) {
       h('span', null, formatDatum(dny.at(-1).den))));
 }
 
-function vykresli(karta, s, ctx, nav) {
-  const sila = silaDnes(s, nav);
+function vykresli(karta, s, ctx, nav, { pocasi, model } = {}) {
+  const sila = silaDnes(s, nav, { pocasi, model });
   const trend = ctx.spravce ? trendUzel(nav) : null;
+  const presnost = ctx.spravce && sila?.dnes?.korekce ? presnostUzel(model) : null;
   if (!s?.boxy?.length) {
     nahrad(karta,
       h('h2', null, '📹 Provoz z kamer'),
       silaUzel(sila),
       trend,
+      presnost,
       h('p', { class: 'popis' }, `${sila ? 'Obsazenost boxů' : 'Čísla z kamer'} se teď nenačetla. Celý přehled otevřeš tady:`),
       odkazy(ctx));
     return;
@@ -187,6 +232,7 @@ function vykresli(karta, s, ctx, nav) {
     h('div', { class: 'provoz-cisla' }, cisla.map(([hodnota, popis]) => h('div', null, h('b', null, String(hodnota)), h('span', null, popis)))),
     silaUzel(sila),
     trend,
+    presnost,
     h('p', { class: 'popis provoz-okoli' },
       `Vysavače: ${okoli.vysavace ? `${okoli.vysavace} ${okoli.vysavace === 1 ? 'auto' : okoli.vysavace < 5 ? 'auta' : 'aut'}` : 'volno'}`,
       ` · Měnička: ${okoli.menicka ? 'někdo u ní' : 'volno'}`),

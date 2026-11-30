@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Vliv počasí na provoz myčky → provoz_pocasi.json (koeficienty pro odhad dne v appce).
+
+Spouští ho GitHub Actions s ostatními daty (.github/workflows/data.yml); počítá jen jednou za den, když přibude den.
+Bere hodinová měření z otevřených dat ČHMÚ (licence CC BY 4.0):
+  • srážky ze stanice Kralupy nad Vltavou (0-203-0-11510), když chybí, tak z Ruzyně,
+  • jev (ww), dohlednost a oblačnost ze stanice Praha-Ruzyně (0-20000-0-11518).
+Z nich pro každý den rysy počasí jako průměr hodin vážený průběhem provozu (kolik aut v kterou hodinu přijede):
+  déšť  – v každé hodině min(1, srážky / 0,5 mm): slabý déšť se počítá poměrnou částí, od 0,5 mm celou hodinou,
+  sníh  – hodina, kdy sněží (ww 68–79, 83–88, nebo sněžilo v minulé hodině 22, 26),
+  mlha  – za sucha 1 − dohlednost / 5 km (pod 5 km dohlednosti),
+  jasno – 1 − oblačnost v osminách / 8.
+K počtu aut za den (navstevnost.json) se pak přizpůsobí model
+
+    ln(aut) = a + b_volno·(pátek až neděle nebo svátek) + b_dest·déšť + b_snih·sníh + b_mlha·mlha + b_jasno·jasno
+
+s výchozími odhady (déšť ubírá nejvíc, sníh méně než déšť, mlha trochu, jasno přidává), které data postupně upřesní.
+Appka pak počítá odhad dne = úroveň × exp(Σ b·(rys z předpovědi − průměrný rys)). Úroveň je průměr posledních
+28 dnů očištěných o počasí. Ověření: každý z posledních dnů se odhadne jen z dnů před ním a porovná se skutečností.
+
+    python scripts/provoz_pocasi.py            # jen když přibyl den
+    python scripts/provoz_pocasi.py --znovu    # spočítat znovu i dnes
+"""
+import json
+import math
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pocasi as P  # noqa: E402  (stahování, výpisy adresářů a tabulky ČHMÚ)
+
+KOREN = Path(__file__).resolve().parent.parent
+VYSTUP = KOREN / 'provoz_pocasi.json'
+NAVSTEVNOST = KOREN / 'navstevnost.json'
+HODINOVA = f'{P.OPENDATA}/meteorology/climate/recent/data/1hour/'   # letošní měsíc po dnech, starší v MM/
+CERSTVA = f'{P.OPENDATA}/meteorology/climate/now/data/'             # poslední dny
+KRALUPY, RUZYNE = '0-203-0-11510', '0-20000-0-11518'
+PRAHA = ZoneInfo('Europe/Prague')
+PRVKY = {(KRALUPY, 'SRA1H'): 'srazky', (RUZYNE, 'SRA1H'): 'srazky_r', (RUZYNE, 'WW'): 'ww',
+         (RUZYNE, 'VV'): 'vv', (RUZYNE, 'N'): 'n'}
+
+DEST_PLNY_MM = 0.5     # hodina s aspoň 0,5 mm srážek je celá deštivá, slabší déšť poměrnou částí
+MLHA_KM = 5            # mlha: za sucha 1 − dohlednost / 5 km
+MIN_HODIN = 22         # den počasí se bere, když má aspoň 22 změřených hodin
+UROVEN_DNU = 28        # úroveň provozu z posledních čtyř týdnů očištěných o počasí
+OVERENI_DNU = 60       # ověření na nejvýš 60 posledních dnech
+OVERENI_UCENI = 20     # každý ověřovaný den se odhadne aspoň z 20 dnů před ním
+MEZE = (0.2, 1.8)      # počasí a den v týdnu odhadem dne nepohnou pod pětinu ani nad 1,8násobek
+RYSY = ('volno', 'dest', 'snih', 'mlha', 'jasno')
+POCASI = ('dest', 'snih', 'mlha', 'jasno')
+# Výchozí odhad vlivu (ln aut na plnou jednotku rysu) a jeho nejistota. Pátek až neděle a svátky bývá víc aut.
+PRIOR = {'volno': (0.15, 0.15), 'dest': (-1.2, 0.5), 'snih': (-0.7, 0.35), 'mlha': (-0.6, 0.4), 'jasno': (0.3, 0.2)}
+ZNAMENKO = {'dest': -1, 'snih': -1, 'mlha': -1, 'jasno': 1}
+SNIH_WW = set(range(68, 80)) | set(range(83, 89)) | {22, 26}
+SVATKY = {'01-01', '05-01', '05-08', '07-05', '07-06', '09-28', '10-28', '11-17', '12-24', '12-25', '12-26'}
+DEFINICE = {
+    'volno': 'pátek až neděle nebo státní svátek (1), jinak 0',
+    'dest': f'průměr hodin min(1, srážky / {DEST_PLNY_MM} mm), hodiny se sněžením 0',
+    'snih': 'podíl hodin, kdy sněží',
+    'mlha': f'průměr hodin bez srážek max(0, 1 − dohlednost / {MLHA_KM} km)',
+    'jasno': 'průměr hodin 1 − oblačnost / 8 osmin (předpověď: 1 − oblačnost v %)',
+    'vazeni': 'hodiny váží podle průběhu provozu (navstevnost.json hodiny), hodina měření končící v T patří do hodiny od T − 1 h',
+}
+
+
+# ---------- Kalendář ----------
+def velikonoce(rok):
+    """Velikonoční neděle (gregoriánský kalendář)."""
+    a, (b, c) = rok % 19, divmod(rok, 100)
+    d, e = divmod(b, 4)
+    g = (b - (b + 8) // 25 + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mesic, den = divmod(h + l - 7 * m + 114, 31)
+    return date(rok, mesic, den + 1)
+
+
+def je_svatek(d):
+    if d.strftime('%m-%d') in SVATKY:
+        return True
+    v = velikonoce(d.year)
+    return d in (v - timedelta(days=2), v + timedelta(days=1))   # Velký pátek, Velikonoční pondělí
+
+
+def je_volno(d):
+    return d.weekday() >= 4 or je_svatek(d)
+
+
+# ---------- Měření ČHMÚ ----------
+def soubory_pro_dny(dny_utc, vypis=P.odkazy):
+    """(adresy, chybí) hodinových souborů obou stanic pro dané dny UTC. Den se bere z denního souboru
+    (recent/1hour – letošní měsíc, now – poslední dny), jinak z měsíčního recent/1hour/MM/."""
+    koren, cerstve, mesicni = set(vypis(HODINOVA) or []), set(vypis(CERSTVA) or []), {}
+    adresy, chybi = [], []
+    for d in sorted(set(dny_utc)):
+        for wsi in (KRALUPY, RUZYNE):
+            jmeno = f'1h-{wsi}-{d:%Y%m%d}.json'
+            adresa = next((u for u in (HODINOVA + jmeno, CERSTVA + jmeno) if u in koren or u in cerstve), None)
+            if not adresa:
+                mm = f'{d:%m}/'
+                if mm not in mesicni:
+                    mesicni[mm] = set(vypis(HODINOVA + mm) or [])
+                u = f'{HODINOVA}{mm}1h-{wsi}-{d:%Y%m}.json'
+                adresa = u if u in mesicni[mm] else None
+            if adresa:
+                adresy.append(adresa)
+            else:
+                chybi.append((wsi, d.isoformat()))
+    return list(dict.fromkeys(adresy)), chybi
+
+
+def pridej_mereni(radky, mereni):
+    """Řádky tabulky ČHMÚ (STATION, ELEMENT, DT, VAL) do {čas UTC: {klíč: hodnota}}."""
+    for r in radky:
+        klic = PRVKY.get((str(P.sloupec(r, 'STATION') or '').strip(), str(P.sloupec(r, 'ELEMENT') or '').strip().upper()))
+        if not klic:
+            continue
+        try:
+            hodnota = float(P.sloupec(r, 'VAL', 'VALUE'))
+            cas = P.z_iso(P.sloupec(r, 'DT', 'DATE'))
+        except (TypeError, ValueError):
+            continue
+        if cas and math.isfinite(hodnota):
+            mereni.setdefault(cas, {})[klic] = hodnota
+    return mereni
+
+
+def rysy_hodiny(m):
+    """Rysy počasí jedné hodiny z měření {'srazky', 'srazky_r', 'ww', 'vv' (km), 'n' (osminy)}; None = neměřeno."""
+    ww = m.get('ww')
+    snih = ww is not None and int(ww) in SNIH_WW
+    mm = m.get('srazky') if m.get('srazky') is not None else m.get('srazky_r')
+    pada = snih or any((x or 0) >= 0.1 for x in (m.get('srazky'), m.get('srazky_r'))) or (ww is not None and 50 <= ww <= 99)
+    return {
+        'dest': None if mm is None else 0.0 if snih else min(1.0, max(0.0, mm) / DEST_PLNY_MM),
+        'snih': 1.0 if snih else 0.0,
+        'mlha': None if m.get('vv') is None else 0.0 if pada else max(0.0, 1 - m['vv'] / MLHA_KM),
+        'jasno': None if m.get('n') is None else 1 - min(8.0, max(0.0, m['n'])) / 8,
+    }
+
+
+def rysy_dnu(mereni, profil):
+    """{den: {den, hodin, dest, snih, mlha, jasno}} – průměry hodin pražského dne vážené průběhem provozu."""
+    vahy = [max(0.0, float(x or 0)) for x in profil] if isinstance(profil, list) and len(profil) == 24 else [1.0] * 24
+    if not sum(vahy):
+        vahy = [1.0] * 24
+    soucty = {}
+    for cas, m in mereni.items():
+        mistni = (cas - timedelta(hours=1)).astimezone(PRAHA)
+        r = rysy_hodiny(m)
+        s = soucty.setdefault(mistni.date().isoformat(), {'hodin': 0, **{k: [0.0, 0.0] for k in POCASI}})
+        if all(r[k] is not None for k in POCASI):
+            s['hodin'] += 1
+        for k in POCASI:
+            if r[k] is not None:
+                s[k][0] += vahy[mistni.hour] * r[k]
+                s[k][1] += vahy[mistni.hour]
+    return {den: {'den': den, 'hodin': s['hodin'], **{k: round(s[k][0] / s[k][1], 4) if s[k][1] else None for k in POCASI}}
+            for den, s in soucty.items()}
+
+
+def stahni_rysy(dny, profil, vypis=P.odkazy, cti=P.stahni):
+    """Rysy počasí pro pražské dny (seznam date) z hodinových souborů ČHMÚ. Vrací ({den: rysy}, chybějící soubory)."""
+    dny_utc = {d + timedelta(days=k) for d in dny for k in (-1, 0, 1)}
+    adresy, chybi = soubory_pro_dny(dny_utc, vypis)
+    mereni = {}
+    for u in adresy:
+        try:
+            pridej_mereni(P.tabulka(json.loads(cti(u, timeout=120))), mereni)
+        except Exception as e:  # jeden vadný soubor nezastaví ostatní dny
+            chybi.append((u.rsplit('/', 1)[-1], str(e)[:80]))
+    vse = rysy_dnu(mereni, profil)
+    return {d.isoformat(): vse[d.isoformat()] for d in dny if d.isoformat() in vse}, chybi
+
+
+# ---------- Model ----------
+def resit(M, v):
+    """Řešení soustavy M·x = v (Gaussova eliminace s výběrem hlavního prvku), pro pár neznámých stačí."""
+    n = len(v)
+    a = [list(map(float, M[i])) + [float(v[i])] for i in range(n)]
+    for s in range(n):
+        p = max(range(s, n), key=lambda i: abs(a[i][s]))
+        if abs(a[p][s]) < 1e-12:
+            raise ValueError('soustava nemá řešení')
+        a[s], a[p] = a[p], a[s]
+        for i in range(n):
+            if i != s and a[i][s]:
+                f = a[i][s] / a[s][s]
+                a[i] = [x - f * y for x, y in zip(a[i], a[s])]
+    return [a[i][n] / a[i][i] for i in range(n)]
+
+
+def kalibruj(dny, prior=PRIOR):
+    """Bayesovská regrese ln(aut) na rysy (střed = průměr rysů v datech) s výchozími odhady a hlídanými znaménky:
+    déšť, sníh a mlha neberou auta přidávat, jasno ubírat a sníh neubere víc než déšť.
+    dny: [{aut, volno, dest, snih, mlha, jasno}] → {koef, stred, sigma}."""
+    n = len(dny)
+    stred = {k: sum(d[k] for d in dny) / n if n else 0.0 for k in RYSY}
+    koef = {k: prior[k][0] for k in RYSY}
+    if n < 8:
+        return {'koef': koef, 'stred': stred, 'sigma': None}
+    y = [math.log(max(1, d['aut'])) for d in dny]
+    radky = [[1.0] + [d[k] - stred[k] for k in RYSY] for d in dny]
+    s2, pevne = 0.03, {}
+    for _ in range(4):
+        pevne = {}
+        for _ in range(3 * len(RYSY)):
+            volne = [0] + [j for j, k in enumerate(RYSY, 1) if k not in pevne]
+            M = [[0.0] * len(volne) for _ in volne]
+            v = [0.0] * len(volne)
+            for r, yy in zip(radky, y):
+                zbytek = yy - sum(pevne[k] * r[j] for j, k in enumerate(RYSY, 1) if k in pevne)
+                for a, ja in enumerate(volne):
+                    v[a] += r[ja] * zbytek
+                    for b, jb in enumerate(volne):
+                        M[a][b] += r[ja] * r[jb]
+            for a, ja in enumerate(volne):
+                if ja:
+                    stredni, sd = prior[RYSY[ja - 1]]
+                    M[a][a] += s2 / sd ** 2
+                    v[a] += s2 / sd ** 2 * stredni
+            x = dict(zip(volne, resit(M, v)))
+            b = {k: pevne.get(k, x.get(j)) for j, k in enumerate(RYSY, 1)}
+            spatne = [k for k, z in ZNAMENKO.items() if k not in pevne and b[k] * z < 0]
+            if not spatne and 'snih' not in pevne and b['snih'] < b['dest']:
+                spatne = ['snih']
+            if not spatne:
+                break
+            for k in spatne:
+                pevne[k] = b['dest'] if k == 'snih' and b['snih'] * ZNAMENKO['snih'] >= 0 else 0.0
+        a0 = x[0]
+        b['snih'] = max(b['snih'], b['dest'])   # sníh pevně nastavený podle dřívějšího deště
+        rss = sum((yy - a0 - sum(b[k] * r[j] for j, k in enumerate(RYSY, 1))) ** 2 for r, yy in zip(radky, y))
+        s2 = max(0.004, rss / max(1, n - 1 - len(RYSY)))
+    return {'koef': b, 'stred': stred, 'sigma': math.sqrt(s2)}
+
+
+def faktor(model, d, meze=MEZE):
+    f = math.exp(sum(model['koef'][k] * (d[k] - model['stred'][k]) for k in RYSY))
+    return min(meze[1], max(meze[0], f)) if meze else f
+
+
+def uroven(model, dny):
+    """Kolik aut má běžný den (průměrné počasí i den v týdnu) – z posledních dnů očištěných o počasí."""
+    posledni = dny[-UROVEN_DNU:]
+    jmenovatel = sum(faktor(model, d, None) for d in posledni)
+    return sum(d['aut'] for d in posledni) / jmenovatel if jmenovatel else None
+
+
+def overeni(dny):
+    """Odhad každého z posledních dnů jen z dnů před ním: průměrná chyba s počasím a bez něj (průměr 28 dnů)."""
+    zacatek = max(OVERENI_UCENI, len(dny) - OVERENI_DNU)
+    s, bez = [], []
+    for i in range(zacatek, len(dny)):
+        uceni, d = dny[:i], dny[i]
+        model = kalibruj(uceni)
+        zaklad = uroven(model, uceni)
+        if not zaklad:
+            continue
+        posledni = uceni[-UROVEN_DNU:]
+        s.append(abs(zaklad * faktor(model, d) - d['aut']))
+        bez.append(abs(sum(x['aut'] for x in posledni) / len(posledni) - d['aut']))
+    if not s:
+        return None
+    return {'dnu': len(s), 'od': dny[zacatek]['den'], 'do': dny[-1]['den'],
+            'chyba_s': round(sum(s) / len(s), 1), 'chyba_bez': round(sum(bez) / len(bez), 1)}
+
+
+def platny_den(d):
+    return d.get('aut') is not None and (bool(d.get('cely')) or (d.get('hodin') or 0) >= 20)
+
+
+def spoj(navstevnost, pocasi_dnu):
+    """Dny s auty i počasím, seřazené: [{den, aut, volno, dest, snih, mlha, jasno}]."""
+    vysledek = []
+    for d in sorted((navstevnost or {}).get('dny') or [], key=lambda x: x.get('den') or ''):
+        r = pocasi_dnu.get(d.get('den'))
+        if not platny_den(d) or not r or r.get('neuplny') or any(r.get(k) is None for k in POCASI):
+            continue
+        vysledek.append({'den': d['den'], 'aut': int(d['aut']), 'volno': 1.0 if je_volno(date.fromisoformat(d['den'])) else 0.0,
+                         **{k: float(r[k]) for k in POCASI}})
+    return vysledek
+
+
+# ---------- Hlavní běh ----------
+def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False):
+    """Nový obsah provoz_pocasi.json, nebo None, když dnes už spočítaný je a nový den nepřibyl."""
+    dnes = ted.astimezone(PRAHA).date()
+    ulozene = {d['den']: d for d in (minule or {}).get('dny') or [] if d.get('den')}
+    chybi = sorted({date.fromisoformat(d['den']) for d in (navstevnost or {}).get('dny') or []
+                    if platny_den(d) and d['den'] not in ulozene and (dnes - timedelta(days=360)).isoformat() <= d['den'] < dnes.isoformat()})
+    spocitano = str((minule or {}).get('spocitano') or '')
+    if not chybi and spocitano == dnes.isoformat() and not znovu:
+        return None
+    chyby = []
+    if chybi:
+        try:
+            nove, nenalezeno = stahni_rysy(chybi, (navstevnost or {}).get('hodiny'), vypis, cti)
+            for d in chybi:
+                r = nove.get(d.isoformat())
+                if r and r['hodin'] >= MIN_HODIN:
+                    ulozene[r['den']] = r
+                elif (dnes - d).days > 3:   # starší den bez dat ČHMÚ už se znovu nezkouší
+                    ulozene[d.isoformat()] = {**(r or {'den': d.isoformat(), 'hodin': 0}), 'neuplny': True}
+            if nenalezeno:
+                chyby.append(f'chybí data ČHMÚ: {len(nenalezeno)} souborů (např. {nenalezeno[0]})')
+        except Exception as e:
+            chyby.append(f'měření ČHMÚ: {e}')
+    dny = spoj(navstevnost, ulozene)
+    model = kalibruj(dny)
+    zaklad = uroven(model, dny) if dny else None
+    if not zaklad:
+        zaklad = (navstevnost or {}).get('na_den')
+    return {
+        'verze': 1, 'vytvoreno': P.iso(ted), 'spocitano': dnes.isoformat(),
+        'zdroj': 'ČHMÚ (CC BY 4.0) a MyckaCam', 'stanice': {'srazky': f'Kralupy nad Vltavou {KRALUPY}', 'jev': f'Praha-Ruzyně {RUZYNE}'},
+        'model': 'odhad dne = uroven × exp(Σ koef·(rys − stred)), omezeno mezemi',
+        'koef': {k: round(v, 3) for k, v in model['koef'].items()},
+        'stred': {k: round(v, 4) for k, v in model['stred'].items()},
+        'uroven': round(zaklad, 1) if zaklad else None, 'uroven_dnu': min(UROVEN_DNU, len(dny)),
+        'sigma': round(model['sigma'], 3) if model['sigma'] else None, 'dnu': len(dny),
+        'meze': list(MEZE), 'dest_plny_mm': DEST_PLNY_MM, 'mlha_km': MLHA_KM,
+        'overeni': overeni(dny), 'definice': DEFINICE, 'chyby': chyby,
+        'dny': sorted(ulozene.values(), key=lambda d: d['den'])[-400:],
+    }
+
+
+def main(argv):
+    ted = datetime.now(timezone.utc)
+    try:
+        minule = json.loads(VYSTUP.read_text(encoding='utf-8'))
+    except Exception:
+        minule = {}
+    navstevnost = json.loads(NAVSTEVNOST.read_text(encoding='utf-8'))
+    vysledek = spocitej(ted, minule, navstevnost, znovu='--znovu' in argv)
+    if vysledek is None:
+        print('provoz_pocasi.json: dnes už spočítané, nový den nepřibyl')
+        return
+    bez_casu = lambda x: {k: v for k, v in (x or {}).items() if k != 'vytvoreno'}  # noqa: E731
+    if bez_casu(vysledek) == bez_casu(minule):
+        print('provoz_pocasi.json: beze změny')
+        return
+    VYSTUP.write_text(json.dumps(vysledek, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+    k, o = vysledek['koef'], vysledek['overeni'] or {}
+    print(f'provoz_pocasi.json: {vysledek["dnu"]} dnů, úroveň {vysledek["uroven"]} aut/den; '
+          f'déšť {k["dest"]:+.2f}, sníh {k["snih"]:+.2f}, mlha {k["mlha"]:+.2f}, jasno {k["jasno"]:+.2f}, pá–ne a svátky {k["volno"]:+.2f}; '
+          f'ověření {o.get("dnu", 0)} dnů: chyba {o.get("chyba_s")} aut (bez počasí {o.get("chyba_bez")})')
+    for c in vysledek['chyby']:
+        print(f'POZOR {c}', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

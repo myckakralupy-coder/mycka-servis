@@ -78,6 +78,20 @@ async function nactiNavstevnost() {
   }
 }
 
+// Vliv počasí na provoz (provoz_pocasi.json, jednou denně ho z měření ČHMÚ a aut z kamer spočítá GitHub Actions).
+// Appka z něj potřebuje jen model – seznam dnů s počasím se do zálohy neukládá.
+async function nactiProvozPocasi() {
+  try {
+    const r = await fetch('provoz_pocasi.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(String(r.status));
+    const { dny, ...model } = await r.json();
+    uloz('mycka.cache.provoz_pocasi', model);
+    return model;
+  } catch {
+    return nacti('mycka.cache.provoz_pocasi');
+  }
+}
+
 // Obsazenost z kamer – přes server webu (/api/kamery), ten ji bere z MyckaCam.
 async function nactiProvoz() {
   const ctrl = new AbortController();
@@ -521,6 +535,7 @@ function supabaseData({ url, klic }) {
   d.pocasi = nactiPocasi;
   d.provoz = nactiProvoz;
   d.navstevnost = nactiNavstevnost;
+  d.provozPocasi = nactiProvozPocasi;
   // Stav počítadel panelu myčky (jen správce – databáze ho nikomu jinému nevydá).
   d.panelOdecty = () => cti('panelOdecty', () => sb.select('panel_odecet', 'select=*&order=cas.desc&limit=500'));
   d.ulozPanelOdecet = (o) => zapis('ulozPanelOdecet', { ...o, id: o.id || uuid() });
@@ -1213,6 +1228,7 @@ function ukazkaData(config) {
   };
   d.pocasi = async () => ukazkovePocasi(new Date());
   d.navstevnost = nactiNavstevnost;
+  d.provozPocasi = nactiProvozPocasi;
   // Sud RIMu jako v databázi: zapíše každý (podepsáno), smazat vlastní do 24 h nebo správce.
   const smiSmazatRim = (x) => d.ja?.role === 'spravce' || (x.zapsal === kdo() && Date.now() - Date.parse(x.zapsano) < 24 * 3600e3);
   d.rimKalibrace = async () => [...st.rimKalibrace].sort((a, b) => (a.cas < b.cas ? 1 : -1));

@@ -18,6 +18,8 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
+- `scripts/pocasi.py`, `scripts/navstevnost.py`, `scripts/provoz_pocasi.py` + `.github/workflows/data.yml` – každou hodinu
+  předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
 - `vendor/tesseract` – čtení čísel z fotek panelu přímo v telefonu (Apache 2.0).
 - `sw.js` – appka se otevře i bez signálu. Po každé změně appky přegenerovat: `npm run sw`.
@@ -48,6 +50,26 @@ nepovinně `cas`, hlavička `Authorization: Bearer <klíč>`). Klíč vytvoří 
 (ukáže se jen jednou, v databázi je jen otisk) a vloží ho do bota i do GitHubu jako `PANEL_BOT_KLIC`.
 Jistý výsledek se zapíše do Tržeb → Počítadla sám i s obrázkem; nejistá čísla čekají v Počítadlech na kontrolu
 vedle obrázku a co skript nepřečte, přečte telefon jedním klepnutím.
+
+## Odhad provozu podle počasí
+
+Karta Provoz odhaduje, kolik aut dnes přijede. Ráno vychází z běžného dne, během dne čím dál víc z dnešního tempa
+(od čtvrtiny denního provozu už jen z něj). Obojí upravuje počasí z předpovědi ČHMÚ a den v týdnu:
+
+    odhad dne = úroveň × exp(b_volno·(volno − v̄) + b_dest·(déšť − d̄) + b_snih·(sníh − s̄) + b_mlha·(mlha − m̄) + b_jasno·(jasno − j̄))
+
+- déšť = průměr hodin min(1, srážky / 0,5 mm), sníh = podíl hodin se sněžením, mlha = za sucha 1 − dohlednost / 5 km,
+  jasno = 1 − oblačnost; hodiny váží podle toho, kolik aut v kterou hodinu obvykle přijede. Volno = pátek až neděle nebo svátek.
+- Pruhy (v̄, d̄ …) jsou průměry rysů ve dnech, ze kterých se model učil; úroveň = auta za běžný den z posledních 28 dnů
+  očištěných o počasí. Faktor je omezený na 0,2–1,8.
+- Během dne se dosavadní tempo vydělí faktorem počasí hodin, které proběhly, a zbytek dne se násobí faktorem zbylých hodin
+  (ráno pršelo a odpoledne bude jasno → zbytek dne nahoru).
+- `scripts/provoz_pocasi.py` koeficienty každý den přepočítá z hodinových měření ČHMÚ (srážky Kralupy, jev, dohlednost
+  a oblačnost Ruzyně) a aut z kamer. Výchozí odhady (déšť ubírá nejvíc, sníh méně než déšť, mlha trochu, jasno přidává)
+  data postupně přepíšou; znaménka se hlídají. Ověření: každý z posledních dnů se odhadne jen z dnů před ním.
+
+Listopad 2026 (60 dnů): déšť −1,69, sníh −0,74, mlha −0,94, jasno +0,40, pátek až neděle a svátky +0,19.
+Celý den deště ×0,2 (mez), zataženo ×0,9, jasno ×1,3. Na 40 dnech ověření průměrná chyba odhadu dne 10 aut místo 16.
 
 ## Testy
 

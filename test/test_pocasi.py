@@ -43,6 +43,14 @@ def vypis_cz(url):
     return vypis_lambert(url)
 
 
+def vypis_cz_s_dohlednosti(url):
+    zaklad = vypis_cz(url)
+    return zaklad + [f'{url}ALADCS1K4opendata_2026113006_CLS_VISICLD.grb', f'{url}ALADCS1K4opendata_2026113006_CLS_VISIPRE.grb'] if zaklad and 'CZ_1km' in url else zaklad
+
+
+over('nepovinná dohlednost se přibere, když ji běh má', P.nejnovejsi_beh(TED, vypis_cz_s_dohlednosti)[3].get('vid'),
+     f'{P.ALADIN}CZ_1km/ALADCS1K4opendata_2026113006_CLS_VISICLD.grb')
+over('bez dohlednosti je běh pořád celý', 'vid' in P.nejnovejsi_beh(TED, vypis_cz)[3], False)
 over('přednostně CZ 1 km (i když jsou soubory rovnou v adresáři oblasti)', P.nejnovejsi_beh(TED, vypis_cz)[:3],
      ('CZ_1km', 'ALADIN CZ 1 km', '2026113006'))
 over('žádný běh → None', P.nejnovejsi_beh(TED, lambda u: None), None)
@@ -57,8 +65,10 @@ rady = {
     'vitr': [(c[0], 2.04), (c[1], 3.0), (c[2], 4.4)],
     'naraz_u': [(c[0], 3.0), (c[1], 0.0), (c[2], 6.0)],
     'naraz_v': [(c[0], 4.0), (c[1], 5.0), (c[2], 8.0)],
+    'vid': [(c[0], 20123.4), (c[1], 640.2)],
 }
 h = P.hodiny_z_rad(rady)
+over('dohlednost v m (na desítky), kde chybí, tam není', [x.get('vid') for x in h], [20120, 640, None])
 over('teplota v °C', [x['t'] for x in h], [-1.0, 0.5, -2.1])
 over('srážky po hodinách ze součtu od začátku běhu', [x['srazky'] for x in h], [0.0, 0.4, 0.0])
 over('sníh po hodinách (nejvýš srážky)', [x['snih'] for x in h], [0.0, 0.3, 0.0])
@@ -78,6 +88,17 @@ over('stejný běh: nic se nestahuje, hodiny z minula', (stazeno, hod), ([], min
 hodiny = [{'cas': P.iso(TED + timedelta(hours=k)), 't': 0} for k in range(-5, 60)]
 o = P.oriznout(hodiny, TED)
 over('ořez: od hodiny zpět do 48 h dopředu', (o[0]['cas'], o[-1]['cas']), (P.iso(TED - timedelta(hours=1)), P.iso(TED + timedelta(hours=48))))
+
+# ---------- Proběhlé hodiny dneška ----------
+hod = lambda hh, t: {'cas': f'2026-11-30T{hh:02d}:00:00Z', 't': t}  # noqa: E731
+minule_p = {'probehle': [hod(0, 'stará'), hod(1, 'stará'), hod(2, 'stará')], 'hodiny': [hod(9, 'minule'), hod(10, 'minule'), hod(11, 'minule')]}
+novy_beh = [hod(6, 'nový'), hod(7, 'nový'), hod(10, 'nový'), hod(11, 'nový'), hod(12, 'nový')]
+pr = P.probehle_hodiny(TED, novy_beh, minule_p)   # 11:20 UTC = 12:20 SEČ, půlnoc SEČ = 23:00 UTC
+over('proběhlé: od půlnoci SEČ do hodiny zpět, nový běh má přednost', [(x['cas'][11:13], x['t']) for x in pr],
+     [('00', 'stará'), ('01', 'stará'), ('02', 'stará'), ('06', 'nový'), ('07', 'nový'), ('09', 'minule'), ('10', 'nový')])
+over('proběhlé: hodina končící o půlnoci patří včerejšku', P.probehle_hodiny(TED, [{'cas': '2026-11-29T23:00:00Z', 't': 1}], {}), [])
+over('proběhlé a ořezané hodiny na sebe navazují', (pr[-1]['cas'], P.oriznout(novy_beh, TED)[0]['cas']),
+     ('2026-11-30T10:00:00Z', '2026-11-30T11:00:00Z'))
 
 # ---------- Stanice ----------
 meta = {'data': {'type': 'DataCollection', 'data': {

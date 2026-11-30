@@ -2,9 +2,10 @@
 """Počasí pro myčku (U Dýhárny 1162, Kralupy nad Vltavou) z otevřených dat ČHMÚ → pocasi.json.
 
 Spouští ho GitHub Actions každou hodinu (.github/workflows/data.yml). Bere jen opendata.chmi.cz (licence CC BY 4.0):
-  • model ALADIN po hodinách v nejbližším bodě sítě: teplota 2 m, srážky, sníh, oblačnost, vítr a nárazy.
-    Přednostně oblast CZ 1 km, když ji nenajde, tak Lambert 2,3 km. Nový běh modelu je 4× denně (00, 06, 12, 18 UTC);
-    mezi běhy se hodiny převezmou z minulého pocasi.json.
+  • model ALADIN po hodinách v nejbližším bodě sítě: teplota 2 m, srážky, sníh, oblačnost, vítr a nárazy,
+    a když ji běh má, dohlednost v mlze (pro odhad provozu). Přednostně oblast CZ 1 km, když ji nenajde, tak
+    Lambert 2,3 km. Nový běh modelu je 4× denně (00, 06, 12, 18 UTC); mezi běhy se hodiny převezmou z minulého
+    pocasi.json. Hodiny dneška, které už proběhly, zůstanou v „probehle“ (appka podle nich čistí tempo provozu).
   • výstrahy ČHMÚ (CAP) platné pro Kralupsko (ORP Kralupy nad Vltavou nebo celý Středočeský kraj),
   • naměřená teplota z nejbližší automatické stanice (10minutová data, ČHMÚ je zveřejňuje jednou za hodinu).
 Každá část je samostatná: když jedna selže, ostatní se zapíšou, z minula zůstane, co šlo, a chyba je v poli „chyby“.
@@ -24,6 +25,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urljoin
+from zoneinfo import ZoneInfo
 
 MISTO = {'nazev': 'U Dýhárny 1162, Kralupy nad Vltavou', 'lat': 50.2416, 'lon': 14.3293}
 KOREN = Path(__file__).resolve().parent.parent
@@ -42,7 +44,12 @@ VELICINY = {
     'naraz_u': 'CLSU_RAF_MOD_XFU',  # náraz větru, složka u, m/s
     'naraz_v': 'CLSV_RAF_MOD_XFU',  # náraz větru, složka v, m/s
 }
+# Nepovinné veličiny: když je běh nemá, předpověď se zapíše bez nich.
+NEPOVINNE = {
+    'vid': 'CLS_VISICLD',           # dohlednost v oblačnosti a mlze, m
+}
 HODIN_DOPREDU = 48
+PRAHA = ZoneInfo('Europe/Prague')
 STANICE_NOW = f'{OPENDATA}/meteorology/climate/now/'
 STANICE_MAX_KM = 40
 STANICE_MAX_STARI_MIN = 150
@@ -114,6 +121,11 @@ def soubory_behu(oblast, beh, vypis=odkazy):
             if adresa:
                 nalez[klic] = adresa
         if len(nalez) == len(VELICINY):
+            for klic, nazev in NEPOVINNE.items():
+                vzor = re.compile(rf'_{beh}_{re.escape(nazev)}\.grb(\.bz2)?$')
+                adresa = next((u for u in seznam if vzor.search(u)), None)
+                if adresa:
+                    nalez[klic] = adresa
             return nalez
     return None
 
@@ -189,6 +201,9 @@ def hodiny_z_rad(rady):
         u, v = podle.get('naraz_u', {}).get(cas), podle.get('naraz_v', {}).get(cas)
         if u is not None and v is not None:
             h['naraz'] = round(math.hypot(u, v), 1)
+        vid = podle.get('vid', {}).get(cas)
+        if vid is not None and math.isfinite(vid):
+            h['vid'] = int(round(max(0.0, vid), -1))
         hodiny.append(h)
     return hodiny
 
@@ -217,6 +232,18 @@ def predpoved(ted, minule, cteni=bod_z_gribu, vypis=odkazy, stahovani=stahni_gri
 def oriznout(hodiny, ted):
     od, do = ted - timedelta(hours=1), ted + timedelta(hours=HODIN_DOPREDU)
     return [h for h in hodiny if od <= z_iso(h['cas']) <= do]
+
+
+def probehle_hodiny(ted, hodiny, minule):
+    """Hodiny dnešního pražského dne, které „hodiny“ už nemají (před hodinou zpět): z nového běhu, jinak z minula."""
+    dnes = ted.astimezone(PRAHA)
+    pulnoc = datetime(dnes.year, dnes.month, dnes.day, tzinfo=PRAHA).astimezone(timezone.utc)
+    od = ted - timedelta(hours=1)
+    vse = {}
+    for h in ((minule or {}).get('probehle') or []) + ((minule or {}).get('hodiny') or []) + (hodiny or []):
+        if h.get('cas'):
+            vse[h['cas']] = h
+    return [vse[c] for c in sorted(vse) if pulnoc < z_iso(c) < od]
 
 
 # ---------- Naměřená teplota ze stanice ----------
@@ -406,7 +433,8 @@ def main():
         seznam_vystrah = [x for x in minule.get('vystrahy') or [] if not x.get('do') or z_iso(x['do']) > ted]
     vysledek = {
         'verze': 1, 'vytvoreno': iso(ted), 'misto': MISTO, 'zdroj': 'ČHMÚ', 'licence': 'CC BY 4.0',
-        'model': model, 'hodiny': oriznout(hodiny, ted), 'text': [], 'vystrahy': seznam_vystrah,
+        'model': model, 'hodiny': oriznout(hodiny, ted), 'probehle': probehle_hodiny(ted, hodiny, minule),
+        'text': [], 'vystrahy': seznam_vystrah,
         'namereno': namereno, 'chyby': chyby,
     }
     VYSTUP.write_text(json.dumps(vysledek, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')

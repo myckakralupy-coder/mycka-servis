@@ -1,6 +1,7 @@
 # Každou hodinu připraví data vedle appky:
 #   pocasi.json      – předpověď ALADIN, výstrahy a naměřená teplota z otevřených dat ČHMÚ (scripts/pocasi.py)
 #   navstevnost.json – auta po dnech z kamer MyckaCam pro spotřebu RIMu a trend provozu (scripts/navstevnost.py)
+#   provoz_pocasi.json – vliv počasí na provoz pro odhad dne, počítá se jednou denně (scripts/provoz_pocasi.py)
 # Když se něco změní, uloží to commitem do main (GitHub Pages pak soubor zveřejní).
 name: Počasí a návštěvnost
 
@@ -13,6 +14,7 @@ on:
     paths:
       - 'scripts/pocasi.py'
       - 'scripts/navstevnost.py'
+      - 'scripts/provoz_pocasi.py'
       - '.github/workflows/data.yml'
 
 permissions:
@@ -40,7 +42,9 @@ jobs:
             || (sudo apt-get update -q && sudo apt-get install -y -q libeccodes-dev && pip install --quiet --force-reinstall eccodes)
 
       - name: Testy skriptů
-        run: python test/test_pocasi.py
+        run: |
+          python test/test_pocasi.py
+          python test/test_provoz_pocasi.py
         continue-on-error: true
 
       - name: Počasí ČHMÚ
@@ -51,11 +55,15 @@ jobs:
         run: python scripts/navstevnost.py
         continue-on-error: true
 
+      - name: Vliv počasí na provoz (jednou denně, když přibude den)
+        run: python scripts/provoz_pocasi.py
+        continue-on-error: true
+
       - name: Uložit změny
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add pocasi.json navstevnost.json
+          for f in pocasi.json navstevnost.json provoz_pocasi.json; do if [ -f "$f" ]; then git add "$f"; fi; done
           if git diff --cached --quiet; then echo 'Beze změny.'; exit 0; fi
           git commit -q -m 'Počasí a návštěvnost (automaticky)'
           for pokus in 1 2 3; do

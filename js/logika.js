@@ -1345,14 +1345,151 @@ export function podilDneProvozu(hodiny, hhmm) {
   return ubehlo / celkem;
 }
 
+// ---------- Odhad provozu podle počasí (model z scripts/provoz_pocasi.py → provoz_pocasi.json) ----------
+const SVATKY = new Set(['01-01', '05-01', '05-08', '07-05', '07-06', '09-28', '10-28', '11-17', '12-24', '12-25', '12-26']);
+/** Velikonoční neděle (gregoriánský kalendář) jako 'YYYY-MM-DD'. */
+export function velikonoce(rok) {
+  const a = rok % 19, b = Math.floor(rok / 100), c = rok % 100, d = Math.floor(b / 4), e = b % 4;
+  const g = Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return `${rok}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String((n % 31) + 1).padStart(2, '0')}`;
+}
+/** Státní svátek v Česku (i Velký pátek a Velikonoční pondělí). */
+export function jeSvatek(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return false;
+  if (SVATKY.has(iso.slice(5))) return true;
+  const v = velikonoce(Number(iso.slice(0, 4)));
+  return iso === pridejDny(v, -2) || iso === pridejDny(v, 1);
+}
+/** Pátek až neděle nebo svátek – takové dny myčka mívá víc aut. */
+export function jeVolno(iso) { return denVTydnu(iso) >= 5 || jeSvatek(iso); }
+
+const RYSY_POCASI = ['dest', 'snih', 'mlha', 'jasno'];
+const fmtHodinaPraha = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+});
+function hodinaVPraze(ms) {
+  const c = Object.fromEntries(fmtHodinaPraha.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { den: `${c.year}-${c.month}-${c.day}`, hodina: Number(c.hour) % 24 };
+}
+const cisloNeboNull = (x) => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
+
 /**
- * Síla provozu dnes a včera (obojí vidět pořád). Dnešek je odhad celého dne: ráno vychází hlavně z průměrného dne,
+ * Rysy počasí jedné hodiny předpovědi (pocasi.json) – stejné jako u měření v kalibraci (scripts/provoz_pocasi.py):
+ * déšť = min(1, srážky / 0,5 mm) (sněžení 0), sníh = sněží (sníh aspoň polovina srážek), mlha = za sucha
+ * 1 − dohlednost / 5 km, jasno = 1 − oblačnost. Co předpověď nemá, je null.
+ */
+export function rysyHodiny(h, { destPlnyMm = 0.5, mlhaKm = 5 } = {}) {
+  const srazky = cisloNeboNull(h?.srazky);
+  const snih = cisloNeboNull(h?.snih);
+  const vid = cisloNeboNull(h?.vid);
+  const mraky = cisloNeboNull(h?.mraky);
+  const pada = (srazky ?? 0) >= 0.1;
+  const snezi = pada && (snih ?? 0) >= 0.5 * srazky;
+  return {
+    dest: srazky == null ? null : snezi ? 0 : Math.min(1, Math.max(0, srazky) / (Number(destPlnyMm) || 0.5)),
+    snih: srazky == null ? null : snezi ? 1 : 0,
+    mlha: pada ? 0 : vid == null ? null : Math.max(0, 1 - vid / 1000 / (Number(mlhaKm) || 5)),
+    jasno: mraky == null ? null : 1 - Math.min(100, Math.max(0, mraky)) / 100,
+  };
+}
+
+/**
+ * Rysy počasí dne `den` z předpovědi (pocasi.json: probehle + hodiny) jako průměry hodin vážené průběhem provozu,
+ * zvlášť pro hodiny před 'HH:MM' (zatim), od ní (zbytek) a pro celý den. Hodina předpovědi s časem T je hodina od T − 1 h.
+ * vrací { zatim, zbytek, den } – každé { dest, snih, mlha, jasno } (chybějící rys null) nebo null bez hodin.
+ */
+export function rysyPocasiDne(pocasi, profil, den, hhmm, param) {
+  const vahy = Array.isArray(profil) && profil.length === 24 && profil.some((x) => Number(x) > 0)
+    ? profil.map((x) => Math.max(0, Number(x) || 0)) : Array(24).fill(1);
+  const hh = Number(String(hhmm || '').slice(0, 2));
+  const soucty = { zatim: {}, zbytek: {}, den: {} };
+  const videno = new Set();
+  for (const x of [...(pocasi?.probehle || []), ...(pocasi?.hodiny || [])]) {
+    const t = Date.parse(x?.cas);
+    if (!Number.isFinite(t) || videno.has(t)) continue;
+    videno.add(t);
+    const m = hodinaVPraze(t - 3600000);
+    if (m.den !== den) continue;
+    const r = rysyHodiny(x, param);
+    for (const cast of [Number.isFinite(hh) && m.hodina < hh ? 'zatim' : 'zbytek', 'den']) {
+      for (const k of RYSY_POCASI) {
+        if (r[k] == null) continue;
+        const s = soucty[cast][k] || (soucty[cast][k] = [0, 0]);
+        s[0] += vahy[m.hodina] * r[k];
+        s[1] += vahy[m.hodina];
+      }
+    }
+  }
+  const prumer = (c) => {
+    const o = Object.fromEntries(RYSY_POCASI.map((k) => [k, c[k] && c[k][1] > 0 ? c[k][0] / c[k][1] : null]));
+    return RYSY_POCASI.some((k) => o[k] != null) ? o : null;
+  };
+  return { zatim: prumer(soucty.zatim), zbytek: prumer(soucty.zbytek), den: prumer(soucty.den) };
+}
+
+// Rys nad průměrem / pod průměrem dnů, ze kterých se model učil (proti běžnému dni).
+const VLIVY = {
+  dest: ['déšť', '🌧️', 'bez deště', '🌤️'], snih: ['sníh', '🌨️', 'bez sněhu', '🌤️'],
+  mlha: ['mlha', '🌫️', 'bez mlhy', '🌤️'], jasno: ['jasno', '☀️', 'zataženo', '☁️'],
+};
+export const KALIBRACE_PLATI_DNI = 14;
+
+/**
+ * Korekce odhadu dne podle počasí z předpovědi a dne v týdnu (model z provoz_pocasi.json):
+ *   faktor = exp(Σ koef·(rys − střed)) v mezích, kde rysy jsou volno (pátek až neděle, svátek), déšť, sníh, mlha, jasno.
+ * Bez předpovědi se počítá s průměrným počasím. Starý model (víc než 14 dní) se nepoužije.
+ * vrací { zaklad (aut za běžný den), kDen, kZatim, kZbytek, vlivy: [{ klic, nazev, ikona, procenta }],
+ *         pocasiProcenta (počasí celkem proti běžnému dni), pocasi (je předpověď), chyba, chybaBez, dnuOvereni } nebo null.
+ */
+export function korekceProvozu({ kalibrace, pocasi, profil, den, cas, ted = new Date() } = {}) {
+  const kal = kalibrace;
+  if (!kal?.koef || !kal?.stred || !(Number(kal.uroven) > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(String(den || ''))) return null;
+  const vytvoreno = Date.parse(kal.vytvoreno);
+  if (Number.isFinite(vytvoreno) && ted.getTime() - vytvoreno > KALIBRACE_PLATI_DNI * DEN_MS) return null;
+  const koef = (k) => Number(kal.koef[k]) || 0;
+  const stred = (k) => Number(kal.stred[k]) || 0;
+  const [dolni, horni] = Array.isArray(kal.meze) && kal.meze.length === 2 ? kal.meze.map(Number) : [0.2, 1.8];
+  const volno = jeVolno(den) ? 1 : 0;
+  const rysy = rysyPocasiDne(pocasi, profil, den, cas, { destPlnyMm: kal.dest_plny_mm, mlhaKm: kal.mlha_km });
+  const ln = (r) => koef('volno') * (volno - stred('volno')) + RYSY_POCASI.reduce((a, k) => a + koef(k) * ((r?.[k] ?? stred(k)) - stred(k)), 0);
+  const faktor = (r) => Math.min(horni, Math.max(dolni, Math.exp(ln(r))));
+  const kDen = faktor(rysy.den);
+  const kZbytek = rysy.zbytek ? faktor(rysy.zbytek) : kDen;
+  const kZatim = rysy.zatim ? faktor(rysy.zatim) : kZbytek;
+  const procenta = (x) => Math.round((Math.exp(x) - 1) * 100);
+  const vlivy = [{
+    klic: 'volno', nazev: volno ? (jeSvatek(den) ? 'svátek' : 'pátek až neděle') : 'všední den', ikona: '📅',
+    procenta: procenta(koef('volno') * (volno - stred('volno'))),
+  }];
+  let lnPocasi = 0;
+  for (const k of RYSY_POCASI) {
+    const x = rysy.den?.[k];
+    if (x == null) continue;
+    const [nazev, ikona, opak, ikonaOpak] = VLIVY[k];
+    const pod = x < stred(k);
+    lnPocasi += koef(k) * (x - stred(k));
+    vlivy.push({ klic: k, nazev: pod ? opak : nazev, ikona: pod ? ikonaOpak : ikona, procenta: procenta(koef(k) * (x - stred(k))) });
+  }
+  return {
+    zaklad: Number(kal.uroven), kDen, kZatim, kZbytek, vlivy, pocasi: Boolean(rysy.den),
+    pocasiProcenta: rysy.den ? Math.round((Math.min(horni, Math.max(dolni, Math.exp(lnPocasi))) - 1) * 100) : null,
+    chyba: kal.overeni?.chyba_s ?? null, chybaBez: kal.overeni?.chyba_bez ?? null, dnuOvereni: kal.overeni?.dnu ?? null,
+  };
+}
+
+/**
+ * Síla provozu dnes a včera (obojí vidět pořád). Dnešek je odhad celého dne: ráno vychází hlavně z běžného dne,
  * s přibývajícím dnem čím dál víc z dnešního tempa – od čtvrtiny denního provozu (zhruba 11:00) už jen z něj.
  * Pozdě večer (97 % dne) skutečný počet. Bez průměru se ráno (pod pětinu dne) neodhaduje.
- * vstup: { aut (dnes zatím), cas 'HH:MM' (kdy napočítáno), hodiny (průběh dne), prumer (aut za průměrný den), vcera (aut včera) }
- * vrací { dnes: { aut, odhad, druh: 'odhad'|'den'|'zatim', hruby, uroven } | null, vcera: { aut, uroven } | null } nebo null.
+ * S korekcí podle počasí (korekceProvozu): běžný den = úroveň z modelu, tempo se očistí o počasí hodin, které proběhly,
+ * a zbytek dne se násobí faktorem počasí zbylých hodin (déšť odpoledne → méně aut, jasno → víc).
+ * vstup: { aut (dnes zatím), cas 'HH:MM' (kdy napočítáno), hodiny (průběh dne), prumer (aut za průměrný den), vcera (aut včera), korekce }
+ * vrací { dnes: { aut, odhad, druh: 'odhad'|'den'|'zatim', hruby, uroven, korekce }, vcera: { aut, uroven } | null } nebo null.
  */
-export function silaProvozu({ aut, cas, hodiny, prumer = null, vcera = null } = {}) {
+export function silaProvozu({ aut, cas, hodiny, prumer = null, vcera = null, korekce = null } = {}) {
   const vceraUroven = vcera != null ? urovenProvozu(vcera) : null;
   const vysledek = { dnes: null, vcera: vceraUroven ? { aut: Number(vcera), uroven: vceraUroven } : null };
   const zatim = Number(aut);
@@ -1360,19 +1497,28 @@ export function silaProvozu({ aut, cas, hodiny, prumer = null, vcera = null } = 
     const podil = podilDneProvozu(hodiny, cas);
     let odhad = null;
     let druh = 'zatim';
+    let pouzitaKorekce = null;
     if (podil != null && podil >= 0.97) {
       odhad = zatim;
       druh = 'den';
     } else if (podil != null) {
-      const tempo = podil > 0 ? zatim / podil : 0;
+      const k = Number(korekce?.zaklad) > 0 ? korekce : null;
+      const zaklad = k ? Number(k.zaklad) : Number(prumer) > 0 ? Number(prumer) : null;
+      const kZatim = Number(k?.kZatim) > 0 ? Number(k.kZatim) : 1;
+      const kZbytek = Number(k?.kZbytek) > 0 ? Number(k.kZbytek) : 1;
+      const tempo = podil > 0 ? zatim / podil / kZatim : 0;   // dnešní tempo očištěné o počasí hodin, které proběhly
       const vaha = Math.min(1, podil / 0.25);
-      const den = Number(prumer) > 0 ? vaha * tempo + (1 - vaha) * Number(prumer) : podil >= 0.2 ? tempo : null;
+      const den = zaklad != null ? vaha * tempo + (1 - vaha) * zaklad : podil >= 0.2 ? tempo : null;
       if (den != null) {
-        odhad = Math.max(zatim, Math.round(zatim + (1 - podil) * den));
+        odhad = Math.max(zatim, Math.round(zatim + (1 - podil) * den * kZbytek));
         druh = 'odhad';
+        pouzitaKorekce = k;
       }
     }
-    vysledek.dnes = { aut: zatim, odhad, druh, podil, hruby: druh === 'odhad' && podil < 0.2, uroven: odhad != null ? urovenProvozu(odhad) : null };
+    vysledek.dnes = {
+      aut: zatim, odhad, druh, podil, hruby: druh === 'odhad' && podil < 0.2, uroven: odhad != null ? urovenProvozu(odhad) : null,
+      korekce: pouzitaKorekce,
+    };
   }
   return vysledek.dnes || vysledek.vcera ? vysledek : null;
 }

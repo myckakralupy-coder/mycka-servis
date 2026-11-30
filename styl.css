@@ -404,6 +404,8 @@ textarea.vstup { min-height: 90px; resize: vertical; }
 .provoz-sila-uroven { display: flex; align-items: flex-end; gap: 8px; margin: 3px 0 2px; }
 .provoz-sila-uroven b { font-size: 1rem; line-height: 1.1; white-space: nowrap; }
 .provoz-sila-text { display: block; font-size: .78rem; color: #3b4f7a; }
+.provoz-sila-pocasi { display: block; margin-top: 3px; font-size: .74rem; font-weight: 600; color: #1e3a8a; }
+.provoz-presnost { margin: 0 0 10px; font-size: .78rem; color: var(--text2); }
 .provoz-sila-pruhy { display: flex; align-items: flex-end; gap: 3px; height: 20px; flex: none; }
 .provoz-sila-pruhy i { width: 6px; border-radius: 2px; background: #c7d5f0; }
 .provoz-sila-pruhy i:nth-child(1) { height: 28%; }
