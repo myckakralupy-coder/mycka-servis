@@ -117,7 +117,12 @@ export function hlidaniPosypu(ctx, hlavicka) {
   return {
     misto,
     priKamerach: (stavKamer) => { kamery = pocasiZKamer(stavKamer?.pocasi); prepocitej(); },
-    priPocasi: (v) => { teplotaChmu = v?.ted?.t ?? null; prepocitej(); },
+    // Předpověď teď a naměřeno na stanici ČHMÚ – platí nižší z obou, ať se raději posype.
+    priPocasi: (v) => {
+      const t = [v?.ted?.t, v?.namereno?.t].filter((x) => Number.isFinite(x));
+      teplotaChmu = t.length ? Math.min(...t) : null;
+      prepocitej();
+    },
   };
 }
 

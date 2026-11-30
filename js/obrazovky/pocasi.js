@@ -1,7 +1,10 @@
 // Karta počasí na úvodní obrazovce: předpověď ČHMÚ pro U Dýhárny 1162 na 24 hodin.
 // Data připravuje scripts/pocasi.py (GitHub Actions každou hodinu) do pocasi.json vedle aplikace.
 import { h, nahrad, panel } from '../ui.js';
-import { pocasiNa24h, popisHodiny, formatTeplota, formatMm, formatCas, dnesISO, pridejDny, formatDatum, rimZPredpovedi } from '../logika.js';
+import {
+  pocasiNa24h, popisHodiny, formatTeplota, formatMm, formatCas, dnesISO, pridejDny, formatDatum, rimZPredpovedi,
+  namerenoCerstve, formatTeplotaPresne,
+} from '../logika.js';
 import { nactiSud, kratkyRecept } from './rim_sud.js';
 
 const STUPNE = { zluta: 'Žlutá', oranzova: 'Oranžová', cervena: 'Červená' };
@@ -40,19 +43,32 @@ export function kdy(ts) {
 
 function vykresli(karta, p) {
   const v = pocasiNa24h(p);
-  if (!v) { karta.remove(); return null; }
+  const namereno = namerenoCerstve(p);
+  if (!v && !namereno) { karta.remove(); return null; }
+  if (!v) {
+    // Předpověď chybí, ale naměřená teplota je – karta ukáže aspoň ji.
+    nahrad(karta,
+      h('div', { class: 'pocasi-hlava' }, h('div', { class: 'hlavni' },
+        h('h2', null, 'Počasí · U Dýhárny'), h('p', { class: 'popis' }, 'Předpověď se teď nepodařilo načíst.'))),
+      radekNamereno(namereno),
+      h('p', { class: 'zdroj' }, zdroj(p, { stariMin: null })));
+    return { ted: null, hodiny: [], souhrn: null, texty: [], vystrahy: [], namereno };
+  }
   const { ted, hodiny, souhrn, texty, vystrahy } = v;
   const rim = rimZPredpovedi(p);
   const popisTed = ted ? popisHodiny(ted) : null;
   const text = texty[0];
   nahrad(karta,
     h('div', { class: 'pocasi-hlava' },
-      ted ? h('div', { class: 'pocasi-ted', 'aria-label': `Teď ${formatTeplota(ted.t)}, ${popisTed.text}` },
-        h('span', { class: 'pocasi-symbol', 'aria-hidden': 'true' }, popisTed.symbol),
-        h('span', { class: 'pocasi-teplota' }, formatTeplota(ted.t))) : null,
+      ted ? h('div', { class: 'pocasi-ted-sloupec' },
+        h('div', { class: 'pocasi-ted', 'aria-label': `Teď podle předpovědi ${formatTeplota(ted.t)}, ${popisTed.text}` },
+          h('span', { class: 'pocasi-symbol', 'aria-hidden': 'true' }, popisTed.symbol),
+          h('span', { class: 'pocasi-teplota' }, formatTeplota(ted.t))),
+        h('small', { class: 'pocasi-druh' }, 'předpověď')) : null,
       h('div', { class: 'hlavni' },
         h('h2', null, 'Počasí · U Dýhárny'),
         h('p', { class: 'popis' }, text ? (text.uvod || text.pocasi) : popisTed?.text))),
+    namereno ? radekNamereno(namereno) : null,
     vystrahy.map((x) => h('button', { class: `vystraha ${x.stupen}`, onclick: () => detailVystrahy(x) },
       h('span', { 'aria-hidden': 'true' }, '⚠️'),
       h('span', { class: 'hlavni' }, h('b', null, x.udalost), ` · ${[x.od && `od ${kdy(x.od)}`, x.do && `do ${kdy(x.do)}`].filter(Boolean).join(' ')}`))),
@@ -70,7 +86,18 @@ function vykresli(karta, p) {
         h('b', null, `${DRUHY[t.druh] || ''} ${kdy(t.od)} – ${kdy(t.do)}`),
         [t.pocasi, t.teplota, t.vitr, t.srazky && `Srážky: ${t.srazky}`].filter(Boolean).map((r) => h('p', null, r))))) : null,
     h('p', { class: 'zdroj' }, zdroj(p, v)));
-  return v;
+  return { ...v, namereno };
+}
+
+/** Skutečně naměřená teplota (stanice ČHMÚ), zřetelně oddělená od předpovědi. */
+function radekNamereno(n) {
+  const kde = `stanice ČHMÚ ${n.stanice}${n.km != null ? `, ${String(n.km).replace('.', ',')} km` : ''}`;
+  return h('div', { class: 'pocasi-namereno', 'aria-label': `Naměřeno ${formatTeplotaPresne(n.t)} v ${formatCas(n.cas)}, ${kde}` },
+    h('span', { class: 'pocasi-namereno-ikona', 'aria-hidden': 'true' }, '🌡️'),
+    h('span', { class: 'pocasi-namereno-text' },
+      h('small', null, 'Naměřeno'),
+      h('b', { class: n.t <= 0 ? 'mraz' : '' }, formatTeplotaPresne(n.t))),
+    h('span', { class: 'pocasi-namereno-kde' }, `v ${formatCas(n.cas)} · ${kde}`));
 }
 
 function bunka(x, prvni) {
@@ -96,6 +123,7 @@ function zdroj(p, v) {
   if (p.ukazka) casti.push('Ukázková data – skutečná předpověď se načte po spuštění na webu.');
   casti.push(h('span', null, 'Zdroj dat: ', h('a', { href: 'https://www.chmi.cz', target: '_blank', rel: 'noopener' }, 'ČHMÚ'),
     ' (', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/deed.cs', target: '_blank', rel: 'noopener' }, 'CC BY 4.0'), ')'));
+  if (p.model?.nazev) casti.push(`model ${p.model.nazev}`);
   if (p.vytvoreno) casti.push(`aktualizováno ${kdy(p.vytvoreno)}`);
   if (v.stariMin != null && v.stariMin > 180) casti.push('⚠️ předpověď se delší dobu neobnovila');
   return casti.flatMap((c, i) => (i ? [' · ', c] : [c]));

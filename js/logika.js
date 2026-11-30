@@ -229,13 +229,15 @@ export function polozkyDne({ polozky, dnes, zimniProvoz }) {
  * Patří dnes do rutiny zimní položky (podlahové topení, posyp)? Michal 30. 11.: jen když má během příštích
  * 24 hodin mrznout. Mráz = 0 °C a méně (stejně jako karta počasí a posyp).
  * rezim: 'auto' (podle počasí), 'vzdy', 'nikdy' – nastavuje správce.
- * predpoved: pocasi.json (ČHMÚ po hodinách); kamery: pocasiZKamer(…) – teplota teď.
+ * predpoved: pocasi.json (ČHMÚ po hodinách + naměřeno na stanici); kamery: pocasiZKamer(…) – teplota teď (model Open-Meteo).
  * Vrací { zima, duvod: 'vzdy' | 'nikdy' | 'kamery' | 'predpoved' | 'bez_dat', teplota?, min? }.
  * Bez použitelné předpovědi a bez mrazu na kamerách: v zimních měsících (listopad–březen) pro jistotu ano.
  */
 export function zimaVRutine({ rezim = 'auto', predpoved = null, kamery = null, ted = new Date() } = {}) {
   if (rezim === 'vzdy') return { zima: true, duvod: 'vzdy' };
   if (rezim === 'nikdy') return { zima: false, duvod: 'nikdy' };
+  const nam = namerenoCerstve(predpoved, ted);
+  if (nam && nam.t <= 0) return { zima: true, duvod: 'namereno', teplota: nam.t, stanice: nam.stanice };
   const tKamery = Number.isFinite(kamery?.teplota) ? kamery.teplota : null;
   if (tKamery != null && tKamery <= 0) return { zima: true, duvod: 'kamery', teplota: tKamery };
   const v = pocasiNa24h(predpoved, ted);
@@ -539,6 +541,24 @@ export function popisHodiny(hod) {
   if (mraky < 50) return { symbol: noc ? '🌙' : '🌤️', text: 'skoro jasno' };
   if (mraky < 85) return { symbol: noc ? '☁️' : '⛅', text: 'oblačno' };
   return { symbol: '☁️', text: 'zataženo' };
+}
+
+/**
+ * Naměřená teplota ze stanice ČHMÚ (pocasi.json → namereno), jen čerstvá (do 2,5 h): { stanice, km, cas, t } nebo null.
+ * Na rozdíl od předpovědi a počasí z přehledu kamer (model Open-Meteo) je to skutečné měření, jen ne přímo na myčce.
+ */
+export function namerenoCerstve(p, ted = new Date()) {
+  const n = p?.namereno;
+  if (!n || !Number.isFinite(n.t) || !n.cas) return null;
+  const stari = (ted.getTime() - Date.parse(n.cas)) / 60000;
+  return stari >= -10 && stari <= 150 ? n : null;
+}
+
+/** Teplota na desetiny s pravým minusem (−0,4 °C) – pro naměřené hodnoty. */
+export function formatTeplotaPresne(t) {
+  if (t == null || Number.isNaN(t)) return '–';
+  const n = Math.round(t * 10) / 10;
+  return `${n < 0 ? '−' : ''}${new Intl.NumberFormat('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.abs(n))} °C`;
 }
 
 /** Teplota zaokrouhlená na celé stupně s pravým minusem (−3°). */

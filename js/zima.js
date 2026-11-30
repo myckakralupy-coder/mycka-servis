@@ -1,6 +1,6 @@
 // Zimní položky Denní rutiny (podlahové topení, posyp): ukážou se, když má během příštích 24 hodin mrznout
 // (Michal 30. 11.). Rozhoduje předpověď ČHMÚ (pocasi.json) a teplota z kamer, správce může přepnout na Vždy / Nikdy.
-import { zimaVRutine, zimaUzDnes, pocasiZKamer, formatTeplota, formatCas, dnesISO, pridejDny } from './logika.js';
+import { zimaVRutine, zimaUzDnes, pocasiZKamer, formatTeplota, formatTeplotaPresne, formatCas, dnesISO, pridejDny } from './logika.js';
 
 const CEKAT_MS = 2500;       // déle na počasí rutina nečeká
 const PLATI_MS = 10 * 60000; // rozhodnutí se pamatuje 10 minut, ať se počasí nestahuje u každé obrazovky
@@ -52,6 +52,9 @@ const kdy = (ts) => {
 /** Proč jsou v rutině zimní položky – krátká věta do pruhu nad rutinou (null = nic neukazovat). */
 export function popisZimy(z) {
   if (!z?.zima) return null;
+  if (z.duvod === 'namereno') {
+    return `Naměřeno ${formatTeplotaPresne(z.teplota)} (stanice ČHMÚ ${z.stanice}). Proto jsou v rutině zimní položky ❄️.`;
+  }
   if (z.duvod === 'kamery') return `Podle počasí teď mrzne (${formatTeplota(z.teplota)}). Proto jsou v rutině zimní položky ❄️.`;
   if (z.duvod === 'predpoved') {
     return `Do 24 hodin má mrznout${z.min ? `, nejníž ${formatTeplota(z.min.t)} ${kdy(z.min.cas)}` : ''}. Proto jsou v rutině zimní položky ❄️.`;

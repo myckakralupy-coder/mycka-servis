@@ -1,5 +1,5 @@
 // Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
-import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne } from '../js/logika.js';
+import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne } from '../js/logika.js';
 import { RUTINA } from '../js/vychozi.js';
 
 let chyb = 0;
@@ -122,6 +122,11 @@ over('správce: Vždy', zimaVRutine({ rezim: 'vzdy', predpoved: predpoved(teplo)
 over('zimní položky odkliknuté dnes zůstanou', zimaUzDnes({ polozky: RUTINA, zapisy: [{ polozka_id: 'posyp_boxy' }] }), true);
 over('uložený seznam dne se zimní položkou', zimaUzDnes({ polozky: RUTINA, denZaznam: { polozky: ['kose|mycka', 'topeni|mycka'] } }), true);
 over('bez zimních položek dnes', zimaUzDnes({ polozky: RUTINA, denZaznam: { polozky: ['kose|mycka'] }, zapisy: [{ polozka_id: 'kose' }] }), false);
+const sNamerenim = (t, minutPred) => ({ ...predpoved(teplo), namereno: { stanice: 'Praha, Ruzyně', km: 16.6, cas: new Date(ted.getTime() - minutPred * 60000).toISOString(), t } });
+over('naměřený mráz na stanici → zimní položky, i když předpověď mráz nemá', zimaVRutine({ predpoved: sNamerenim(-0.4, 20), ted }).duvod, 'namereno');
+over('naměřeno nad nulou nic nemění', zimaVRutine({ predpoved: sNamerenim(1.2, 20), ted }).zima, false);
+over('staré naměřené (3 h) se nebere', namerenoCerstve(sNamerenim(-3, 180), ted), null);
+over('teplota na desetiny s pravým minusem', [formatTeplotaPresne(-0.44), formatTeplotaPresne(2), formatTeplotaPresne(-0.04)], ['−0,4 °C', '2,0 °C', '0,0 °C']);
 const klice = (zima) => polozkyDne({ polozky: RUTINA, dnes: '2026-11-30', zimniProvoz: zima }).map((p) => p.polozka.id).filter((id) => /posyp|topeni/.test(id));
 over('v zimě: topení a oba posypy', klice(true), ['topeni', 'posyp_box5', 'posyp_boxy']);
 over('bez mrazu: nic zimního', klice(false), []);

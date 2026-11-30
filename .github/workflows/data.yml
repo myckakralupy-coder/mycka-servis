@@ -1,0 +1,65 @@
+# Každou hodinu připraví data vedle appky:
+#   pocasi.json      – předpověď ALADIN, výstrahy a naměřená teplota z otevřených dat ČHMÚ (scripts/pocasi.py)
+#   navstevnost.json – auta po dnech z kamer MyckaCam pro spotřebu RIMu a trend provozu (scripts/navstevnost.py)
+# Když se něco změní, uloží to commitem do main (GitHub Pages pak soubor zveřejní).
+name: Počasí a návštěvnost
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/pocasi.py'
+      - 'scripts/navstevnost.py'
+      - '.github/workflows/data.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Knihovna na GRIB (eccodes)
+        run: |
+          pip install --quiet eccodes
+          python -c "import eccodes; print('eccodes', eccodes.codes_get_api_version())" \
+            || (sudo apt-get update -q && sudo apt-get install -y -q libeccodes-dev && pip install --quiet --force-reinstall eccodes)
+
+      - name: Testy skriptů
+        run: python test/test_pocasi.py
+        continue-on-error: true
+
+      - name: Počasí ČHMÚ
+        run: python scripts/pocasi.py
+        continue-on-error: true
+
+      - name: Návštěvnost z kamer
+        run: python scripts/navstevnost.py
+        continue-on-error: true
+
+      - name: Uložit změny
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add pocasi.json navstevnost.json
+          if git diff --cached --quiet; then echo 'Beze změny.'; exit 0; fi
+          git commit -q -m 'Počasí a návštěvnost (automaticky)'
+          for pokus in 1 2 3; do
+            if git pull -q --rebase origin main && git push -q origin HEAD:main; then exit 0; fi
+            sleep 10
+          done
+          exit 1

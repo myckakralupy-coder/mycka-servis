@@ -1306,6 +1306,7 @@ function ukazkovePocasi(ted) {
       { druh: 'zitra', od: v(zitra, '07:00'), do: v(zitra, '22:00'), uvod: '',
         pocasi: 'Skoro jasno až polojasno.', teplota: 'Nejvyšší teploty 0 až 4 °C.', vitr: 'Slabý vítr.', srazky: '0 mm' },
     ],
+    namereno: { stanice: 'Praha, Ruzyně', wsi: '0-20000-0-11518', km: 16.6, cas: new Date(Math.floor(ted.getTime() / 600000) * 600000 - 1200000).toISOString().replace('.000', ''), t: 0.6 },
     vystrahy: [{
       udalost: 'Náledí', stupen: 'zluta', od: v(dnes, '22:00'), do: v(zitra, '09:00'),
       popis: 'Ukázka: na zmrzlý povrch může mrznout mrholení, kluzké plochy u boxů.',
