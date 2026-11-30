@@ -176,6 +176,27 @@ stary = R.spocitej(utc(2026, 12, 9, 12), v, {**navst, 'dny': navst['dny'] + [{'d
 over('starý den bez dat ČHMÚ se označí a znovu nezkouší', {d['den']: d.get('neuplny') for d in stary['dny']}.get('2026-12-02'), True)
 over('chybějící data jsou v chybách', any('chybí data ČHMÚ' in c for c in stary['chyby']), True)
 
+# ---------- Předpověď proti měření ----------
+over('hodina předpovědi jako v appce', [R.rysy_hodiny_predpovedi({'srazky': 0.2, 'snih': 0, 'mraky': 100, 'vid': 20000}),
+     R.rysy_hodiny_predpovedi({'srazky': 0.4, 'snih': 0.3, 'mraky': 100}), R.rysy_hodiny_predpovedi({'srazky': 0, 'snih': 0, 'vid': 500, 'mraky': 25}),
+     R.rysy_hodiny_predpovedi({'t': 3})], [
+    {'dest': 0.4, 'snih': 0.0, 'mlha': 0.0, 'jasno': 0.0}, {'dest': 0.0, 'snih': 1.0, 'mlha': 0.0, 'jasno': 0.0},
+    {'dest': 0.0, 'snih': 0.0, 'mlha': 0.9, 'jasno': 0.75}, {'dest': None, 'snih': None, 'mlha': None, 'jasno': None}])
+pocasi_json = {'probehle': [{'cas': P_iso(utc(2026, 11, 29, 23) + timedelta(hours=i + 1)), 'srazky': 0, 'snih': 0, 'mraky': 25, 'vid': 30000}
+                            for i in range(20)],
+               'hodiny': [{'cas': P_iso(utc(2026, 11, 29, 23) + timedelta(hours=i + 1)), 'srazky': 0, 'snih': 0, 'mraky': 75} for i in range(18, 30)]}
+pd = R.rysy_predpovedi_dnu(pocasi_json, [1] * 24)
+over('rysy předpovědi po pražských dnech, probehle mají přednost', (sorted(pd), pd['2026-11-30']['hodin'], pd['2026-11-30']['jasno'], pd['2026-12-01']['hodin']),
+     (['2026-11-30', '2026-12-01'], 24, 0.6667, 6))
+dny_posun = [{'den': f'2026-11-{i + 1:02d}', 'dest': 0.1, 'snih': 0.0, 'mlha': 0.0, 'jasno': 0.3,
+              'predpoved': {'dest': 0.15, 'snih': 0.0, 'mlha': None, 'jasno': 0.2}} for i in range(14)]
+over('posun předpovědi od 14 dnů (mlha bez předpovědi ne)', R.posun_predpovedi(dny_posun), {'dest': 0.05, 'snih': 0.0, 'jasno': -0.1})
+over('posun z méně dnů není', R.posun_predpovedi(dny_posun[:13]), None)
+vp = R.spocitej(TED, {}, navst, vypis_behu.get, cti, pocasi={'probehle': [
+    {'cas': P_iso(utc(2026, 11, 28, 23) + timedelta(hours=i + 1)), 'srazky': 2, 'snih': 0, 'mraky': 100} for i in range(24)]})
+over('k uloženému dni se přidá předpověď (29. 11. pršelo)', [(d['den'], (d.get('predpoved') or {}).get('dest')) for d in vp['dny']],
+     [('2026-11-27', None), ('2026-11-28', None), ('2026-11-29', 1.0)])
+
 print(f'Testy provozu a počasí: {ok} v pořádku, {len(chyby)} chyb.')
 if chyby:
     print('\n'.join(chyby))

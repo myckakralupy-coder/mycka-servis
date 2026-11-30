@@ -5,7 +5,8 @@ Spouští ho GitHub Actions každou hodinu (.github/workflows/data.yml). Bere je
   • model ALADIN po hodinách v nejbližším bodě sítě: teplota 2 m, srážky, sníh, oblačnost, vítr a nárazy,
     a když ji běh má, dohlednost v mlze (pro odhad provozu). Přednostně oblast CZ 1 km, když ji nenajde, tak
     Lambert 2,3 km. Nový běh modelu je 4× denně (00, 06, 12, 18 UTC); mezi běhy se hodiny převezmou z minulého
-    pocasi.json. Hodiny dneška, které už proběhly, zůstanou v „probehle“ (appka podle nich čistí tempo provozu).
+    pocasi.json. Hodiny od včerejší půlnoci, které už proběhly, zůstanou v „probehle“ (appka podle nich čistí tempo
+    provozu, scripts/provoz_pocasi.py z nich porovná předpověď s měřením).
   • výstrahy ČHMÚ (CAP) platné pro Kralupsko (ORP Kralupy nad Vltavou nebo celý Středočeský kraj),
   • naměřená teplota z nejbližší automatické stanice (10minutová data, ČHMÚ je zveřejňuje jednou za hodinu).
 Každá část je samostatná: když jedna selže, ostatní se zapíšou, z minula zůstane, co šlo, a chyba je v poli „chyby“.
@@ -173,6 +174,10 @@ def bod_z_gribu(cesta, lat=MISTO['lat'], lon=MISTO['lon']):
 def hodiny_z_rad(rady):
     """Řady veličin ({klíč: [(čas, hodnota)]}) → hodiny ve tvaru pocasi.json. Součty od začátku běhu → po hodinách."""
     podle = {k: dict(v) for k, v in rady.items()}
+    # Dohlednost má být v metrech; kdyby přišla v km (za 48 h nikdy nad 100), převede se.
+    vidy = [x for x in podle.get('vid', {}).values() if x is not None and math.isfinite(x)]
+    if vidy and max(vidy) <= 100:
+        podle['vid'] = {c: x * 1000 for c, x in podle['vid'].items()}
     casy = sorted(podle['t'])
     hodiny = []
     for i, cas in enumerate(casy):
@@ -235,9 +240,9 @@ def oriznout(hodiny, ted):
 
 
 def probehle_hodiny(ted, hodiny, minule):
-    """Hodiny dnešního pražského dne, které „hodiny“ už nemají (před hodinou zpět): z nového běhu, jinak z minula."""
-    dnes = ted.astimezone(PRAHA)
-    pulnoc = datetime(dnes.year, dnes.month, dnes.day, tzinfo=PRAHA).astimezone(timezone.utc)
+    """Hodiny od včerejší pražské půlnoci, které „hodiny“ už nemají (před hodinou zpět): z nového běhu, jinak z minula."""
+    vcera = ted.astimezone(PRAHA).date() - timedelta(days=1)
+    pulnoc = datetime(vcera.year, vcera.month, vcera.day, tzinfo=PRAHA).astimezone(timezone.utc)
     od = ted - timedelta(hours=1)
     vse = {}
     for h in ((minule or {}).get('probehle') or []) + ((minule or {}).get('hodiny') or []) + (hodiny or []):

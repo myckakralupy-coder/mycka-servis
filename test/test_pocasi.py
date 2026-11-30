@@ -69,6 +69,7 @@ rady = {
 }
 h = P.hodiny_z_rad(rady)
 over('dohlednost v m (na desítky), kde chybí, tam není', [x.get('vid') for x in h], [20120, 640, None])
+over('dohlednost v km se převede na m', [x.get('vid') for x in P.hodiny_z_rad({**rady, 'vid': [(c[0], 20.0), (c[1], 0.64)]})], [20000, 640, None])
 over('teplota v °C', [x['t'] for x in h], [-1.0, 0.5, -2.1])
 over('srážky po hodinách ze součtu od začátku běhu', [x['srazky'] for x in h], [0.0, 0.4, 0.0])
 over('sníh po hodinách (nejvýš srážky)', [x['snih'] for x in h], [0.0, 0.3, 0.0])
@@ -94,9 +95,11 @@ hod = lambda hh, t: {'cas': f'2026-11-30T{hh:02d}:00:00Z', 't': t}  # noqa: E731
 minule_p = {'probehle': [hod(0, 'stará'), hod(1, 'stará'), hod(2, 'stará')], 'hodiny': [hod(9, 'minule'), hod(10, 'minule'), hod(11, 'minule')]}
 novy_beh = [hod(6, 'nový'), hod(7, 'nový'), hod(10, 'nový'), hod(11, 'nový'), hod(12, 'nový')]
 pr = P.probehle_hodiny(TED, novy_beh, minule_p)   # 11:20 UTC = 12:20 SEČ, půlnoc SEČ = 23:00 UTC
-over('proběhlé: od půlnoci SEČ do hodiny zpět, nový běh má přednost', [(x['cas'][11:13], x['t']) for x in pr],
+over('proběhlé: do hodiny zpět, nový běh má přednost', [(x['cas'][11:13], x['t']) for x in pr],
      [('00', 'stará'), ('01', 'stará'), ('02', 'stará'), ('06', 'nový'), ('07', 'nový'), ('09', 'minule'), ('10', 'nový')])
-over('proběhlé: hodina končící o půlnoci patří včerejšku', P.probehle_hodiny(TED, [{'cas': '2026-11-29T23:00:00Z', 't': 1}], {}), [])
+over('proběhlé: od včerejší půlnoci SEČ (23:00 UTC předevčírem)', [x['cas'] for x in P.probehle_hodiny(TED, [
+    {'cas': '2026-11-28T23:00:00Z'}, {'cas': '2026-11-29T00:00:00Z'}, {'cas': '2026-11-29T23:00:00Z'}], {})],
+     ['2026-11-29T00:00:00Z', '2026-11-29T23:00:00Z'])
 over('proběhlé a ořezané hodiny na sebe navazují', (pr[-1]['cas'], P.oriznout(novy_beh, TED)[0]['cas']),
      ('2026-11-30T10:00:00Z', '2026-11-30T11:00:00Z'))
 

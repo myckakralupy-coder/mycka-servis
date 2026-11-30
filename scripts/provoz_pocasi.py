@@ -15,8 +15,10 @@ K počtu aut za den (navstevnost.json) se pak přizpůsobí model
     ln(aut) = a + b_volno·(pátek až neděle nebo svátek) + b_dest·déšť + b_snih·sníh + b_mlha·mlha + b_jasno·jasno
 
 s výchozími odhady (déšť ubírá nejvíc, sníh méně než déšť, mlha trochu, jasno přidává), které data postupně upřesní.
-Appka pak počítá odhad dne = úroveň × exp(Σ b·(rys z předpovědi − průměrný rys)). Úroveň je průměr posledních
+Appka pak počítá odhad dne = úroveň × exp(Σ b·(rys z předpovědi − posun − průměrný rys)). Úroveň je průměr posledních
 28 dnů očištěných o počasí. Ověření: každý z posledních dnů se odhadne jen z dnů před ním a porovná se skutečností.
+Ke každému dni se uloží i rysy z předpovědi ALADIN (pocasi.json, hodiny „probehle“); posun = o kolik předpověď
+v průměru ujíždí proti měření (od 14 dnů), appka o něj rysy z předpovědi opraví.
 
     python scripts/provoz_pocasi.py            # jen když přibyl den
     python scripts/provoz_pocasi.py --znovu    # spočítat znovu i dnes
@@ -34,6 +36,7 @@ import pocasi as P  # noqa: E402  (stahování, výpisy adresářů a tabulky Č
 KOREN = Path(__file__).resolve().parent.parent
 VYSTUP = KOREN / 'provoz_pocasi.json'
 NAVSTEVNOST = KOREN / 'navstevnost.json'
+POCASI_JSON = KOREN / 'pocasi.json'
 HODINOVA = f'{P.OPENDATA}/meteorology/climate/recent/data/1hour/'   # letošní měsíc po dnech, starší v MM/
 CERSTVA = f'{P.OPENDATA}/meteorology/climate/now/data/'             # poslední dny
 KRALUPY, RUZYNE = '0-203-0-11510', '0-20000-0-11518'
@@ -48,6 +51,7 @@ UROVEN_DNU = 28        # úroveň provozu z posledních čtyř týdnů očiště
 OVERENI_DNU = 60       # ověření na nejvýš 60 posledních dnech
 OVERENI_UCENI = 20     # každý ověřovaný den se odhadne aspoň z 20 dnů před ním
 MEZE = (0.2, 1.8)      # počasí a den v týdnu odhadem dne nepohnou pod pětinu ani nad 1,8násobek
+POSUN_DNU = 14         # posun předpovědi proti měření až z 14 dnů
 RYSY = ('volno', 'dest', 'snih', 'mlha', 'jasno')
 POCASI = ('dest', 'snih', 'mlha', 'jasno')
 # Výchozí odhad vlivu (ln aut na plnou jednotku rysu) a jeho nejistota. Pátek až neděle a svátky bývá víc aut.
@@ -145,10 +149,7 @@ def rysy_hodiny(m):
 
 def rysy_dnu(mereni, profil):
     """{den: {den, hodin, dest, snih, mlha, jasno}} – průměry hodin pražského dne vážené průběhem provozu."""
-    vahy = [max(0.0, float(x or 0)) for x in profil] if isinstance(profil, list) and len(profil) == 24 else [1.0] * 24
-    if not sum(vahy):
-        vahy = [1.0] * 24
-    soucty = {}
+    vahy, soucty = vahy_profilu(profil), {}
     for cas, m in mereni.items():
         mistni = (cas - timedelta(hours=1)).astimezone(PRAHA)
         r = rysy_hodiny(m)
@@ -161,6 +162,61 @@ def rysy_dnu(mereni, profil):
                 s[k][1] += vahy[mistni.hour]
     return {den: {'den': den, 'hodin': s['hodin'], **{k: round(s[k][0] / s[k][1], 4) if s[k][1] else None for k in POCASI}}
             for den, s in soucty.items()}
+
+
+def vahy_profilu(profil):
+    vahy = [max(0.0, float(x or 0)) for x in profil] if isinstance(profil, list) and len(profil) == 24 else [1.0] * 24
+    return vahy if sum(vahy) else [1.0] * 24
+
+
+def rysy_hodiny_predpovedi(h):
+    """Rysy jedné hodiny předpovědi (pocasi.json) – stejně jako appka (js/logika.js rysyHodiny)."""
+    def cislo(x):
+        try:
+            x = float(x)
+            return x if math.isfinite(x) else None
+        except (TypeError, ValueError):
+            return None
+    srazky, snih, vid, mraky = (cislo(h.get(k)) for k in ('srazky', 'snih', 'vid', 'mraky'))
+    pada = (srazky or 0) >= 0.1
+    snezi = pada and (snih or 0) >= 0.5 * srazky
+    return {
+        'dest': None if srazky is None else 0.0 if snezi else min(1.0, max(0.0, srazky) / DEST_PLNY_MM),
+        'snih': None if srazky is None else 1.0 if snezi else 0.0,
+        'mlha': 0.0 if pada else None if vid is None else max(0.0, 1 - vid / 1000 / MLHA_KM),
+        'jasno': None if mraky is None else 1 - min(100.0, max(0.0, mraky)) / 100,
+    }
+
+
+def rysy_predpovedi_dnu(pocasi, profil):
+    """{den: {hodin, dest, snih, mlha, jasno}} z hodin předpovědi (probehle + hodiny), vážené průběhem provozu."""
+    vahy, soucty, videno = vahy_profilu(profil), {}, set()
+    for h in ((pocasi or {}).get('probehle') or []) + ((pocasi or {}).get('hodiny') or []):
+        cas = P.z_iso(h.get('cas')) if isinstance(h, dict) else None
+        if not cas or cas in videno:
+            continue
+        videno.add(cas)
+        mistni = (cas - timedelta(hours=1)).astimezone(PRAHA)
+        r = rysy_hodiny_predpovedi(h)
+        s = soucty.setdefault(mistni.date().isoformat(), {'hodin': 0, **{k: [0.0, 0.0] for k in POCASI}})
+        s['hodin'] += 1
+        for k in POCASI:
+            if r[k] is not None:
+                s[k][0] += vahy[mistni.hour] * r[k]
+                s[k][1] += vahy[mistni.hour]
+    return {den: {'hodin': s['hodin'], **{k: round(s[k][0] / s[k][1], 4) if s[k][1] else None for k in POCASI}}
+            for den, s in soucty.items()}
+
+
+def posun_predpovedi(dny):
+    """O kolik rysy z předpovědi v průměru ujíždí proti měření (stejné dny), až od 14 dnů; jinak None."""
+    vysledek = {}
+    for k in POCASI:
+        rozdily = [d['predpoved'][k] - d[k] for d in dny if not d.get('neuplny') and d.get(k) is not None
+                   and (d.get('predpoved') or {}).get(k) is not None]
+        if len(rozdily) >= POSUN_DNU:
+            vysledek[k] = round(sum(rozdily) / len(rozdily), 4)
+    return vysledek or None
 
 
 def stahni_rysy(dny, profil, vypis=P.odkazy, cti=P.stahni):
@@ -287,7 +343,7 @@ def spoj(navstevnost, pocasi_dnu):
 
 
 # ---------- Hlavní běh ----------
-def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False):
+def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False, pocasi=None):
     """Nový obsah provoz_pocasi.json, nebo None, když dnes už spočítaný je a nový den nepřibyl."""
     dnes = ted.astimezone(PRAHA).date()
     ulozene = {d['den']: d for d in (minule or {}).get('dny') or [] if d.get('den')}
@@ -300,9 +356,13 @@ def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False
     if chybi:
         try:
             nove, nenalezeno = stahni_rysy(chybi, (navstevnost or {}).get('hodiny'), vypis, cti)
+            z_predpovedi = rysy_predpovedi_dnu(pocasi, (navstevnost or {}).get('hodiny'))
             for d in chybi:
                 r = nove.get(d.isoformat())
                 if r and r['hodin'] >= MIN_HODIN:
+                    p = z_predpovedi.get(r['den'])
+                    if p and p['hodin'] >= 20 and all(p[k] is not None for k in ('dest', 'snih', 'jasno')):
+                        r = {**r, 'predpoved': p}
                     ulozene[r['den']] = r
                 elif (dnes - d).days > 3:   # starší den bez dat ČHMÚ už se znovu nezkouší
                     ulozene[d.isoformat()] = {**(r or {'den': d.isoformat(), 'hodin': 0}), 'neuplny': True}
@@ -324,6 +384,7 @@ def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False
         'uroven': round(zaklad, 1) if zaklad else None, 'uroven_dnu': min(UROVEN_DNU, len(dny)),
         'sigma': round(model['sigma'], 3) if model['sigma'] else None, 'dnu': len(dny),
         'meze': list(MEZE), 'dest_plny_mm': DEST_PLNY_MM, 'mlha_km': MLHA_KM,
+        'posun_predpovedi': posun_predpovedi(list(ulozene.values())),
         'overeni': overeni(dny), 'definice': DEFINICE, 'chyby': chyby,
         'dny': sorted(ulozene.values(), key=lambda d: d['den'])[-400:],
     }
@@ -336,7 +397,11 @@ def main(argv):
     except Exception:
         minule = {}
     navstevnost = json.loads(NAVSTEVNOST.read_text(encoding='utf-8'))
-    vysledek = spocitej(ted, minule, navstevnost, znovu='--znovu' in argv)
+    try:
+        pocasi = json.loads(POCASI_JSON.read_text(encoding='utf-8'))
+    except Exception:
+        pocasi = None
+    vysledek = spocitej(ted, minule, navstevnost, znovu='--znovu' in argv, pocasi=pocasi)
     if vysledek is None:
         print('provoz_pocasi.json: dnes už spočítané, nový den nepřibyl')
         return

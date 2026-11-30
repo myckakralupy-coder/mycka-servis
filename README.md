@@ -67,6 +67,8 @@ Karta Provoz odhaduje, kolik aut dnes přijede. Ráno vychází z běžného dne
 - `scripts/provoz_pocasi.py` koeficienty každý den přepočítá z hodinových měření ČHMÚ (srážky Kralupy, jev, dohlednost
   a oblačnost Ruzyně) a aut z kamer. Výchozí odhady (déšť ubírá nejvíc, sníh méně než déšť, mlha trochu, jasno přidává)
   data postupně přepíšou; znaménka se hlídají. Ověření: každý z posledních dnů se odhadne jen z dnů před ním.
+- Ke každému dni se uloží i rysy z předpovědi ALADIN (proběhlé hodiny v `pocasi.json`). Od 14 dnů se spočítá, o kolik
+  předpověď proti měření v průměru ujíždí (třeba víc mraků), a appka o to rysy z předpovědi opraví.
 
 Listopad 2026 (60 dnů): déšť −1,69, sníh −0,74, mlha −0,94, jasno +0,40, pátek až neděle a svátky +0,19.
 Celý den deště ×0,2 (mez), zataženo ×0,9, jasno ×1,3. Na 40 dnech ověření průměrná chyba odhadu dne 10 aut místo 16.

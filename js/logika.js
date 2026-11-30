@@ -1440,6 +1440,7 @@ export const KALIBRACE_PLATI_DNI = 14;
 /**
  * Korekce odhadu dne podle počasí z předpovědi a dne v týdnu (model z provoz_pocasi.json):
  *   faktor = exp(Σ koef·(rys − střed)) v mezích, kde rysy jsou volno (pátek až neděle, svátek), déšť, sníh, mlha, jasno.
+ * Rysy z předpovědi se nejdřív opraví o posun předpovědi proti měření (posun_predpovedi, když už je spočítaný).
  * Bez předpovědi se počítá s průměrným počasím. Starý model (víc než 14 dní) se nepoužije.
  * vrací { zaklad (aut za běžný den), kDen, kZatim, kZbytek, vlivy: [{ klic, nazev, ikona, procenta }],
  *         pocasiProcenta (počasí celkem proti běžnému dni), pocasi (je předpověď), chyba, chybaBez, dnuOvereni } nebo null.
@@ -1453,7 +1454,10 @@ export function korekceProvozu({ kalibrace, pocasi, profil, den, cas, ted = new 
   const stred = (k) => Number(kal.stred[k]) || 0;
   const [dolni, horni] = Array.isArray(kal.meze) && kal.meze.length === 2 ? kal.meze.map(Number) : [0.2, 1.8];
   const volno = jeVolno(den) ? 1 : 0;
-  const rysy = rysyPocasiDne(pocasi, profil, den, cas, { destPlnyMm: kal.dest_plny_mm, mlhaKm: kal.mlha_km });
+  const posun = (k) => Number(kal.posun_predpovedi?.[k]) || 0;
+  const opravit = (r) => (r ? Object.fromEntries(RYSY_POCASI.map((k) => [k, r[k] == null ? null : r[k] - posun(k)])) : null);
+  const surove = rysyPocasiDne(pocasi, profil, den, cas, { destPlnyMm: kal.dest_plny_mm, mlhaKm: kal.mlha_km });
+  const rysy = { zatim: opravit(surove.zatim), zbytek: opravit(surove.zbytek), den: opravit(surove.den) };
   const ln = (r) => koef('volno') * (volno - stred('volno')) + RYSY_POCASI.reduce((a, k) => a + koef(k) * ((r?.[k] ?? stred(k)) - stred(k)), 0);
   const faktor = (r) => Math.min(horni, Math.max(dolni, Math.exp(ln(r))));
   const kDen = faktor(rysy.den);

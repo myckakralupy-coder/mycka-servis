@@ -269,6 +269,10 @@ const jasny = korekceProvozu({ kalibrace: KAL, pocasi: { hodiny: hodinyDne(28, {
 over('jasná sobota: víc aut', [Math.round(jasny.kDen * 100), jasny.vlivy.find((v) => v.klic === 'jasno').nazev, jasny.vlivy[0].nazev, jasny.pocasiProcenta],
   [164, 'jasno', 'pátek až neděle', 49]);
 over('bez předpovědi počasí celkem neznámé', bezPocasi.pocasiProcenta, null);
+const sPosunem = korekceProvozu({ kalibrace: { ...KAL, posun_predpovedi: { jasno: -0.2 } }, pocasi: { hodiny: hodinyDne(28, { srazky: 0, snih: 0, mraky: 0, vid: 30000 }) },
+  profil: null, den: '2026-11-28', cas: '07:00', ted: TED_K });
+over('posun předpovědi: model hlásí méně jasna, než bývá → jasno se opraví nahoru', sPosunem.vlivy.find((v) => v.klic === 'jasno').procenta,
+  Math.round((Math.exp(0.4 * (1.2 - 0.281)) - 1) * 100));
 over('starý model (přes 14 dní) se nepoužije', korekceProvozu({ kalibrace: KAL, den: '2026-12-20', cas: '07:00', ted: new Date('2026-12-20T06:00:00Z') }), null);
 over('bez modelu žádná korekce', [korekceProvozu({ kalibrace: null, den: '2026-11-30' }), korekceProvozu({ kalibrace: { ...KAL, uroven: null }, den: '2026-11-30' })], [null, null]);
 const rovne = Array(24).fill(1);
