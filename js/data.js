@@ -626,6 +626,13 @@ function supabaseData({ url, klic }) {
   // Propojení s webem: klíč se uloží do trezoru v databázi (Vault), appka ho zpátky nikdy nedostane.
   d.nastavPropojeniWebu = (hlavicka) => sb.rpc('nastav_propojeni_webu', { hlavicka });
   d.stavPropojeniWebu = () => sb.rpc('stav_propojeni_webu', {});
+  // Přihlášení do správy webu a Klubu bez hesla (Michal 30. 11.): server webu token ověří u Supabase a zeptá se je_spravce().
+  // tokenHned vrací token jen bez čekání (do konce platnosti zbývá přes minutu), ať se okno otevře ještě v rámci klepnutí.
+  d.tokenHned = () => {
+    const r = sb.relace();
+    return r && r.access_token && r.expires_at - 60 > Date.now() / 1000 ? r.access_token : null;
+  };
+  d.tokenProWeb = () => sb.token();
   d.ulozPlan = (plan) => sb.insert('plan', plan, { upsert: true, naKonfliktu: 'id' });
   d.upravOsobu = (id, zmeny) => sb.update('osoba', `id=eq.${id}`, zmeny);
   d.pridatOsobu = (o) => sb.funkce('sprava-lidi', { akce: 'pridat', ...o });

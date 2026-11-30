@@ -16,14 +16,53 @@ export async function obrazovkaSprava(ctx, zalozka = 'lide') {
       pruhUkazky(ctx),
       h('nav', { class: 'zalozky' }, [['lide', 'Lidé'], ['nastaveni', 'Nastavení']].map(([z, t]) =>
         h('a', { href: `#/sprava/${z}`, class: z === zalozka ? 'aktivni' : '' }, t))),
-      tlacitkoSpravyKlubu(),
+      tlacitkoSpravyKlubu(ctx),
       obsah));
 }
 
 // Správa webu a aplikace Myčka Klub (členové, kupóny, dárky, akce, web) běží na serveru webu (Michal 30. 11.).
 export const SPRAVA_KLUBU = 'https://api.myckakralupy.cz/admin#klub';
-export function tlacitkoSpravyKlubu() {
-  return h('a', { class: 'tl svetle velke plne sprava-klubu', href: SPRAVA_KLUBU, target: '_blank', rel: 'noopener' },
+// Přihlášení do ní účtem z appky (Michal 30. 11.: „propoj administraci s mým účtem“): appka pošle POSTem svůj token,
+// server webu ho ověří u Supabase a správce pustí bez hesla. Bez Supabase (ukázka) zůstane obyčejný odkaz s heslem.
+export const SSO_SPRAVY = 'https://api.myckakralupy.cz/admin/sso';
+export function otevriSpravuKlubu(ctx, e) {
+  const d = ctx.data;
+  if (!d.tokenProWeb) return; // ukázka: odkaz se otevře normálně
+  e.preventDefault();
+  const odeslat = (token, cil) => {
+    const f = document.createElement('form');
+    f.method = 'POST';
+    f.action = SSO_SPRAVY;
+    f.target = cil;
+    f.rel = 'noopener';
+    f.style.display = 'none';
+    for (const [name, value] of [['token', token], ['next', '/admin#klub']]) {
+      const i = document.createElement('input');
+      i.type = 'hidden';
+      i.name = name;
+      i.value = value;
+      f.appendChild(i);
+    }
+    document.body.appendChild(f);
+    f.submit();
+    f.remove();
+  };
+  const hned = d.tokenHned();
+  if (hned) return odeslat(hned, '_blank');
+  // token se musí obnovit: okno otevřít hned (ještě v rámci klepnutí), formulář pak pošle do něj
+  const okno = window.open('', 'sprava-klubu');
+  d.tokenProWeb()
+    .then((t) => {
+      if (!t) throw new Error('bez přihlášení');
+      odeslat(t, okno ? 'sprava-klubu' : '_self');
+    })
+    .catch(() => {
+      if (okno) okno.location.href = SPRAVA_KLUBU;
+      else window.open(SPRAVA_KLUBU, '_blank', 'noopener');
+    });
+}
+export function tlacitkoSpravyKlubu(ctx) {
+  return h('a', { class: 'tl svetle velke plne sprava-klubu', href: SPRAVA_KLUBU, target: '_blank', rel: 'noopener', onclick: (e) => otevriSpravuKlubu(ctx, e) },
     '🎁 Správa Myčka Klubu a webu ↗');
 }
 

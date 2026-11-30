@@ -106,6 +106,7 @@ export function klient(url, klic) {
 
   return {
     relace: () => relace,
+    token: () => token(), // platný přihlašovací token (případně obnovený), např. pro přihlášení do správy webu
     async prihlasit(email, heslo) {
       nastavRelaci(await auth('token?grant_type=password', { email: email.trim().toLowerCase(), password: heslo }));
       return relace.user;

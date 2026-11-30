@@ -4,7 +4,7 @@ import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zasobaDilu, formatTeplota, formatRozsah, pridejDny, okamzikVPraze } from '../logika.js';
 import { nactiSud, kratkyRecept } from './rim_sud.js';
 import { kdyDen } from './kalendar.js';
-import { SPRAVA_KLUBU } from './sprava.js';
+import { SPRAVA_KLUBU, otevriSpravuKlubu } from './sprava.js';
 import { nabizetInstalaci, instalovat } from '../instalace.js';
 
 const litru = (x) => `${String(x).replace('.', ',')} l`;
@@ -58,6 +58,7 @@ export async function obrazovkaVice(ctx) {
         dlazdice.map(([odkaz, ikona, nazev, popis, barva]) => h('a', {
           class: `vice-dlazdice ${barva}`, href: odkaz,
           ...(odkaz.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {}), // správa Klubu na serveru webu
+          ...(odkaz === SPRAVA_KLUBU ? { onclick: (e) => otevriSpravuKlubu(ctx, e) } : {}), // přihlásí účtem z appky
         },
           h('span', { class: 'vice-ikona', 'aria-hidden': 'true' }, ikona),
           h('span', { class: 'vice-text' }, h('b', null, nazev), h('span', null, popis)),
