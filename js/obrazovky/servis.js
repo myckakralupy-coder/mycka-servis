@@ -1,8 +1,8 @@
 // Servis: co je k řešení, závady a úkoly, servisní kniha, plány. Zápis úkonu a nahlášení závady.
-import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
+import { h, ikona, panel, toast, vyber, fotky, prazdne, potvrd } from '../ui.js';
 import {
   kReseni, bezDiakritiky, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
-  posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti,
+  posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti, dnesISO,
 } from '../logika.js';
 import {
   hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
@@ -202,6 +202,26 @@ function hlaseniZakaznika(ctx, u) {
   return blok;
 }
 
+/**
+ * Hlášení zákazníka na serveru webu (aplikace Klub nebo web): odkud, fotka a co bude s odměnou.
+ * Odměna (kupón) jde zákazníkovi sama, když úkol dáš Vyřešeno nebo Čeká na díly; „Nebyla to závada“ ji zruší.
+ */
+function hlaseniNaWebu(ctx, u) {
+  if (!u.od_zakaznika || ctx.nahled || !ctx.data.hlaseniWebu) return null;
+  const blok = h('div', { class: 'hlaseni-web' }, h('p', { class: 'vedlejsi' }, 'Načítám hlášení z webu…'));
+  const kdy = (ts) => `${formatDatum(dnesISO(new Date(ts)))} v ${formatCas(ts)}`;
+  ctx.data.hlaseniWebu(u.id).then((j) => {
+    const xs = j.hlaseni || [];
+    if (!xs.length) { blok.remove(); return; }
+    blok.replaceChildren(...xs.map((x) => h('p', null,
+      h('b', null, `Hlášení č. ${x.id}`), ` · ${x.odkud} · ${kdy(x.at)}`, h('br'),
+      x.kdo ? [x.kdo, x.clen ? ` · člen Klubu č. ${x.clen}` : '', h('br')] : null,
+      x.foto ? [h('a', { href: x.foto, target: '_blank', rel: 'noopener' }, '📷 Fotka od zákazníka'), h('br')] : null,
+      h('span', { class: 'odmena' }, `🎁 Odměna: ${x.odmena}`))));
+  }).catch((e) => blok.replaceChildren(h('p', { class: 'vedlejsi' }, `Hlášení z webu se nenačetlo: ${e.message || e}`)));
+  return blok;
+}
+
 export async function detailUkolu(ctx, u) {
   const odstavky = await ctx.data.odstavky().catch(() => []);
   const nahledy = h('div', { class: 'foto-nahled' });
@@ -215,6 +235,7 @@ export async function detailUkolu(ctx, u) {
     obsah: (zavrit) => h('div', null,
       u.popis ? h('p', { style: { whiteSpace: 'pre-wrap', marginTop: 0 } }, u.popis) : null,
       hlaseniZakaznika(ctx, u),
+      hlaseniNaWebu(ctx, u),
       nahledy,
       tlacitkaZavady(ctx, u, odstavky, zavrit),
       h('div', { class: 'mezera' }),
@@ -222,13 +243,25 @@ export async function detailUkolu(ctx, u) {
       h('div', { class: 'mezera' }),
       h('div', { class: 'tlacitka' },
         h('button', { class: 'tl svetle', onclick: () => zavrit('dily') }, u.stav === 'ceka_na_dily' ? 'Díly dorazily' : 'Čeká na díly'),
-        h('button', { class: 'tl svetle', onclick: () => zavrit('urgentni') }, u.urgentni ? 'Není urgentní' : 'Urgentní'))),
+        h('button', { class: 'tl svetle', onclick: () => zavrit('urgentni') }, u.urgentni ? 'Není urgentní' : 'Urgentní')),
+      u.od_zakaznika && !ctx.nahled && ctx.data.hlaseniWebu && u.stav !== 'hotovo' ? [
+        h('div', { class: 'mezera' }),
+        h('button', { class: 'tl svetle plne', onclick: () => zavrit('bez_zavady') }, '🚫 Nebyla to závada'),
+      ] : null),
   });
   try {
     if (akce?.vypnout) { if (await vypnout(ctx, akce.vypnout, { ukol: u })) ctx.obnov(); return; }
     if (akce?.zapnout) { if (await zapnout(ctx, akce.zapnout)) ctx.obnov(); return; }
     if (akce === 'dily') await ctx.data.zmenUkol(u.id, { stav: u.stav === 'ceka_na_dily' ? 'otevreno' : 'ceka_na_dily' });
     if (akce === 'urgentni') await ctx.data.zmenUkol(u.id, { urgentni: !u.urgentni });
+    if (akce === 'bez_zavady') {
+      const ano = await potvrd('Nebyla to závada?', 'Hlášení zákazníka se uzavře bez odměny a úkol se zavře. Na webu se neukáže jako závada.',
+        { ano: 'Nebyla to závada', nebezpecne: true });
+      if (!ano) return;
+      await ctx.data.hlaseniWebu(u.id, 'bez_zavady');   // nejdřív web (bez signálu nebo u potvrzené závady skončí chybou)
+      await ctx.data.zmenUkol(u.id, { stav: 'hotovo' });
+      toast('Zavřeno: nebyla to závada, zákazník odměnu nedostane.');
+    }
     if (akce === 'vyreseno') {
       if (!await vyresit(ctx, u)) return;
       // Vyřešená závada: zařízení, které kvůli ní bylo mimo provoz, rovnou zapnout.

@@ -20,6 +20,8 @@ const uloz = (klic, hodnota) => { try { localStorage.setItem(klic, JSON.stringif
 const nacti = (klic, vychozi = null) => { try { return JSON.parse(localStorage.getItem(klic)) ?? vychozi; } catch { return vychozi; } };
 
 export { ChybaSite, ChybaApi };
+// Server webu a aplikace Myčka Klub: hlášení zákazníků k úkolům (odměna, Nebyla to závada)
+export const WEB_HLASENI = 'https://api.myckakralupy.cz/api/servis/ukol';
 
 // Nahlížecí a dočasné přístupy: co říct na přihlášení, proč appka nepustí dál.
 const ZPRAVA_CEKA = 'Tvoje žádost o přístup ještě čeká na schválení. Jakmile ji Michal schválí, přihlásíš se tady svým e-mailem a heslem.';
@@ -663,6 +665,23 @@ function supabaseData({ url, klic }) {
     return r && r.access_token && r.expires_at - 60 > Date.now() / 1000 ? r.access_token : null;
   };
   d.tokenProWeb = () => sb.token();
+  // Hlášení zákazníka na serveru webu k úkolu: odkud, fotka a co bude s odměnou; akce „bez_zavady“ = Nebyla to závada
+  // (Michal 30. 11.: „musí to být se servisem lépe provázané“). Server ověří token u Supabase, kontakt dá jen správci.
+  d.hlaseniWebu = async (ukol, akce = null) => {
+    const token = await sb.token();
+    if (!token) throw new ChybaApi('Nejsi přihlášený.', 401);
+    let r;
+    try {
+      r = await fetch(WEB_HLASENI, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(akce ? { ukol, akce } : { ukol }),
+      });
+    } catch { throw new ChybaSite(); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new ChybaApi(j.error || `Server webu neodpověděl (${r.status}).`, r.status);
+    return j;
+  };
   d.ulozPlan = (plan) => sb.insert('plan', plan, { upsert: true, naKonfliktu: 'id' });
   d.upravOsobu = (id, zmeny) => sb.update('osoba', `id=eq.${id}`, zmeny);
   d.pridatOsobu = (o) => sb.funkce('sprava-lidi', { akce: 'pridat', ...o });
@@ -1138,6 +1157,21 @@ function ukazkaData(config) {
   d.zakaznickaHlaseni = async () => st.ukoly.filter((u) => u.od_zakaznika && u.stav !== 'hotovo')
     .sort((a, b) => (a.zalozeno < b.zalozeno ? 1 : -1));
   d.hlaseniKUkolu = async (id) => (d.ja?.role === 'spravce' ? st.hlaseni.filter((x) => x.ukol_id === id) : []);
+  // Ukázka: jak vypadá hlášení zákazníka ze serveru webu (odměna, Nebyla to závada) – nic se nikam neposílá.
+  d.hlaseniWebu = async (ukol, akce = null) => {
+    const u = st.ukoly.find((x) => x.id === ukol);
+    if (!u || !u.od_zakaznika) return { ok: true, hlaseni: [] };
+    if (akce === 'bez_zavady') return { ok: true, rejected: 1 };
+    const sp = d.ja?.role === 'spravce';
+    return {
+      ok: true,
+      spravce: sp,
+      hlaseni: [{
+        id: 1, at: u.zalozeno, odkud: 'aplikace Klub', stav: 'Čeká na ověření', kdo: sp ? 'Jana Ukázková, ukazka@example.com' : '',
+        clen: sp ? '000042' : '', foto: '', odmena: 'kupón na mytí 2:20 min se pošle sám, až dáš Vyřešeno nebo Čeká na díly', neovereno: true,
+      }],
+    };
+  };
   d.nahlasitZavadu = async ({ popis, misto = null, kontakt = null }) => {
     const text = String(popis || '').replace(/[ \t]+/g, ' ').trim();
     if (text.length < 3) chyba('Napište prosím, co nefunguje.');

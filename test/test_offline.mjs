@@ -127,5 +127,32 @@ const kopie = [...uloziste.keys()].filter((k) => k.startsWith('mycka.cache.rutin
 over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.includes('mycka.cache.rutina.2026-12-01'), kopie.includes('mycka.cache.rutina.2026-12-10')],
   [8, false, true]);
 
+// 9) Hlášení zákazníka na serveru webu (odměna, Nebyla to závada): token v hlavičce, chyby serveru česky, bez signálu nic.
+const puvodniFetch = globalThis.fetch;
+const web = [];
+let webOdpoved = { status: 200, telo: { ok: true, hlaseni: [{ id: 12 }] } };
+globalThis.fetch = async (adresa, moznosti = {}) => {
+  if (String(adresa).startsWith('https://api.myckakralupy.cz/')) {
+    if (!signal) throw new TypeError('Failed to fetch');
+    web.push({ adresa: String(adresa), auth: moznosti.headers?.Authorization, telo: JSON.parse(moznosti.body) });
+    return new Response(JSON.stringify(webOdpoved.telo), { status: webOdpoved.status, headers: { 'Content-Type': 'application/json' } });
+  }
+  return puvodniFetch(adresa, moznosti);
+};
+const info = await d.hlaseniWebu('u1');
+over('hlášení z webu: adresa, token a úkol', [web[0].adresa, web[0].auth, web[0].telo], ['https://api.myckakralupy.cz/api/servis/ukol', 'Bearer t', { ukol: 'u1' }]);
+over('hlášení z webu: odpověď', info.hlaseni[0].id, 12);
+webOdpoved = { status: 409, telo: { ok: false, error: 'Hlášení č. 3 už je potvrzené jako skutečná závada.' } };
+let e9 = null;
+try { await d.hlaseniWebu('u1', 'bez_zavady'); } catch (e) { e9 = [e.name, e.message, e.status]; }
+over('Nebyla to závada u potvrzené: chyba serveru česky', e9, ['ChybaApi', 'Hlášení č. 3 už je potvrzené jako skutečná závada.', 409]);
+over('Nebyla to závada: akce v těle', web[1].telo, { ukol: 'u1', akce: 'bez_zavady' });
+signal = false;
+e9 = null;
+try { await d.hlaseniWebu('u1', 'bez_zavady'); } catch (e) { e9 = e.name; }
+over('bez signálu Nebyla to závada nejde (úkol se nezavře)', e9, 'ChybaSite');
+signal = true;
+globalThis.fetch = puvodniFetch;
+
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;
