@@ -250,7 +250,7 @@ function nastaveni(ctx) {
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Zimní položky v Denní rutině ❄️'), zima.uzel,
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
           'Podlahové topení a posyp. „Když má mrznout“ = ukážou se, když má během příštích 24 hodin mrznout '
-          + '(0 °C a méně podle předpovědi ČHMÚ nebo kamer). Jednou ukázané zůstanou do konce dne.')),
+          + '(0 °C a méně podle předpovědi ČHMÚ nebo hodinového počasí z přehledu kamer). Jednou ukázané zůstanou do konce dne.')),
       h('div', { class: 'oddelovac' }),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Upozornit na servis dopředu'), blizi.uzel),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Dny odečtu motohodin (připomínka)'), odecet.uzel),

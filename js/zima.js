@@ -51,7 +51,7 @@ const kdy = (ts) => {
 /** Proč jsou v rutině zimní položky – krátká věta do pruhu nad rutinou (null = nic neukazovat). */
 export function popisZimy(z) {
   if (!z?.zima) return null;
-  if (z.duvod === 'kamery') return `Mrzne, venku je ${formatTeplota(z.teplota)}. Proto jsou v rutině zimní položky ❄️.`;
+  if (z.duvod === 'kamery') return `Podle počasí teď mrzne (${formatTeplota(z.teplota)}). Proto jsou v rutině zimní položky ❄️.`;
   if (z.duvod === 'predpoved') {
     return `Do 24 hodin má mrznout${z.min ? `, nejníž ${formatTeplota(z.min.t)} ${kdy(z.min.cas)}` : ''}. Proto jsou v rutině zimní položky ❄️.`;
   }

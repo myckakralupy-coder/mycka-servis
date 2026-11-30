@@ -15,11 +15,13 @@ export function zapomenHlaskyPosypu(ctx) {
   for (const d of DUVODY) { try { localStorage.removeItem(klic(ctx, d)); } catch { /* bez úložiště */ } }
 }
 
+// Sníh a teplota z přehledu kamer nejsou měřené na myčce: MyckaCam je bere po hodinách z Open-Meteo
+// (model pro Kralupy, ne stanice). Proto „podle počasí“, ne „podle kamer“ ani „venku je“.
 function proc(p) {
   if (p.duvod === 'snezi') {
-    return `Podle kamer sněží${p.snih ? ` (${cislo(p.snih)} cm/h)` : ''}${p.mrzne ? ` a mrzne, ${stupne(p.teplota)}` : ''}.`;
+    return `Podle počasí sněží${p.snih ? ` (${cislo(p.snih)} cm/h)` : ''}${p.mrzne ? ` a mrzne, ${stupne(p.teplota)}` : ''}.`;
   }
-  return `Mrzne, venku je ${stupne(p.teplota)}.`;
+  return `Podle počasí mrzne, ${stupne(p.teplota)}.`;
 }
 
 /** Data můžou dorazit dřív, než je úvod na obrazovce – upozornění počká (nejvýš 5 s), jinak se nezobrazí. */

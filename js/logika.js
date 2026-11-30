@@ -622,7 +622,10 @@ export function nazevZHlaseni(popis) {
   return prvni.length > 80 ? `${prvni.slice(0, 79).trimEnd()}…` : prvni;
 }
 
-/** Počasí z přehledu kamer (MyckaCam /api/stav → pocasi), jen čerstvé (do 3 h): { snezi, snih, teplota } nebo null. */
+/**
+ * Počasí z přehledu kamer (MyckaCam /api/stav → pocasi), jen čerstvé (do 3 h): { snezi, snih, teplota } nebo null.
+ * Pozor: kamery nic neměří – MyckaCam bere počasí po hodinách z Open-Meteo (model pro Kralupy, ne stanice).
+ */
 export function pocasiZKamer(p, ted = new Date()) {
   if (!p || (p.cas && (stariOdectu(p.cas, ted) ?? 0) > 180)) return null;
   return { snezi: Boolean(p.snezi), snih: p.snih || 0, teplota: Number.isFinite(p.teplota) ? p.teplota : null };
