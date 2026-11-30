@@ -2,7 +2,7 @@
 import { h, panel, toast, vyber, potvrd } from '../ui.js';
 import {
   formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum, OBLASTI, PLATNOSTI, PLATNOSTI_BRIGADY, platnostDo, skoncilPristup, datumPristupu,
-  dnesISO, bezHesla, prodlouzit, PRODLOUZENI, volbaProDen, konecPristupu, okamzikVPraze,
+  dnesISO, bezHesla, prodlouzit, PRODLOUZENI, volbaProDen, konecPristupu, okamzikVPraze, jeNocniKlid,
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
 import { zkontrolujHlaseni } from './hlaseni.js';
@@ -530,12 +530,23 @@ function nastaveni(ctx) {
     { vybrane: [['vzdy', 'nikdy'].includes(n.zimni_rutina) ? n.zimni_rutina : 'auto'], jednaJedina: true });
   zima.uzel.addEventListener('change', () => ulozit('zimni_rutina', zima.hodnoty()[0]));
   // Noční klid (Michal 30. 11.): hlášky o sněhu, posypu a od zákazníků v noci nevyskakují ani nevibrují.
+  // Volí se po půl hodinách: začátek 16:00–23:30, konec 4:00–10:00.
   const klid = { od: '20:00', do: '07:00', ...(n.nocni_klid || {}) };
-  const klidOd = vyber([['19:00', '19:00'], ['20:00', '20:00'], ['21:00', '21:00'], ['22:00', '22:00']], { vybrane: [klid.od], jednaJedina: true });
-  const klidDo = vyber([['05:00', '5:00'], ['06:00', '6:00'], ['07:00', '7:00'], ['08:00', '8:00']], { vybrane: [klid.do], jednaJedina: true });
-  const ulozKlid = () => ulozit('nocni_klid', { od: klidOd.hodnoty()[0] || klid.od, do: klidDo.hodnoty()[0] || klid.do });
-  klidOd.uzel.addEventListener('change', ulozKlid);
-  klidDo.uzel.addEventListener('change', ulozKlid);
+  const pulHodiny = (odH, doH) => Array.from({ length: (doH - odH) * 2 + 1 }, (_, i) => `${String(odH + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+  const vyberCasu = (casy, vybrany, popis) => h('select', { class: 'vstup', 'aria-label': popis },
+    [...new Set([...casy, vybrany])].sort().map((c) => h('option', { value: c, selected: c === vybrany }, c.replace(/^0/, ''))));
+  const klidOd = vyberCasu(pulHodiny(16, 23).concat('23:30'), klid.od, 'Noční klid od');
+  const klidDo = vyberCasu(pulHodiny(4, 10), klid.do, 'Noční klid do');
+  const klidStav = h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } });
+  const ukazKlid = () => {
+    const k = { od: klidOd.value, do: klidDo.value };
+    klidStav.textContent = `Klid platí každou noc ${k.od.replace(/^0/, '')}–${k.do.replace(/^0/, '')}.${jeNocniKlid(k) ? ' 🌙 Teď je klid.' : ''}`;
+    return k;
+  };
+  const ulozKlid = () => ulozit('nocni_klid', ukazKlid());
+  klidOd.addEventListener('change', ulozKlid);
+  klidDo.addEventListener('change', ulozKlid);
+  ukazKlid();
   const blizi = vyber([[3, '3 dny'], [7, '7 dní'], [14, '14 dní']], { vybrane: [Number(n.blizi_se_dni ?? 7)], jednaJedina: true });
   blizi.uzel.addEventListener('change', () => ulozit('blizi_se_dni', blizi.hodnoty()[0]));
   const limit = vyber([[6, '6 h'], [7, '7 h'], [8, '8 h'], [9, '9 h'], [10, '10 h']],
@@ -573,8 +584,10 @@ function nastaveni(ctx) {
           + '(0 °C a méně podle předpovědi ČHMÚ nebo hodinového počasí z přehledu kamer). Jednou ukázané zůstanou do konce dne.')),
       h('div', { class: 'oddelovac' }),
       h('div', { class: 'pole nocni-klid' }, h('div', { class: 'label' }, '🌙 Noční klid – hlášky nevyskakují'),
-        h('div', { class: 'tlumene', style: { fontSize: '.85rem', margin: '2px 0 6px' } }, 'Od'), klidOd.uzel,
-        h('div', { class: 'tlumene', style: { fontSize: '.85rem', margin: '8px 0 6px' } }, 'Do'), klidDo.uzel,
+        h('div', { class: 'trzby-dve-pole' },
+          h('label', { class: 'pole' }, h('span', { class: 'tlumene', style: { fontSize: '.85rem' } }, 'Od'), klidOd),
+          h('label', { class: 'pole' }, h('span', { class: 'tlumene', style: { fontSize: '.85rem' } }, 'Do'), klidDo)),
+        klidStav,
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
           'V noci nevyskočí hláška o sněhu, posypu ani o závadě od zákazníka a telefon nezavibruje. '
           + 'Karty na úvodu svítí dál potichu a hláška se ukáže ráno, když bude pořád potřeba.')),
