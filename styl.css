@@ -1289,3 +1289,11 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .bot-polozka-hlava span { color: var(--text2); font-size: .88rem; }
 .bot-polozka .tlacitka { margin-top: 8px; }
 .bot-polozka .foto-nahled { margin-top: 8px; }
+
+/* Nová verze appky (po nahrání změn) – nahoře, dokud ji neťukneš */
+.nova-verze {
+  position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 10px);
+  display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 999px;
+  background: var(--antracit); color: #fff; box-shadow: var(--stin-vyrazny); font-weight: 700; font-size: .92rem; white-space: nowrap;
+}
+.nova-verze .tl { min-height: 36px; padding: 0 16px; background: var(--zelena); color: #fff; border-radius: 999px; }

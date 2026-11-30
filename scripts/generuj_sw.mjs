@@ -49,7 +49,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(r.url);
   if (url.origin !== self.location.origin) return; // Supabase, kamery a ČHMÚ jdou rovnou na síť
 
-  const zeSite = fetch(r).then(async (odp) => {
+  // Vždy ověřit u serveru: GitHub Pages nechává soubory 10 minut v mezipaměti prohlížeče a appka by po nahrání
+  // nové verze ještě chvíli běžela ze staré (Michal 30. 11.: „mám to pořád po hodinách“). Nezměněný soubor = rychlá 304.
+  const zadost = r.mode === 'navigate' ? r : new Request(r.url, { cache: 'no-cache', credentials: 'same-origin' });
+  const zeSite = fetch(zadost).then(async (odp) => {
     if (odp.status === 200) await (await caches.open(CACHE)).put(r, odp.clone());
     return odp;
   });

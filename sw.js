@@ -1,7 +1,7 @@
 // Service worker servisní appky – appka se otevře i bez signálu. VYGENEROVÁNO scripts/generuj_sw.mjs, ručně neměnit.
 // Soubory appky: nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase, kamer a počasí se tu neukládají
 // (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = '3aab97901c59';
+const VERZE = '5118b9f91a51';
 const CACHE = `mycka-app-${VERZE}`;
 const SOUBORY = [
   "./",
@@ -74,7 +74,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(r.url);
   if (url.origin !== self.location.origin) return; // Supabase, kamery a ČHMÚ jdou rovnou na síť
 
-  const zeSite = fetch(r).then(async (odp) => {
+  // Vždy ověřit u serveru: GitHub Pages nechává soubory 10 minut v mezipaměti prohlížeče a appka by po nahrání
+  // nové verze ještě chvíli běžela ze staré (Michal 30. 11.: „mám to pořád po hodinách“). Nezměněný soubor = rychlá 304.
+  const zadost = r.mode === 'navigate' ? r : new Request(r.url, { cache: 'no-cache', credentials: 'same-origin' });
+  const zeSite = fetch(zadost).then(async (odp) => {
     if (odp.status === 200) await (await caches.open(CACHE)).put(r, odp.clone());
     return odp;
   });

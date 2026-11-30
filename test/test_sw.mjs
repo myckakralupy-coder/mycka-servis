@@ -30,10 +30,12 @@ const caches = {
 };
 let online = true;
 const zeSite = [];
+const rezimy = [];   // jak se ptal na server (cache: 'no-cache' = vždy ověřit novou verzi)
 async function fetchMock(r) {
   const url = typeof r === 'string' ? r : r.url;
   if (!online) throw new TypeError('Failed to fetch');
   zeSite.push(url);
+  rezimy.push(typeof r === 'string' ? null : r.cache);
   return new Response(`obsah ${url.replace(SCOPE, '')}`, { status: 200 });
 }
 
@@ -66,6 +68,7 @@ await udalost('activate');
 
 let odp = await udalost('fetch', { request: pozadavek('js/data.js') });
 over(odp && (await odp.text()) === 'obsah js/data.js', 'se signálem jde soubor ze sítě');
+over(rezimy[rezimy.length - 1] === 'no-cache', 'soubor appky se vždy ověří u serveru (žádná stará verze z mezipaměti)');
 
 online = false;
 odp = await udalost('fetch', { request: pozadavek('js/logika.js') });

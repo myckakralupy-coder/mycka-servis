@@ -246,5 +246,19 @@ setInterval(() => { if (document.visibilityState === 'visible' && data.ja) zkont
 })();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Nová verze appky: telefon ji hledá při každém návratu do appky a každých 30 minut. Jakmile se nainstaluje,
+  // nahoře se ukáže „Je nová verze“ – načte se ťuknutím (sama se neobnoví, ať se neztratí rozepsaný formulář).
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const zkontroluj = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') zkontroluj(); });
+    setInterval(zkontroluj, 30 * 60 * 1000);
+  }).catch(() => {});
+  let mamVerzi = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!mamVerzi) { mamVerzi = true; return; }   // první instalace: stránka už je nejnovější
+    if (document.querySelector('.nova-verze')) return;
+    document.body.append(h('div', { class: 'nova-verze', role: 'status' },
+      h('span', null, '🔄 Je nová verze appky'),
+      h('button', { class: 'tl', type: 'button', onclick: () => location.reload() }, 'Načíst')));
+  });
 }
