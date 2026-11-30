@@ -141,12 +141,16 @@ CAPXML = '''<?xml version="1.0" encoding="UTF-8"?>
  <info><language>cs</language><event>Sněhové jazyky</event><severity>Severe</severity>
   <onset>2026-11-30T18:00:00+01:00</onset><expires>2026-12-01T06:00:00+01:00</expires>
   <area><areaDesc>Středočeský</areaDesc></area></info>
+ <info><language>cs</language><event>Žádná výstraha před suchem</event><severity>Minor</severity>
+  <onset>2026-11-24T13:00:00+01:00</onset><area><areaDesc>Kralupy nad Vltavou</areaDesc></area></info>
+ <info><language>cs</language><event>Stav sucha</event><severity>Minor</severity>
+  <onset>2026-11-24T13:00:00+01:00</onset><area><areaDesc>Kralupy nad Vltavou</areaDesc></area></info>
  <info><language>cs</language><event>Mráz (prošlá)</event><severity>Minor</severity>
   <onset>2026-11-29T18:00:00+01:00</onset><expires>2026-11-30T09:00:00+01:00</expires>
   <area><areaDesc>Kralupy nad Vltavou</areaDesc></area></info>
 </alert>'''
 v = P.vystrahy_z_cap(CAPXML.encode(), TED)
-over('výstrahy pro Kralupsko (ORP nebo celý kraj), česky, platné', [(x['udalost'], x['stupen']) for x in v],
+over('výstrahy pro Kralupsko (ORP nebo celý kraj), česky, platné, bez sucha a „Žádná výstraha“', [(x['udalost'], x['stupen']) for x in v],
      [('Sněhové jazyky', 'oranzova'), ('Náledí', 'zluta')])
 over('časy výstrahy v UTC', (v[1]['od'], v[1]['do']), ('2026-11-30T20:00:00Z', '2026-12-01T08:00:00Z'))
 over('zrušení = žádné výstrahy', P.vystrahy_z_cap(CAPXML.replace('<msgType>Alert', '<msgType>Cancel').encode(), TED), [])

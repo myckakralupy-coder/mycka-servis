@@ -315,6 +315,8 @@ def namerena_teplota(ted, vypis=odkazy, cti=stahni):
 
 # ---------- Výstrahy ----------
 STUPNE = {'Extreme': 'cervena', 'Severe': 'oranzova'}
+# Hydrologické informace o suchu a „Žádná výstraha …“ nejsou výstrahy na počasí – na kartě by jen strašily.
+NEZOBRAZOVAT = re.compile(r'^\s*žádn|such[oa]', re.IGNORECASE)
 
 
 def plati_pro_kralupy(info):
@@ -335,6 +337,8 @@ def vystrahy_z_cap(xml, ted):
             continue
         for info in alert.findall(f'{CAP}info'):
             if not (info.findtext(f'{CAP}language') or 'cs').lower().startswith('cs') or not plati_pro_kralupy(info):
+                continue
+            if NEZOBRAZOVAT.search(info.findtext(f'{CAP}event') or ''):
                 continue
             od, do = z_iso(info.findtext(f'{CAP}onset')), z_iso(info.findtext(f'{CAP}expires'))
             if do and do <= ted:
