@@ -2,7 +2,7 @@
 import { h, panel, toast, vyber, potvrd } from '../ui.js';
 import {
   formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum, OBLASTI, PLATNOSTI, PLATNOSTI_BRIGADY, platnostDo, skoncilPristup, datumPristupu,
-  dnesISO, bezHesla, prodlouzitOTyden,
+  dnesISO, bezHesla, prodlouzit, PRODLOUZENI, volbaProDen, konecPristupu, okamzikVPraze,
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
 import { zkontrolujHlaseni } from './hlaseni.js';
@@ -109,6 +109,7 @@ function kartaZadosti(ctx, zadosti) {
         h('div', { class: 'nazev' }, z.jmeno, z.typ === 'brigada' ? h('span', { class: 'stitek', style: { marginLeft: '8px' } }, '🧑‍🔧 brigáda') : null),
         h('div', { class: 'vedlejsi' }, `${z.email || '📱 bez hesla – jen jeho telefon'} · ${kdy(z.vytvoreno)}`),
         z.kod ? h('div', { class: 'vedlejsi' }, 'Kód: ', h('span', { class: 'kod' }, z.kod)) : null,
+        z.do_kdy ? h('div', { class: 'vedlejsi' }, `🗓 Na brigádě do ${konecPristupu(okamzikVPraze(z.do_kdy, '12:00'))}`) : null,
         z.poznamka ? h('div', { class: 'vedlejsi' }, `„${z.poznamka}“`) : null),
       h('div', { class: 'tlacitka', style: { marginTop: '8px' } },
         h('button', { class: 'tl svetle', type: 'button', onclick: () => zamitnout(ctx, z) }, 'Zamítnout'),
@@ -120,8 +121,10 @@ const CO_BRIGADA = 'Brigádník vidí úvod, svou docházku (Příchod/Odchod), 
 
 async function schvalit(ctx, z) {
   const brigada = z.typ === 'brigada';
+  // Brigádník v žádosti napsal, jak dlouho tam bude: schválení se tím předvyplní (jde změnit).
+  const chceDo = brigada && z.do_kdy && z.do_kdy >= dnesISO() ? okamzikVPraze(z.do_kdy, '23:59') : null;
   const prava = brigada
-    ? formularPrav({ role: 'brigada', vychoziPlatnost: 'tyden' }, [['brigada', '🧑‍🔧 Brigáda']], PLATNOSTI_BRIGADY)
+    ? formularPrav({ role: 'brigada', vychoziPlatnost: 'tyden', platnost_do: chceDo }, [['brigada', '🧑‍🔧 Brigáda']], PLATNOSTI_BRIGADY)
     : formularPrav({ role: 'nahled', vychoziPlatnost: 'tyden' },
       [['nahled', '👀 Jen nahlížení'], ['brigada', '🧑‍🔧 Brigáda'], ['zamestnanec', 'Zaměstnanec']]);
   const chyba = h('div', { class: 'chyba-text', role: 'alert' });
@@ -131,6 +134,7 @@ async function schvalit(ctx, z) {
     obsah: (zavrit) => h('div', null,
       z.poznamka ? h('div', { class: 'pruh info' }, `„${z.poznamka}“`) : null,
       brigada ? h('p', { class: 'tlumene', style: { margin: '0 0 12px', fontSize: '.92rem' } }, CO_BRIGADA) : null,
+      chceDo ? h('div', { class: 'pruh info' }, `🗓 Chce být na brigádě do ${konecPristupu(chceDo)}.`) : null,
       prava.uzel,
       z.kod ? h('div', { class: 'pruh varovani' }, h('div', null, 'Ověř si u žadatele kód ', h('b', { class: 'kod' }, z.kod),
         brigada ? ' – musí ho vidět na svém telefonu.' : ' – e-mail appka neověřuje.'))
@@ -189,7 +193,9 @@ function formularPrav({ role = 'nahled', oblasti = [], opravneni = 'zelena', pla
   const volbaRole = vyber(moznostiRole, { vybrane: [role], jednaJedina: true });
   const volbaOblasti = vyber(OBLASTI, { vybrane: oblasti });
   const volbaOpravneni = vyber(NAROCNOSTI.map((n) => [n.id, `${n.emoji} ${n.opravneni}`]), { vybrane: [narocnost(opravneni).id], jednaJedina: true });
-  const volbaPlatnosti = vyber(platnosti, { vybrane: [platnost_do ? 'datum' : vychoziPlatnost], jednaJedina: true });
+  const volbaPlatnosti = vyber(platnosti, {
+    vybrane: [platnost_do ? volbaProDen(dnesISO(new Date(platnost_do)), platnosti) : vychoziPlatnost], jednaJedina: true,
+  });
   const datum = h('input', {
     class: 'vstup', type: 'date', min: dnesISO(), value: platnost_do ? dnesISO(new Date(platnost_do)) : '',
     'aria-label': 'Přístup platí do', style: { marginTop: '8px' },
@@ -198,17 +204,22 @@ function formularPrav({ role = 'nahled', oblasti = [], opravneni = 'zelena', pla
   const poleOpravneni = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Servisní úkony – co smí dělat'), volbaOpravneni.uzel,
     h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
       '🟢 zvládne každý · 🟠 po zaškolení · 🔴 jen správce nebo technik. Správce smí vždy všechno.'));
-  const polePlatnosti = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Přístup platí'), volbaPlatnosti.uzel, datum,
-    h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } }, 'Do konce vybraného dne. Pak appka přístup zavře, dokud ho neprodloužíš.'));
+  const konec = h('div', { class: 'tlumene konec-pristupu', style: { fontSize: '.85rem', marginTop: '6px' } });
+  const polePlatnosti = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Přístup platí'), volbaPlatnosti.uzel, datum, konec);
   const prepni = () => {
     const r = volbaRole.hodnoty()[0];
     poleOblasti.hidden = r !== 'nahled';
     poleOpravneni.hidden = r !== 'zamestnanec';
     polePlatnosti.hidden = r === 'spravce';
-    datum.hidden = volbaPlatnosti.hodnoty()[0] !== 'datum';
+    const v = volbaPlatnosti.hodnoty()[0];
+    datum.hidden = v !== 'datum';
+    const do_ = v === 'bez' ? null : platnostDo(v, datum.value || null);
+    konec.textContent = v === 'bez' ? 'Bez omezení – dokud přístup nezměníš.'
+      : do_ ? `Platí do konce ${konecPristupu(do_)}. Pak appka přístup zavře, dokud ho neprodloužíš.` : 'Vyber den, do kdy přístup platí.';
   };
   volbaRole.uzel.addEventListener('change', prepni);
   volbaPlatnosti.uzel.addEventListener('change', prepni);
+  datum.addEventListener('input', prepni);
   prepni();
   return {
     uzel: h('div', null, h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Role'), volbaRole.uzel), poleOblasti, poleOpravneni, polePlatnosti),
@@ -294,6 +305,16 @@ async function upravit(ctx, o, sazbaRadek) {
   prava.poZmeneRole((r) => { poleVyplaty.hidden = r === 'nahled'; });
   const chyba = h('div', { class: 'chyba-text', role: 'alert' });
   let zmeny = null;
+  let oKolik = 'tyden';
+  // Dočasný přístup (brigáda, nahlížení): jedním klepnutím o zvolenou dobu dál (od konce, nebo od dneška, když už skončil).
+  const prodlouzeni = o.role !== 'spravce' && (o.platnost_do || o.role === 'brigada') ? (zavrit) => h('div', { class: 'pole prodlouzeni' },
+    h('div', { class: 'label' }, '⏩ Prodloužit přístup'),
+    h('div', { class: 'vyber' }, PRODLOUZENI.map(([k, popis]) => h('button', {
+      type: 'button', title: `do ${konecPristupu(prodlouzit(o.platnost_do, k))}`, onclick: () => { oKolik = k; zavrit('prodlouzit'); },
+    }, popis))),
+    h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } }, skoncilPristup(o)
+      ? `Přístup skončil ${datumPristupu(o.platnost_do)} – prodloužení se počítá od dneška.`
+      : o.platnost_do ? `Teď platí do ${konecPristupu(o.platnost_do)} – prodloužení se přičte k tomu.` : 'Počítá se od dneška.')) : null;
   const akce = await panel({
     titulek: o.jmeno,
     podtitulek: o.email,
@@ -308,10 +329,7 @@ async function upravit(ctx, o, sazbaRadek) {
         onclick: () => { zmeny = prava.hodnoty(); if (zmeny.chyba) { chyba.textContent = zmeny.chyba; return; } zavrit('ulozit'); },
       }, 'Uložit'),
       h('div', { class: 'mezera' }),
-      // Dočasný přístup (brigáda, nahlížení): jedním klepnutím o týden dál (od konce, nebo od dneška, když už skončil).
-      o.role !== 'spravce' && (o.platnost_do || o.role === 'brigada') ? h('button', {
-        class: 'tl svetle plne', style: { marginBottom: '8px' }, onclick: () => zavrit('prodlouzit'),
-      }, `⏩ Prodloužit o týden (do ${datumPristupu(prodlouzitOTyden(o.platnost_do))})`) : null,
+      prodlouzeni ? prodlouzeni(zavrit) : null,
       o.id !== ctx.ja.id && o.email ? h('button', { class: 'tl svetle plne', onclick: () => zavrit('heslo') }, 'Nastavit nové dočasné heslo') : null),
   });
   try {
@@ -334,7 +352,7 @@ async function upravit(ctx, o, sazbaRadek) {
       ctx.obnov();
     }
     if (akce === 'prodlouzit') {
-      const platnost_do = prodlouzitOTyden(o.platnost_do);
+      const platnost_do = prodlouzit(o.platnost_do, oKolik);
       await ctx.data.upravOsobu(o.id, { platnost_do });
       toast(`${o.jmeno}: přístup do ${datumPristupu(platnost_do)}`);
       ctx.zaklad = null;

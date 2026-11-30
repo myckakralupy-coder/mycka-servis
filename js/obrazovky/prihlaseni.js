@@ -1,6 +1,6 @@
 // Přihlášení e-mailem (podpis všech zápisů), žádost o přístup a nastavení vlastního hesla při prvním přihlášení.
-import { h, potvrd } from '../ui.js';
-import { datumPristupu } from '../logika.js';
+import { h, potvrd, vyber } from '../ui.js';
+import { datumPristupu, PLATNOSTI_BRIGADY, denKonce, konecPristupu, okamzikVPraze, dnesISO } from '../logika.js';
 import { nabidkaPrihlaseni } from '../instalace.js';
 
 const logoMycky = () => h('div', { class: 'logo' }, h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, 'MK'));
@@ -69,6 +69,20 @@ export async function obrazovkaPrihlaseni(ctx, hotovo) {
 function obrazovkaBrigady(ctx) {
   const jmeno = h('input', { class: 'vstup', type: 'text', id: 'b-jmeno', autocomplete: 'name', maxlength: 60 });
   const poznamka = h('input', { class: 'vstup', type: 'text', id: 'b-poznamka', maxlength: 300, placeholder: 'Třeba „brigáda o víkendech“' });
+  // Jak dlouho tam bude: Michalovi se podle toho předvyplní schválení. Nevybrané = nechá to na něm.
+  const delka = vyber(PLATNOSTI_BRIGADY, { jednaJedina: true });
+  const datum = h('input', { class: 'vstup', type: 'date', id: 'b-datum', min: dnesISO(), 'aria-label': 'Na brigádě do', style: { marginTop: '8px' } });
+  const doKdy = h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } });
+  const prepni = () => {
+    const v = delka.hodnoty()[0];
+    datum.hidden = v !== 'datum';
+    const den = denKonce(v, datum.value || null);
+    doKdy.textContent = !v ? 'Nevíš? Nech to být, Michal to nastaví.'
+      : den ? `Do ${konecPristupu(okamzikVPraze(den, '12:00'))} včetně.` : 'Vyber den, do kdy budeš na brigádě.';
+  };
+  delka.uzel.addEventListener('change', prepni);
+  datum.addEventListener('input', prepni);
+  prepni();
   const chyba = h('div', { class: 'chyba-text', role: 'alert' });
   const tlacitko = h('button', { class: 'tl plne velke', type: 'submit' }, 'Požádat o přístup');
   return h('main', { class: 'prihlaseni' }, logoMycky(),
@@ -79,9 +93,12 @@ function obrazovkaBrigady(ctx) {
         e.preventDefault();
         chyba.textContent = '';
         if (jmeno.value.trim().length < 2) { chyba.textContent = 'Napiš své jméno a příjmení.'; return; }
+        const v = delka.hodnoty()[0];
+        const do_kdy = denKonce(v, datum.value || null);
+        if (v === 'datum' && !do_kdy) { chyba.textContent = 'Vyber den, do kdy budeš na brigádě (dnes nebo později).'; return; }
         tlacitko.disabled = true;
         try {
-          await ctx.data.pozadatBrigadu({ jmeno: jmeno.value.trim(), poznamka: poznamka.value.trim() });
+          await ctx.data.pozadatBrigadu({ jmeno: jmeno.value.trim(), poznamka: poznamka.value.trim(), do_kdy });
           ctx.prejdi('/');
         } catch (err) {
           chyba.textContent = err.message;
@@ -90,6 +107,7 @@ function obrazovkaBrigady(ctx) {
       },
     },
     h('div', { class: 'pole' }, h('label', { for: 'b-jmeno' }, 'Jméno a příjmení'), jmeno),
+    h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Jak dlouho budeš na brigádě?'), delka.uzel, datum, doKdy),
     h('div', { class: 'pole' }, h('label', { for: 'b-poznamka' }, 'Poznámka pro Michala (nepovinné)'), poznamka),
     chyba, h('div', { class: 'mezera' }), tlacitko),
     h('div', { class: 'mezera' }),
@@ -118,6 +136,7 @@ export function obrazovkaCekani(ctx, cekani, poZmene) {
     h('h1', null, '⏳ Čekáš na schválení'),
     h('p', { class: 'podtitulek' }, `${cekani.jmeno ? `${cekani.jmeno}, ukaž` : 'Ukaž'} nebo nadiktuj Michalovi tenhle kód, ať ví, že žádost je od tebe:`),
     kodZadosti(cekani.kod),
+    cekani.do_kdy ? h('p', { class: 'tlumene', style: { textAlign: 'center' } }, `Žádáš o přístup do ${konecPristupu(okamzikVPraze(cekani.do_kdy, '12:00'))}.`) : null,
     h('p', { class: 'tlumene', style: { textAlign: 'center' } }, 'Jakmile žádost schválí, appka se tady sama otevře. Nemusíš nic dělat.'),
     h('div', { class: 'mezera' }), zrusit);
 }

@@ -17,11 +17,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -503,6 +503,11 @@ await db.query('insert into auth.users (id, email) values ($1, $2)', ['00000000-
 r = await jako(null, "select 1");
 await db.query("insert into public.zadost (id, jmeno, typ, kod) values ('00000000-0000-4000-8000-000000000023', 'Nový brigádník', 'brigada', 'K7M-42Q')");
 over(await pocet(S, "select * from public.zadost where typ = 'brigada' and email is null and kod = 'K7M-42Q'") === 1, 'žádost brigády nemá e-mail, má kód');
+await db.exec(sql('db/008_delka_brigady.sql'));
+await db.exec(sql('db/008_delka_brigady.sql')); // jde pustit znovu
+await db.query("update public.zadost set do_kdy = date '2026-12-14' where id = '00000000-0000-4000-8000-000000000023'");
+over(await pocet(Z, "select * from public.zadost where do_kdy is not null") === 0, 'cizí žádost (i s délkou) žadatel nevidí');
+over(await pocet(S, "select * from public.zadost where do_kdy = date '2026-12-14'") === 1, 'správce vidí, do kdy chce brigádník být');
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

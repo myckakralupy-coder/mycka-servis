@@ -172,6 +172,8 @@ create table if not exists public.zadost (
 alter table public.zadost alter column email drop not null;
 alter table public.zadost add column if not exists typ text not null default 'ucet' check (typ in ('ucet', 'brigada'));
 alter table public.zadost add column if not exists kod text;
+-- Do kdy chce být brigádník na brigádě (z žádosti; předvyplní schválení).
+alter table public.zadost add column if not exists do_kdy date;
 
 -- Po první změně dočasného hesla.
 create or replace function public.heslo_nastaveno() returns void

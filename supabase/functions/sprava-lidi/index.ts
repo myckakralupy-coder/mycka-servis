@@ -4,7 +4,8 @@
 //
 // Bez přihlášení (univerzální tlačítko „Požádat o přístup“ v appce):
 // POST { akce: 'zadost', jmeno, email, heslo, poznamka? }  → { ok, kod }   člověk si zvolí vlastní heslo, čeká na schválení
-// POST { akce: 'brigada', jmeno, poznamka? }                → { ok, kod, relace }   brigáda bez hesla: účet je jen tenhle telefon
+// POST { akce: 'brigada', jmeno, poznamka?, do_kdy? }      → { ok, kod, relace }   brigáda bez hesla: účet je jen tenhle telefon;
+//      do_kdy = den 'YYYY-MM-DD', do kdy tam bude (předvyplní schválení), nejdéle rok dopředu
 // Jen správce (Více → Správa):
 // POST { akce: 'pridat', jmeno, email, role, opravneni? }  → { heslo }   (opravneni: zelena | oranzova | cervena)
 // POST { akce: 'reset', osoba_id }                          → { heslo }
@@ -99,6 +100,18 @@ async function zadost(telo: Record<string, unknown>) {
   return odpoved({ ok: true, kod });
 }
 
+// Den v Praze ('YYYY-MM-DD') za tolik dní od dneška.
+const denVPraze = (dni = 0) => new Date(Date.now() + dni * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Prague' });
+
+// Do kdy chce být brigádník na brigádě: platné datum od dneška nejvýš rok dopředu, jinak nic (rozhodne správce).
+function doKdy(hodnota: unknown): string | null {
+  const den = String(hodnota || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(den)) return null;
+  const t = new Date(`${den}T12:00:00Z`);
+  if (Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== den) return null;
+  return den >= denVPraze() && den <= denVPraze(366) ? den : null;
+}
+
 // Brigáda bez hesla: přihlášení vznikne jen pro tenhle telefon (e-mail ani heslo nikdo nezná a nikam se neposílají),
 // telefon ho dostane rovnou a čeká, až správce žádost schválí. Když si brigádník telefon vymaže, požádá znovu.
 async function brigada(telo: Record<string, unknown>) {
@@ -112,7 +125,7 @@ async function brigada(telo: Record<string, unknown>) {
   const uzivatel = await admin('users', 'POST', { email, password: heslo, email_confirm: true, user_metadata: { jmeno, brigada: true } });
   const kod = kodZadosti();
   try {
-    await rest('zadost', 'POST', { id: uzivatel.id, jmeno, email: null, poznamka, typ: 'brigada', kod });
+    await rest('zadost', 'POST', { id: uzivatel.id, jmeno, email: null, poznamka, typ: 'brigada', kod, do_kdy: doKdy(telo.do_kdy) });
     const r = await fetch(`${URL_}/auth/v1/token?grant_type=password`, {
       method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: heslo }),
     });

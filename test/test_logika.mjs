@@ -1,5 +1,5 @@
 // Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
-import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo, bezHesla, prodlouzitOTyden } from '../js/logika.js';
+import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo, bezHesla, prodlouzit, denKonce, volbaProDen, konecPristupu, PLATNOSTI_BRIGADY } from '../js/logika.js';
 import { RUTINA } from '../js/vychozi.js';
 
 let chyb = 0;
@@ -157,9 +157,23 @@ over('brigádník vidí servis, rutinu a provoz', ['servis', 'rutina', 'provoz']
 over('brigádník nevidí tržby, kalendář, sklad ani návody', ['trzby', 'kalendar', 'sklad', 'navody'].map((o) => smiOblast(brigadnik, o)), [false, false, false, false]);
 over('brigádník bez e-mailu je bez hesla', bezHesla(brigadnik), true);
 over('brigádník s e-mailem má heslo', bezHesla({ role: 'brigada', email: 'b@t.cz' }), false);
-over('prodloužit platný přístup = o týden od jeho konce', prodlouzitOTyden('2026-12-07T22:59:00Z', '2026-12-01'), '2026-12-14T22:59:00.000Z');
-over('prodloužit skončený přístup = týden od dneška', prodlouzitOTyden('2026-11-20T22:59:00Z', '2026-12-01'), '2026-12-08T22:59:00.000Z');
-over('prodloužit bez platnosti = týden od dneška', prodlouzitOTyden(null, '2026-12-01'), '2026-12-08T22:59:00.000Z');
+over('prodloužit platný přístup = o týden od jeho konce', prodlouzit('2026-12-07T22:59:00Z', 'tyden', '2026-12-01'), '2026-12-14T22:59:00.000Z');
+over('prodloužit skončený přístup = týden od dneška', prodlouzit('2026-11-20T22:59:00Z', 'tyden', '2026-12-01'), '2026-12-08T22:59:00.000Z');
+over('prodloužit bez platnosti = týden od dneška', prodlouzit(null, 'tyden', '2026-12-01'), '2026-12-08T22:59:00.000Z');
+over('prodloužit o den od konce', prodlouzit('2026-12-07T22:59:00Z', '1den', '2026-12-01'), '2026-12-08T22:59:00.000Z');
+over('prodloužit o 2 týdny od konce', prodlouzit('2026-12-07T22:59:00Z', '2tydny', '2026-12-01'), '2026-12-21T22:59:00.000Z');
+over('prodloužit o měsíc skončený = 30 dní od dneška', prodlouzit('2026-11-20T22:59:00Z', 'mesic', '2026-12-01'), '2026-12-31T22:59:00.000Z');
+over('brigáda na 2 týdny = konec dne za 14 dní', platnostDo('2tydny', null, '2026-11-30'), '2026-12-14T22:59:00.000Z');
+over('délka ze žádosti: týden = den za 7 dní', denKonce('tyden', null, '2026-11-30'), '2026-12-07');
+over('délka ze žádosti: jen dnes', denKonce('dnes', null, '2026-11-30'), '2026-11-30');
+over('délka ze žádosti: datum', denKonce('datum', '2026-12-24', '2026-11-30'), '2026-12-24');
+over('délka ze žádosti: datum v minulosti = nic', denKonce('datum', '2026-11-29', '2026-11-30'), null);
+over('délka ze žádosti: nevybráno = nechá na Michalovi', denKonce(undefined, null, '2026-11-30'), null);
+over('schválení se předvyplní volbou, která sedí', volbaProDen('2026-12-14', PLATNOSTI_BRIGADY, '2026-11-30'), '2tydny');
+over('jiný den = Do data', volbaProDen('2026-12-24', PLATNOSTI_BRIGADY, '2026-11-30'), 'datum');
+over('konec přístupu i se dnem v týdnu', konecPristupu('2026-12-07T22:59:00Z'), 'pondělí 7. 12. 2026');
+over('den v týdnu po „do“ (středy)', konecPristupu('2026-12-09T22:59:00Z'), 'středy 9. 12. 2026');
+over('den v týdnu podle Prahy, ne UTC', konecPristupu('2026-12-12T23:30:00Z'), 'neděle 13. 12. 2026');
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

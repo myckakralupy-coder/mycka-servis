@@ -8,8 +8,8 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `config.js` – adresa Supabase a veřejný klíč. Prázdné = ukázkový režim (vše jen v telefonu).
 - `db/` – databáze: `001_schema.sql` (tabulky, pravidla přístupu, výpočty), `002_data.sql`
   (výchozí místa, plány a rutina, generuje `npm run sql` z `js/vychozi.js`), `003_storage.sql` (fotky),
-  `006_pristupy.sql` (nahlížecí a dočasné přístupy, žádosti o přístup), `007_brigada.sql` (brigáda bez hesla, kódy žádostí)
-  – 006 a 007 doplní změny do běžící databáze.
+  `006_pristupy.sql` (nahlížecí a dočasné přístupy, žádosti o přístup), `007_brigada.sql` (brigáda bez hesla, kódy žádostí),
+  `008_delka_brigady.sql` (do kdy chce brigádník být) – 006 až 008 doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
@@ -28,8 +28,10 @@ Správce žádost schválí jako zaměstnance, nebo jako „jen nahlížení“ 
 kalendář, sklad, návody, tržby) a platností. Nahlížející jen čte a po konci platnosti nevidí nic; zápisy mu databáze
 odmítne pravidly i pojistkou na všech tabulkách (trigger `jen_cteni`), takže to platí i kdyby appku někdo obešel.
 
-Brigádník požádá na svém telefonu jen jménem (bez hesla, odkaz `…/#/brigada`); účet je jen ten telefon. Žádost má
-kontrolní kód, který správce při schválení ověří. Brigáda platí týden (prodlužuje se ve Správě jedním klepnutím) a smí:
+Brigádník požádá na svém telefonu jen jménem (bez hesla, odkaz `…/#/brigada`) a může napsat, jak dlouho na brigádě
+bude (dnes, týden, 2 týdny, měsíc, do data); účet je jen ten telefon. Žádost má kontrolní kód, který správce při schválení
+ověří. Délka se při schválení předvyplní podle žádosti a jde změnit; prodlužuje se ve Správě jedním klepnutím
+(+1 den, +týden, +2 týdny, +měsíc, od konce přístupu). Brigádník smí:
 úvod, vlastní docházku, Denní rutinu (i odškrtávat), zelené činnosti v servisu jen ke čtení a nahlásit závadu.
 
 ## Testy

@@ -423,8 +423,8 @@ function supabaseData({ url, klic }) {
         if (bezHesla(ja)) d.cekani = { stav: 'konec', jmeno: ja.jmeno, platnost_do: ja.platnost_do };
         else d.zprava = zpravaKonec(ja);
       } else if (!ja) {
-        const [z] = await sb.select('zadost', `select=typ,kod,jmeno&id=eq.${r.user.id}`);
-        if (z?.typ === 'brigada') d.cekani = { stav: 'ceka', jmeno: z.jmeno, kod: z.kod };
+        const [z] = await sb.select('zadost', `select=typ,kod,jmeno,do_kdy&id=eq.${r.user.id}`);
+        if (z?.typ === 'brigada') d.cekani = { stav: 'ceka', jmeno: z.jmeno, kod: z.kod, do_kdy: z.do_kdy };
         else if (z) d.zprava = ZPRAVA_CEKA;
       }
       d.ja = ja && ja.aktivni && !skoncilPristup(ja) ? ja : null;
@@ -443,10 +443,10 @@ function supabaseData({ url, klic }) {
     uloz('mycka.ja', null);
   };
   // Brigáda bez hesla: server založí přihlášení jen pro tenhle telefon a pošle ho rovnou sem.
-  d.pozadatBrigadu = async ({ jmeno, poznamka }) => {
-    const v = await sb.funkce('sprava-lidi', { akce: 'brigada', jmeno, poznamka });
+  d.pozadatBrigadu = async ({ jmeno, poznamka, do_kdy = null }) => {
+    const v = await sb.funkce('sprava-lidi', { akce: 'brigada', jmeno, poznamka, do_kdy });
     sb.prijmiRelaci(v.relace);
-    d.cekani = { stav: 'ceka', jmeno, kod: v.kod };
+    d.cekani = { stav: 'ceka', jmeno, kod: v.kod, do_kdy };
     return v;
   };
   d.prihlasit = async (email, heslo) => {
@@ -906,13 +906,13 @@ function ukazkaData(config) {
     const s = Array.from({ length: 6 }, () => znaky[Math.floor(Math.random() * znaky.length)]).join('');
     return `${s.slice(0, 3)}-${s.slice(3)}`;
   };
-  d.pozadatBrigadu = async ({ jmeno, poznamka }) => {
+  d.pozadatBrigadu = async ({ jmeno, poznamka, do_kdy = null }) => {
     if (String(jmeno || '').trim().length < 2) chyba('Napiš své jméno a příjmení.');
     const z = { id: uuid(), jmeno: jmeno.trim().slice(0, 60), email: null, typ: 'brigada', kod: kodZadosti(),
-      poznamka: String(poznamka || '').trim() || null, vytvoreno: ted() };
+      poznamka: String(poznamka || '').trim() || null, do_kdy: do_kdy && do_kdy >= dnesISO() ? do_kdy : null, vytvoreno: ted() };
     st.zadosti.push(z);
     ulozit();
-    d.cekani = { stav: 'ceka', id: z.id, jmeno: z.jmeno, kod: z.kod };
+    d.cekani = { stav: 'ceka', id: z.id, jmeno: z.jmeno, kod: z.kod, do_kdy: z.do_kdy };
     uloz(KLIC_CEKANI, d.cekani);
     return { ok: true, kod: z.kod };
   };

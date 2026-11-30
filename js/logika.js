@@ -1622,7 +1622,12 @@ export const OBLASTI = [
 ];
 export const PLATNOSTI = [['dnes', 'Jen dnes'], ['tyden', 'Týden'], ['mesic', 'Měsíc'], ['datum', 'Do data…'], ['bez', 'Bez omezení']];
 
-export const PLATNOSTI_BRIGADY = [['tyden', 'Týden'], ['dnes', 'Jen dnes'], ['datum', 'Do data…']];
+// Brigáda podle toho, jak dlouho tam kdo bude (Michal 30. 11.): vždy s koncem, nejdéle do zvoleného data.
+export const PLATNOSTI_BRIGADY = [['dnes', 'Jen dnes'], ['tyden', 'Týden'], ['2tydny', '2 týdny'], ['mesic', 'Měsíc'], ['datum', 'Do data…']];
+// Prodloužení jedním klepnutím: od konce přístupu (nebo od dneška, když už skončil).
+export const PRODLOUZENI = [['1den', '+1 den'], ['tyden', '+týden'], ['2tydny', '+2 týdny'], ['mesic', '+měsíc']];
+// Kolik dní od dneška (přístup platí do konce toho dne v Praze).
+const DNY_PLATNOSTI = { dnes: 0, '1den': 1, tyden: 7, '2tydny': 14, mesic: 30 };
 
 /**
  * Smí člověk vidět oblast appky? Správce vše, zaměstnanec vše kromě tržeb, nahlížející jen vybrané,
@@ -1641,10 +1646,29 @@ export function bezHesla(o) {
   return o?.role === 'brigada' && !o.email;
 }
 
-/** Prodloužit přístup o týden: od konce platnosti (nebo od dneška, když už skončil) do konce dne v Praze. */
-export function prodlouzitOTyden(platnost_do, dnes = dnesISO()) {
+/** Prodloužit přístup (volba z PRODLOUZENI): od konce platnosti (nebo od dneška, když už skončil) do konce dne v Praze. */
+export function prodlouzit(platnost_do, volba = 'tyden', dnes = dnesISO()) {
   const konec = platnost_do ? dnesISO(new Date(platnost_do)) : dnes;
-  return okamzikVPraze(pridejDny(konec > dnes ? konec : dnes, 7), '23:59');
+  return okamzikVPraze(pridejDny(konec > dnes ? konec : dnes, DNY_PLATNOSTI[volba] ?? 7), '23:59');
+}
+
+/** Den, do kdy chce být brigádník na brigádě (ze žádosti): 'YYYY-MM-DD', nebo null = nechá to na Michalovi. */
+export function denKonce(volba, datum = null, dnes = dnesISO()) {
+  if (volba === 'datum') return datum && datum >= dnes ? datum : null;
+  return volba in DNY_PLATNOSTI ? pridejDny(dnes, DNY_PLATNOSTI[volba]) : null;
+}
+
+/** Která volba délky odpovídá dni konce (ať se schválení předvyplní tím, o co brigádník žádal); jinak 'datum'. */
+export function volbaProDen(den, volby, dnes = dnesISO()) {
+  const v = volby.find(([k]) => k in DNY_PLATNOSTI && pridejDny(dnes, DNY_PLATNOSTI[k]) === den);
+  return v ? v[0] : 'datum';
+}
+
+const DNY_PO_DO = ['neděle', 'pondělí', 'úterý', 'středy', 'čtvrtka', 'pátku', 'soboty'];
+/** Konec přístupu po předložce „do“, i se dnem v týdnu: „pondělí 7. 12. 2026“, „středy 9. 12. 2026“. */
+export function konecPristupu(ts) {
+  if (!ts) return '';
+  return `${DNY_PO_DO[new Date(`${dnesISO(new Date(ts))}T12:00:00Z`).getUTCDay()]} ${datumPristupu(ts)}`;
 }
 
 /** Skončil člověku přístup (platnost_do v minulosti)? Správci časem nekončí. */
@@ -1659,6 +1683,6 @@ export function datumPristupu(ts) {
 
 /** Konec platnosti z volby ve Správě (vždy do konce dne v Praze); 'bez' = bez omezení (null). */
 export function platnostDo(volba, datum = null, dnes = dnesISO()) {
-  const den = { dnes, tyden: pridejDny(dnes, 7), mesic: pridejDny(dnes, 30), datum }[volba];
+  const den = volba === 'datum' ? datum : volba in DNY_PLATNOSTI ? pridejDny(dnes, DNY_PLATNOSTI[volba]) : null;
   return volba === 'bez' || !den ? null : okamzikVPraze(den, '23:59');
 }
