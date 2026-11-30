@@ -32,9 +32,16 @@ jobs:
             echo "Klíč bota (tajný údaj PANEL_BOT_KLIC) není nastavený – nic nedělám."
             echo "cist=0" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          n=$(curl -s -m 30 -X POST "$PANEL_BOT_ADRESA" -H "Authorization: Bearer $PANEL_BOT_KLIC" \
-                -H 'Content-Type: application/json' -d '{"akce":"pocet"}' | jq -r '.ceka // 0' 2>/dev/null || echo 0)
+          kod=$(curl -s -m 30 -o odpoved.json -w '%{http_code}' -X POST "$PANEL_BOT_ADRESA" \
+                -H "Authorization: Bearer $PANEL_BOT_KLIC" -H 'Content-Type: application/json' -d '{"akce":"pocet"}' || echo 000)
+          if [ "$kod" = "401" ]; then
+            echo "::error::Klíč v GitHubu (PANEL_BOT_KLIC) nesedí s klíčem v appce. Vytvoř nový klíč ve Správě a vlož ho sem i do bota."
+            exit 1
+          fi
+          n=$(jq -r '.ceka // 0' odpoved.json 2>/dev/null || echo 0)
+          rm -f odpoved.json
           case "$n" in ''|*[!0-9]*) n=0 ;; esac
+          if [ "$kod" = "200" ]; then echo "Klíč sedí ✓"; else echo "Schránka teď neodpovídá (HTTP $kod), zkusím příště."; n=0; fi
           echo "Čeká na přečtení: $n"
           echo "cist=$([ "$n" -gt 0 ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
 
