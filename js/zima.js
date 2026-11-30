@@ -57,6 +57,6 @@ export function popisZimy(z) {
     return `Do 24 hodin má mrznout${z.min ? `, nejníž ${formatTeplota(z.min.t)} ${kdy(z.min.cas)}` : ''}. Proto jsou v rutině zimní položky ❄️.`;
   }
   if (z.duvod === 'bez_dat') return 'Předpověď počasí teď appka nemá, proto jsou zimní položky ❄️ v rutině pro jistotu.';
-  if (z.duvod === 'uz_dnes') return 'Zimní položky ❄️ byly v rutině už dnes ráno, zůstávají do konce dne.';
+  if (z.duvod === 'uz_dnes') return 'Zimní položky ❄️ už dnes v rutině byly, zůstávají do konce dne.';
   return null;
 }
