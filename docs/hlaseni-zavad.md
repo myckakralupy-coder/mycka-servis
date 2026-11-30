@@ -5,8 +5,8 @@ Servisní appka (Supabase) a server webu myčky (Cloudflare Worker `mycka-api`, 
 | Co | Směr | Jak |
 | --- | --- | --- |
 | Závada od zákazníka (web, aplikace Klub) | web → servis | server volá funkci `nahlasit_zavadu` veřejným klíčem |
-| Stav závady (otevřeno / čeká na díly / hotovo) | servis → web | Database Webhook `web-stav-zavady` |
-| Zařízení mimo provoz (box, vysavač, měnička, celá myčka `mycka`, všechny boxy `boxy`) | servis → web a Klub | Database Webhook `web-odstavky` |
+| Stav závady (otevřeno / čeká na díly / hotovo) | servis → web | trigger `web_stav_zavady` (db/004_web.sql) |
+| Zařízení mimo provoz (box, vysavač, měnička, celá myčka `mycka`, všechny boxy `boxy`) | servis → web a Klub | trigger `web_odstavky` (db/004_web.sql) |
 | Obsazenost z kamer | web → servis | appka čte `https://api.myckakralupy.cz/api/kamery` |
 
 ## 1. Server webu: proměnné Workeru
@@ -28,17 +28,24 @@ a uloží hlášení s kontaktem (kontakt vidí jen správce).
 - Ochrana proti zahlcení: nejvýš 10 hlášení za 10 minut a 60 za den.
 - Vrací `{ ok: true, id }` (id úkolu).
 
-## 3. Database Webhooks v Supabase
+## 3. Servis → web: triggery v databázi a klíč v appce
 
-Supabase → Database → Webhooks → *Create a new hook*, typ HTTP Request, metoda POST:
+Od 30. 11. 2026 se nepoužívají Database Webhooks z dashboardu Supabase. Posílají to dva triggery z `db/004_web.sql`:
 
-| Název | Tabulka | Události | Adresa |
+| Trigger | Tabulka | Události | Adresa |
 | --- | --- | --- | --- |
-| `web-stav-zavady` | `ukol` | Update | `https://api.myckakralupy.cz/api/servis/udalost` |
-| `web-odstavky` | `odstavka` | Insert, Update, Delete | `https://api.myckakralupy.cz/api/servis/udalost` |
+| `web_stav_zavady` | `ukol` | Update | `https://api.myckakralupy.cz/api/servis/udalost` |
+| `web_odstavky` | `odstavka` | Insert, Update, Delete | `https://api.myckakralupy.cz/api/servis/udalost` |
 
-Hlavička `Authorization: Bearer <klíč>` – klíč je ve správě webu → Systém (adresa webhooku je tam taky).
-Klíč patří jen do nastavení webhooku v Supabase, ne do kódu ani do repozitáře. Timeout 5000 ms.
+Zpráva má stejný tvar jako Supabase webhook (`{type, table, schema, record, old_record}`), metoda POST, timeout 5000 ms.
+
+**Klíč (hlavička Authorization) vkládá správce v appce:** ve správě webu → Systém → *Zkopírovat hlavičku*, pak
+v servisní appce **Správa → Nastavení → 🌐 Propojení s webem** → vložit → *Uložit a vyzkoušet*. Appka přijme
+„Authorization: Bearer …“, „Bearer …“ i samotný klíč. Klíč se uloží do Supabase Vault (`web_servis_hlavicka`),
+appka ho nikomu neukáže a v kódu ani v repozitáři není. Po uložení se webu hned pošlou všechna právě vypnutá
+zařízení. Karta ukazuje odpověď webu na poslední zprávy (✅ přijato / ❌ odmítnuto).
+
+Dokud klíč není vložený, nic se neposílá. Chyba webu nikdy nezablokuje zápis v appce.
 
 ## 4. Kamery
 
