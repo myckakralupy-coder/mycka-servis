@@ -790,7 +790,8 @@ create trigger posyp_vlozeni before insert on public.posyp for each row execute 
 
 create table if not exists public.odstavka (
   id uuid primary key default gen_random_uuid(),
-  zarizeni text not null check (zarizeni in ('box1', 'box2', 'box3', 'box4', 'box5', 'vys1', 'vys2', 'vys3', 'vys4', 'menicka')),
+  -- 'mycka' = celá myčka, 'boxy' = všech 5 boxů (vysavače a měnička jedou), viz 005_odstavky_celku.sql
+  zarizeni text not null check (zarizeni in ('box1', 'box2', 'box3', 'box4', 'box5', 'vys1', 'vys2', 'vys3', 'vys4', 'menicka', 'mycka', 'boxy')),
   duvod text check (duvod is null or length(duvod) <= 200),
   ukol_id uuid references public.ukol (id) on delete set null,
   zacatek timestamptz not null default now(),

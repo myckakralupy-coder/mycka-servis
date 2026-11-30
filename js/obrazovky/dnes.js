@@ -12,7 +12,7 @@ import { kartaPocasi } from './pocasi.js';
 import { hlidaniPosypu } from './posyp.js';
 import { pridatDoNakupu } from './sklad.js';
 import { kartaKalendare } from './kalendar.js';
-import { kartaMimoProvoz } from './odstavky.js';
+import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
 import { zimaDnes, zimaPodlePocasi } from '../zima.js';
 
 export async function nactiStavy(ctx) {
@@ -132,7 +132,10 @@ export async function obrazovkaDnes(ctx) {
         h('a', { class: 'tl svetle velke', href: '#/servis/zavada' }, '⚠️ Závada')),
       h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke', type: 'button', onclick: () => pridatDoNakupu(ctx) }, '🛒 Co chybí'),
-        h('a', { class: 'tl svetle velke', href: '#/navody' }, '📖 Návody'))));
+        h('a', { class: 'tl svetle velke', href: '#/navody' }, '📖 Návody')),
+      // Zástupce pro rychlé vypnutí celé myčky, jen boxů nebo jednotlivých zařízení (Michal 30. 11.)
+      h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+        h('button', { class: 'tl svetle velke vypnout-provoz', type: 'button', onclick: () => panelVypnuti(ctx) }, '🚦 Vypnout provoz'))));
 }
 
 /** Vyskakovací připomínka v den odečtu motohodin (pondělí, čtvrtek). */

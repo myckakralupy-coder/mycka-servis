@@ -6,7 +6,7 @@ Servisní appka (Supabase) a server webu myčky (Cloudflare Worker `mycka-api`, 
 | --- | --- | --- |
 | Závada od zákazníka (web, aplikace Klub) | web → servis | server volá funkci `nahlasit_zavadu` veřejným klíčem |
 | Stav závady (otevřeno / čeká na díly / hotovo) | servis → web | Database Webhook `web-stav-zavady` |
-| Zařízení mimo provoz (box, vysavač, měnička) | servis → web a Klub | Database Webhook `web-odstavky` |
+| Zařízení mimo provoz (box, vysavač, měnička, celá myčka `mycka`, všechny boxy `boxy`) | servis → web a Klub | Database Webhook `web-odstavky` |
 | Obsazenost z kamer | web → servis | appka čte `https://api.myckakralupy.cz/api/kamery` |
 
 ## 1. Server webu: proměnné Workeru
