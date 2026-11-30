@@ -1,5 +1,6 @@
 // Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
-import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne } from '../js/logika.js';
+import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne } from '../js/logika.js';
+import { RUTINA } from '../js/vychozi.js';
 
 let chyb = 0;
 let ok = 0;
@@ -98,6 +99,32 @@ over('místa po termínu a místa „za pár dní“ jsou zvlášť (ne vše pod
 over('motohodiny: „další při“ = kdy je úkon na řadě příště', terminMth({ plan: { typ: 'mth' }, zbyvaMth: 125, mthTed: 2692 }),
   'další při 2\u00a0817\u00a0mth (zbývá 125\u00a0mth)');
 over('od čtvrtka (2. pád)', odDne('2026-11-26'), 'od čtvrtka');
+
+// ---------- Zimní položky rutiny: jen když má do 24 h mrznout (Michal 30. 11.) ----------
+const ted = new Date('2026-11-30T10:00:00Z');
+const predpoved = (teploty) => ({
+  vytvoreno: '2026-11-30T09:40:00Z',
+  hodiny: teploty.map((t, i) => ({ cas: new Date(ted.getTime() + i * 3600000).toISOString(), t })),
+});
+const teplo = Array.from({ length: 30 }, () => 4);
+over('teplo celých 24 h → bez zimních položek', zimaVRutine({ predpoved: predpoved(teplo), ted }).zima, false);
+const vNoci = teplo.map((t, i) => (i === 14 ? -1.5 : t));
+const z1 = zimaVRutine({ predpoved: predpoved(vNoci), ted });
+over('v noci −1,5 °C → zimní položky už ráno', [z1.zima, z1.duvod, z1.min.t], [true, 'predpoved', -1.5]);
+over('přesně 0 °C je mráz', zimaVRutine({ predpoved: predpoved(teplo.map((t, i) => (i === 3 ? 0 : t))), ted }).zima, true);
+over('mráz až za 30 h se nepočítá', zimaVRutine({ predpoved: predpoved(teplo.map((t, i) => (i === 29 ? -3 : t))), ted }).zima, false);
+over('kamery hlásí mráz teď → zimní položky i bez předpovědi', zimaVRutine({ kamery: { teplota: -0.1 }, ted }).duvod, 'kamery');
+over('bez předpovědi v listopadu pro jistotu ano', zimaVRutine({ ted }), { zima: true, duvod: 'bez_dat', teplota: null });
+over('bez předpovědi v červenci ne', zimaVRutine({ ted: new Date('2026-07-15T10:00:00Z') }).zima, false);
+over('stará předpověď (zbývá 6 h, bez mrazu) se nebere', zimaVRutine({ predpoved: predpoved(teplo.slice(0, 6)), ted }).duvod, 'bez_dat');
+over('správce: Nikdy', zimaVRutine({ rezim: 'nikdy', kamery: { teplota: -5 } }).zima, false);
+over('správce: Vždy', zimaVRutine({ rezim: 'vzdy', predpoved: predpoved(teplo), ted }).zima, true);
+over('zimní položky odkliknuté dnes zůstanou', zimaUzDnes({ polozky: RUTINA, zapisy: [{ polozka_id: 'posyp_boxy' }] }), true);
+over('uložený seznam dne se zimní položkou', zimaUzDnes({ polozky: RUTINA, denZaznam: { polozky: ['kose|mycka', 'topeni|mycka'] } }), true);
+over('bez zimních položek dnes', zimaUzDnes({ polozky: RUTINA, denZaznam: { polozky: ['kose|mycka'] }, zapisy: [{ polozka_id: 'kose' }] }), false);
+const klice = (zima) => polozkyDne({ polozky: RUTINA, dnes: '2026-11-30', zimniProvoz: zima }).map((p) => p.polozka.id).filter((id) => /posyp|topeni/.test(id));
+over('v zimě: topení a oba posypy', klice(true), ['topeni', 'posyp_box5', 'posyp_boxy']);
+over('bez mrazu: nic zimního', klice(false), []);
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

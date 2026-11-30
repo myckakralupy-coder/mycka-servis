@@ -17,7 +17,8 @@ export const MISTA = [
 ];
 
 export const NASTAVENI = {
-  zimni_provoz: true,
+  // Zimní položky Denní rutiny (topení, posyp): 'auto' = když má do 24 h mrznout, 'vzdy', 'nikdy' (Michal 30. 11.).
+  zimni_rutina: 'auto',
   blizi_se_dni: 7,
   // Odečet motohodin v pondělí a ve čtvrtek (1 = po … 7 = ne).
   dny_odectu: [1, 4],
@@ -120,6 +121,9 @@ export const RUTINA = [
     moznosti: ['Modrá (výstup)', 'Červená (vstup)'], jednotka: '°C',
   }),
   r('vysavace', 'vysavace', 'Tah vysavačů 1–4', 40, { moznosti: ['Vysavač 1', 'Vysavač 2', 'Vysavač 3', 'Vysavač 4'] }),
+  // Posyp (Michal 30. 11.): jen když má mrznout, první v Úklidu.
+  r('posyp_box5', 'uklid', 'Posypat nevyhřívané části betonu u Boxu 5 ❄️', 48, { jen_zima: true }),
+  r('posyp_boxy', 'uklid', 'Posypat kolem boxů ❄️', 49, { jen_zima: true }),
   r('kose', 'uklid', 'Vysypat koše', 50),
   r('vajgly', 'uklid', 'Zamést vajgly a nepořádek', 51),
   r('ulicky', 'uklid', 'Vyčistit uličky vedle technické', 52),

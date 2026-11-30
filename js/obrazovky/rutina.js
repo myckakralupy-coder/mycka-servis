@@ -1,12 +1,16 @@
 // Denní rutina: ✓ = v pořádku, ! = problém (rovnou založí závadu do servisu).
 import { h, ikona, panel, toast, vyber, fotky } from '../ui.js';
-import { polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ } from '../logika.js';
+import { polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ, zimaUzDnes } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
+import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
 
 export async function obrazovkaRutina(ctx) {
   const den = ctx.dnes;
-  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: Boolean(ctx.zaklad.nastaveni.zimni_provoz) });
+  zimaPodlePocasi(ctx); // počasí se začne stahovat hned, souběžně se zápisy
   const [radkyZapisu, denZaznam] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den)]);
+  // Zimní položky (topení, posyp) jen když má do 24 hodin mrznout; jednou ukázané zůstanou do konce dne.
+  const zima = await zimaDnes(ctx, { denZaznam, zapisy: radkyZapisu });
+  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: zima.zima });
   const zapisy = new Map(radkyZapisu.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
   // Den se uloží se seznamem položek, které dnes do rutiny patří, aby šel zpětně dohledat.
   ctx.data.ulozDenRutiny({ den, polozky: polozky.map((p) => p.klic) }).catch(() => {});
@@ -215,9 +219,11 @@ export async function obrazovkaRutina(ctx) {
     s.open = zacata;
   }
 
+  const proZimu = popisZimy(zima);
   return h('div', null, hlava,
     obrazovka(
       pruhUkazky(ctx),
+      proZimu ? h('div', { class: 'pruh info' }, proZimu) : null,
       sekceUzly,
       h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem' } },
         '✓ = v pořádku. ! = problém – rovnou se zapíše závada do Servisu.')));
@@ -320,8 +326,9 @@ function polozkyZeSeznamu(ctx, klice) {
 async function detailDne(ctx, den) {
   const [zapisy, zaznam] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den)]);
   const podle = new Map(zapisy.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
+  // Starý den bez uloženého seznamu: zimní položky jen když je ten den někdo odklikl.
   const polozky = zaznam?.polozky?.length ? polozkyZeSeznamu(ctx, zaznam.polozky)
-    : polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: Boolean(ctx.zaklad.nastaveni.zimni_provoz) });
+    : polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: zimaUzDnes({ polozky: ctx.zaklad.rutina, zapisy }) });
   const p = postupRutiny(polozky, zapisy);
   return h('div', null,
     hlavicka(ctx, `${nazevDne(den)} ${formatDatum(den)}`, { pod: `Denní rutina · ${p.hotovo} z ${p.celkem}`, zpet: '/rutina/historie' }),

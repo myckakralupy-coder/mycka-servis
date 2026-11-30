@@ -225,6 +225,38 @@ export function polozkyDne({ polozky, dnes, zimniProvoz }) {
   return out;
 }
 
+/**
+ * Patří dnes do rutiny zimní položky (podlahové topení, posyp)? Michal 30. 11.: jen když má během příštích
+ * 24 hodin mrznout. Mráz = 0 °C a méně (stejně jako karta počasí a posyp).
+ * rezim: 'auto' (podle počasí), 'vzdy', 'nikdy' – nastavuje správce.
+ * predpoved: pocasi.json (ČHMÚ po hodinách); kamery: pocasiZKamer(…) – teplota teď.
+ * Vrací { zima, duvod: 'vzdy' | 'nikdy' | 'kamery' | 'predpoved' | 'bez_dat', teplota?, min? }.
+ * Bez použitelné předpovědi a bez mrazu na kamerách: v zimních měsících (listopad–březen) pro jistotu ano.
+ */
+export function zimaVRutine({ rezim = 'auto', predpoved = null, kamery = null, ted = new Date() } = {}) {
+  if (rezim === 'vzdy') return { zima: true, duvod: 'vzdy' };
+  if (rezim === 'nikdy') return { zima: false, duvod: 'nikdy' };
+  const tKamery = Number.isFinite(kamery?.teplota) ? kamery.teplota : null;
+  if (tKamery != null && tKamery <= 0) return { zima: true, duvod: 'kamery', teplota: tKamery };
+  const v = pocasiNa24h(predpoved, ted);
+  const hodiny = (v?.hodiny || []).slice(0, 24).filter((x) => Number.isFinite(x.t));
+  const mraz = hodiny.find((x) => x.t <= 0);
+  const min = hodiny.reduce((m, x) => (!m || x.t < m.t ? x : m), null);
+  if (mraz) return { zima: true, duvod: 'predpoved', min, od: mraz.cas };
+  // Předpověď musí pokrýt aspoň 18 hodin dopředu, jinak je zastaralá a mráz v noci by nemusela vidět.
+  if (hodiny.length >= 18) return { zima: false, duvod: 'predpoved', min };
+  const mesic = Number(dnesISO(ted).slice(5, 7));
+  return { zima: mesic >= 11 || mesic <= 3, duvod: 'bez_dat', teplota: tKamery };
+}
+
+/** Zimní položky už dnes v rutině byly (uložený seznam dne nebo odkliknutá zimní položka) – zůstanou do konce dne. */
+export function zimaUzDnes({ polozky = [], denZaznam = null, zapisy = [] } = {}) {
+  const zimni = new Set(polozky.filter((p) => p.jen_zima).map((p) => p.id));
+  if (!zimni.size) return false;
+  return (denZaznam?.polozky || []).some((k) => zimni.has(String(k).split('|')[0]))
+    || zapisy.some((z) => zimni.has(z.polozka_id));
+}
+
 export function postupRutiny(polozky, zapisy) {
   const podle = new Map(zapisy.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
   let hotovo = 0;

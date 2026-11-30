@@ -214,8 +214,9 @@ function nastaveni(ctx) {
   const hlidani = vyber([['upozornit', 'Zapsat a označit'], ['blokovat', 'Nepustit']],
     { vybrane: [n.narocnost_hlidani === 'blokovat' ? 'blokovat' : 'upozornit'], jednaJedina: true });
   hlidani.uzel.addEventListener('change', () => ulozit('narocnost_hlidani', hlidani.hodnoty()[0]));
-  const zima = h('input', { type: 'checkbox', role: 'switch', checked: Boolean(n.zimni_provoz),
-    onchange: (e) => ulozit('zimni_provoz', e.target.checked) });
+  const zima = vyber([['auto', 'Když má mrznout'], ['vzdy', 'Vždy'], ['nikdy', 'Nikdy']],
+    { vybrane: [['vzdy', 'nikdy'].includes(n.zimni_rutina) ? n.zimni_rutina : 'auto'], jednaJedina: true });
+  zima.uzel.addEventListener('change', () => ulozit('zimni_rutina', zima.hodnoty()[0]));
   const blizi = vyber([[3, '3 dny'], [7, '7 dní'], [14, '14 dní']], { vybrane: [Number(n.blizi_se_dni ?? 7)], jednaJedina: true });
   blizi.uzel.addEventListener('change', () => ulozit('blizi_se_dni', blizi.hodnoty()[0]));
   const limit = vyber([[6, '6 h'], [7, '7 h'], [8, '8 h'], [9, '9 h'], [10, '10 h']],
@@ -246,8 +247,10 @@ function nastaveni(ctx) {
     kartaWebu(ctx),
     h('section', { class: 'karta' },
       h('h2', null, 'Provoz'),
-      h('label', { class: 'prepinac' }, h('span', null, h('b', null, 'Zimní provoz ❄️'), h('br'),
-        h('span', { class: 'tlumene' }, 'V Denní rutině se ukáže kontrola podlahového topení')), zima),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Zimní položky v Denní rutině ❄️'), zima.uzel,
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+          'Podlahové topení a posyp. „Když má mrznout“ = ukážou se, když má během příštích 24 hodin mrznout '
+          + '(0 °C a méně podle předpovědi ČHMÚ nebo kamer). Jednou ukázané zůstanou do konce dne.')),
       h('div', { class: 'oddelovac' }),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Upozornit na servis dopředu'), blizi.uzel),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Dny odečtu motohodin (připomínka)'), odecet.uzel),

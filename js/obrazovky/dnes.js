@@ -13,6 +13,7 @@ import { hlidaniPosypu } from './posyp.js';
 import { pridatDoNakupu } from './sklad.js';
 import { kartaKalendare } from './kalendar.js';
 import { kartaMimoProvoz } from './odstavky.js';
+import { zimaDnes, zimaPodlePocasi } from '../zima.js';
 
 export async function nactiStavy(ctx) {
   const [posledni, odecty] = await Promise.all([ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) })]);
@@ -24,13 +25,16 @@ export async function nactiStavy(ctx) {
 }
 
 export async function obrazovkaDnes(ctx) {
-  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky] = await Promise.all([
+  zimaPodlePocasi(ctx); // počasí pro zimní položky rutiny se stahuje souběžně
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
     nactiStavy(ctx),
     ctx.data.ukoly(),
     ctx.data.odstavky().catch(() => []),
+    ctx.data.rutinaDen(ctx.dnes).catch(() => null),
   ]);
+  const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
   // Docházka
   let dnesni = dnesniUseky(dochazka, ctx.dnes);
@@ -51,7 +55,7 @@ export async function obrazovkaDnes(ctx) {
   vykresliDochazku();
 
   // Denní rutina
-  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: ctx.dnes, zimniProvoz: Boolean(ctx.zaklad.nastaveni.zimni_provoz) });
+  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: ctx.dnes, zimniProvoz: zima.zima });
   const postup = postupRutiny(polozky, zapisy);
   const hotovaRutina = postup.hotovo === postup.celkem;
   const kartaRutiny = h('a', { class: 'karta karta-odkaz', href: '#/rutina' },
