@@ -34,12 +34,17 @@ jobs:
       - name: Je co číst?
         id: schranka
         run: |
+          # Klíč bez mezer, konců řádků a nadbytečného „Bearer“ (častá chyba při vkládání)
+          PANEL_BOT_KLIC=$(printf '%s' "$PANEL_BOT_KLIC" | tr -d '[:space:]"' | sed -E 's/^([Bb]earer)+//')
+          echo "::add-mask::$PANEL_BOT_KLIC"
           if [ -z "$PANEL_BOT_KLIC" ]; then
             echo "Klíč bota (tajný údaj PANEL_BOT_KLIC) není nastavený – nic nedělám."
             echo "cist=0" >> "$GITHUB_OUTPUT"; exit 0
           fi
           kod=$(curl -s -m 30 -o odpoved.json -w '%{http_code}' -X POST "$PANEL_BOT_ADRESA" \
                 -H "Authorization: Bearer $PANEL_BOT_KLIC" -H 'Content-Type: application/json' -d '{"akce":"pocet"}' || echo 000)
+          tvar=$(printf '%s' "$PANEL_BOT_KLIC" | grep -Eq '^mkb_[0-9a-f]{64}$' && echo 'správný' || echo "nesprávný (${#PANEL_BOT_KLIC} znaků, má být 68 a začínat mkb_)")
+          echo "Tvar klíče v GitHubu: $tvar"
           if [ "$kod" = "401" ]; then
             echo "::error::Klíč v GitHubu (PANEL_BOT_KLIC) nesedí s klíčem v appce. Vytvoř nový klíč ve Správě a vlož ho sem i do bota."
             exit 1
@@ -65,4 +70,6 @@ jobs:
 
       - name: Přečíst a zapsat
         if: steps.schranka.outputs.cist == '1'
-        run: node scripts/panel_bot.mjs
+        run: |
+          export PANEL_BOT_KLIC=$(printf '%s' "$PANEL_BOT_KLIC" | tr -d '[:space:]"' | sed -E 's/^([Bb]earer)+//')
+          node scripts/panel_bot.mjs

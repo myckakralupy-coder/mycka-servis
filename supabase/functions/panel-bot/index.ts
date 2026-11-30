@@ -58,7 +58,9 @@ function stejne(a: string, b: string) {
 }
 
 async function overKlic(req: Request) {
-  const k = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim() || (req.headers.get('x-bot-klic') || '').trim();
+  // Klíč bez okolních mezer, uvozovek a nadbytečného „Bearer“ (častá chyba při vkládání).
+  const cisty = (t: string | null) => String(t || '').trim().replace(/^(bearer\s+)+/i, '').replace(/^["']|["']$/g, '').trim();
+  const k = cisty(req.headers.get('Authorization')) || cisty(req.headers.get('x-bot-klic'));
   if (!KLIC.test(k)) return false;
   const [ulozeny] = await rest('bot_klic?select=hash&id=eq.panel');
   return Boolean(ulozeny?.hash) && stejne(await sha256(k), ulozeny.hash);
