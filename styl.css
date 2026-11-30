@@ -294,6 +294,8 @@ textarea.vstup { min-height: 90px; resize: vertical; }
   border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
   animation: vyjed .2s ease-out;
 }
+/* Panel se vejde do viditelné části i s otevřenou klávesnicí (výšku záclony nastavuje ui.js podle visualViewport). */
+.zaclona > .panel { max-height: calc(100% - 12px); }
 .panel .uchyt { width: 40px; height: 5px; border-radius: 3px; background: #d5d9df; margin: 0 auto 12px; }
 .panel h2 { font-size: 1.25rem; margin: 0 0 4px; }
 .panel .podtitulek { color: var(--text2); margin: 0 0 14px; }

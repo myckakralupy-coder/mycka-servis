@@ -75,7 +75,20 @@ export function toast(text, typ = '') {
 /** Spodní panel. obsah(zavrit) vrací uzel. Vrací Promise s hodnotou předanou do zavrit(). */
 export function panel({ titulek, podtitulek, obsah }) {
   return new Promise((resolve) => {
+    // Klávesnice v telefonu zakryje spodek obrazovky. Panel proto držíme ve viditelné části (visualViewport),
+    // takže sedí nad klávesnicí a pole, do kterého se píše, je vidět (Michal 30. 11.).
+    const vv = window.visualViewport;
+    const nadKlavesnici = () => {
+      if (!vv) return;
+      zaclona.style.top = `${vv.offsetTop}px`;
+      zaclona.style.height = `${vv.height}px`;
+      zaclona.style.bottom = 'auto';
+      const pole = document.activeElement;
+      if (pole && zaclona.contains(pole) && pole.matches('input, textarea, select')) pole.scrollIntoView({ block: 'nearest' });
+    };
     const zavrit = (hodnota) => {
+      vv?.removeEventListener('resize', nadKlavesnici);
+      vv?.removeEventListener('scroll', nadKlavesnici);
       zaclona.remove();
       document.body.style.overflow = '';
       resolve(hodnota);
@@ -88,6 +101,9 @@ export function panel({ titulek, podtitulek, obsah }) {
         obsah(zavrit)));
     document.body.style.overflow = 'hidden';
     document.body.append(zaclona);
+    vv?.addEventListener('resize', nadKlavesnici);
+    vv?.addEventListener('scroll', nadKlavesnici);
+    nadKlavesnici();
     zaclona.querySelector('input:not([type=checkbox]):not([type=file]), textarea')?.focus?.({ preventScroll: true });
   });
 }
