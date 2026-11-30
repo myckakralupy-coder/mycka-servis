@@ -665,12 +665,20 @@ export function posyp({ kamery = null, teplotaChmu = null } = {}) {
 
 // ---------- Posyp (sníh a mráz) ----------
 export const POSYP_PLATI_H = 6;   // jeden posyp platí 6 hodin, pak se při sněžení nebo mrazu hlásí znovu
+// Odhrnutý sníh (Michal 30. 11.: když padá sníh, hodit hlášku, že se musí odhrnout) platí 3 hodiny –
+// když pořád sněží, napadne další a appka se ozve znovu.
+export const ODHRNUTI_PLATI_H = 3;
+/** Zápis v tabulce posyp je odhrnutí sněhu (druh 'odhrnuti'); ostatní (i staré bez druhu) jsou posypy. */
+export const jeOdhrnuti = (z) => z?.druh === 'odhrnuti';
 
-/** Je posypáno? Poslední ťuknutí „Posypáno“ platí 6 hodin. Vrací i dnešní posypy (kdo a v kolik). */
-export function stavPosypu({ potreba = false, posypy = [], ted = new Date() } = {}) {
+/**
+ * Je posypáno (odhrnuto)? Poslední ťuknutí platí `platiH` hodin (posyp 6, odhrnutí sněhu 3).
+ * Vrací i dnešní zápisy (kdo a v kolik).
+ */
+export function stavPosypu({ potreba = false, posypy = [], ted = new Date(), platiH = POSYP_PLATI_H } = {}) {
   const serazene = [...posypy].sort((a, b) => (a.kdy < b.kdy ? 1 : -1));
   const posledni = serazene[0] || null;
-  const platnyDo = posledni ? new Date(Date.parse(posledni.kdy) + POSYP_PLATI_H * 3600000) : null;
+  const platnyDo = posledni ? new Date(Date.parse(posledni.kdy) + platiH * 3600000) : null;
   const dnes = dnesISO(ted);
   return {
     potreba: Boolean(potreba),

@@ -610,7 +610,7 @@ function nastaveni(ctx) {
           zapomenHlaskyPosypu(ctx);
           ctx.prejdi('/');
         },
-      }, '🧂 Vyzkoušet upozornění na posyp (sněží a mrzne)')) : null,
+      }, '🌨️ Vyzkoušet upozornění na sníh a posyp (sněží a mrzne)')) : null,
     ctx.data.rezim === 'ukazka' ? h('section', { class: 'karta' },
       h('h2', null, 'Ukázka'),
       h('p', { class: 'popis', style: { marginBottom: '12px' } }, 'Vrátí ukázková data do původního stavu.'),

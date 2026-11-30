@@ -2,6 +2,7 @@
 import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo, bezHesla, prodlouzit, denKonce, volbaProDen, konecPristupu, PLATNOSTI_BRIGADY } from '../js/logika.js';
 import { RUTINA } from '../js/vychozi.js';
 import { spojPanely, spojCteni } from '../js/cteni_panelu.js';
+import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -211,6 +212,15 @@ sc = spojCteni(cteni('cash', C), cteni('karta', C));
 over('jiná záložka v každém čtení → nepoznaná', sc.platba, null);
 sc = spojCteni(cteni('cash', C, { nejiste: ['tyden'] }), cteni('cash', { ...C, tyden: 15840 }));
 over('liší se a první nejisté → vezme jisté druhé, ke kontrole', [sc.hodnoty.tyden, sc.nejiste], [15840, ['tyden']]);
+
+// ---------- Sníh: odhrnutí platí 3 hodiny, posyp 6 (30. 11.) ----------
+const tedS = new Date('2026-12-01T10:00:00Z');
+const odhr = [{ id: 'o1', druh: 'odhrnuti', kdy: '2026-12-01T08:00:00Z' }, { id: 'p1', kdy: '2026-12-01T08:00:00Z' }];
+over('odhrnutí pozná podle druhu, starý zápis bez druhu je posyp', odhr.map(jeOdhrnuti), [true, false]);
+over('odhrnuté před 2 h platí (3 h)', stavPosypu({ potreba: true, posypy: odhr.filter(jeOdhrnuti), ted: tedS, platiH: ODHRNUTI_PLATI_H }).hotovo, true);
+over('odhrnuté před 4 h už neplatí – sněží dál, hlásí se znovu',
+  stavPosypu({ potreba: true, posypy: [{ ...odhr[0], kdy: '2026-12-01T06:00:00Z' }], ted: tedS, platiH: ODHRNUTI_PLATI_H }).hotovo, false);
+over('posyp před 4 h pořád platí (6 h)', stavPosypu({ potreba: true, posypy: [{ ...odhr[1], kdy: '2026-12-01T06:00:00Z' }], ted: tedS }).hotovo, true);
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

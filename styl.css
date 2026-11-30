@@ -469,7 +469,9 @@ textarea.vstup { min-height: 90px; resize: vertical; }
 .zdroj { font-size: .74rem; color: var(--text3); margin: 8px 0 0; }
 .zdroj a { color: inherit; }
 .datum-hlava { white-space: nowrap; }
-.snih-hlava { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.snih-hlava { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 2px; }
+/* Hlavička úvodu se nesmí roztáhnout přes šířku telefonu (sníh, mráz, odhrnout, posypat se zalomí). */
+.hlava.domu .logo, .hlava.domu .logo > div:last-child { min-width: 0; }
 .snih-hlava:empty { display: none; }
 
 /* =====================================================================
@@ -549,8 +551,18 @@ body { background: linear-gradient(180deg, #eef0f4 0, var(--bg) 320px); backgrou
 .posyp-dnes li { background: rgba(255, 255, 255, .7); border-radius: 999px; padding: 3px 10px; font-weight: 600; }
 .posyp-dnes .posyp-dnes-nadpis { background: none; padding-left: 0; color: #276749; }
 .tl.text.posyp-zrusit { margin-top: 6px; min-height: 34px; font-size: .86rem; color: #276749; padding: 0; }
-.posyp-hlavicka { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #fff; color: var(--znacka); font-weight: 800; font-size: .8rem; }
+.posyp-hlavicka { padding: 1px 8px; border-radius: 999px; background: #fff; color: var(--znacka); font-weight: 800; font-size: .8rem; }
 .posyp-hlavicka.hotovo { background: rgba(255, 255, 255, .22); color: #fff; font-weight: 700; }
+/* Padá sníh – odhrnout (modrá, ať se nesplete s posypem); hotovo je zelené jako posyp */
+.karta.posyp.snih:not(.hotovo) {
+  background: linear-gradient(135deg, #eaf3ff 0%, #d6e8ff 100%); color: #0b2e5c;
+  box-shadow: inset 0 0 0 2px #3b82f6, var(--stin-vyrazny); animation: svit-snih 2.2s ease-in-out infinite;
+}
+@keyframes svit-snih { 50% { box-shadow: inset 0 0 0 2px #3b82f6, 0 0 0 6px rgba(59, 130, 246, .22), var(--stin-vyrazny); } }
+.karta.posyp.snih:not(.hotovo) h2 { color: #0b2e5c; }
+.karta.posyp.snih:not(.hotovo) .popis, .karta.posyp.snih:not(.hotovo) .posyp-posledni { color: #1e4b8a; }
+.karta.posyp.snih:not(.hotovo) .posyp-ikona { box-shadow: 0 2px 8px rgba(29, 78, 216, .18); }
+.karta.posyp + .karta.posyp { margin-top: 12px; }
 
 /* ---------- Více ---------- */
 .vice-mrizka { display: grid; gap: 10px; }

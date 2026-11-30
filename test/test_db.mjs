@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -538,6 +538,16 @@ r = await jako(S, "update public.panel_bot set stav = 'zapsano' returning stav")
 over(r.rows?.[0]?.stav === 'zapsano', 'správce označí položku jako vyřízenou', r.chyba);
 r = await jako(S, "insert into public.panel_bot (obrazky) values ('{}')");
 over(r.chyba, 'položka bez obrázku nejde');
+
+// ---------- Sníh: ťuknutí „Odhrnuto“ je zápis v tabulce posyp (druh 'odhrnuti') ----------
+await db.exec(sql('db/010_odhrnuti_snehu.sql'));
+r = await jako(A, "insert into public.posyp (druh, duvod) values ('odhrnuti', 'snezi') returning druh, zapsal");
+over(r.rows?.[0]?.druh === 'odhrnuti' && r.rows[0].zapsal === A, 'zaměstnanec zapíše odhrnutí sněhu (podepíše databáze)', r.chyba);
+r = await jako(A, "insert into public.posyp (duvod) values ('mrzne') returning druh");
+over(r.rows?.[0]?.druh === 'posyp', 'posyp bez druhu je posyp (staré verze appky)', r.chyba);
+r = await jako(A, "insert into public.posyp (druh) values ('jine')");
+over(r.chyba, 'jiný druh než posyp nebo odhrnutí nejde');
+over(await pocet(B, "select * from public.posyp where druh = 'odhrnuti'") >= 1, 'odhrnutí vidí celá směna');
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

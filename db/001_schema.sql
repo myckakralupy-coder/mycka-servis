@@ -835,6 +835,8 @@ create table if not exists public.posyp (
   zapsano timestamptz not null default now()
 );
 create index if not exists posyp_kdy on public.posyp (kdy desc);
+-- Odhrnutý sníh (30. 11. 2026): když podle přehledu kamer padá sníh, ťuknutí „Odhrnuto“ je zápis druhu 'odhrnuti'.
+alter table public.posyp add column if not exists druh text not null default 'posyp' check (druh in ('posyp', 'odhrnuti'));
 
 create or replace function public.posyp_vlozeni() returns trigger
 language plpgsql set search_path = '' as $$
