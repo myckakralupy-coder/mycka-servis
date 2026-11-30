@@ -96,7 +96,7 @@ over('loňský listopad v 11/ se za letošní nevezme', R.soubory_pro_dny([date(
      [(R.KRALUPY, '2026-11-15'), (R.RUZYNE, '2026-11-15')])
 
 # ---------- Kalibrace na umělých datech ----------
-PRAVDA = {'volno': 0.18, 'dest': -1.6, 'snih': -0.8, 'mlha': -1.0, 'jasno': 0.4}
+PRAVDA = {'volno': 0.18, 'dest': -1.5, 'dest2': -0.9, 'snih': -0.2, 'mlha': -1.0, 'jasno': 0.4}
 
 
 def umele_dny(pocet, pravda=PRAVDA, sigma=0.08, seed=3):
@@ -104,8 +104,9 @@ def umele_dny(pocet, pravda=PRAVDA, sigma=0.08, seed=3):
     vysledek = []
     for i in range(pocet):
         d = date(2026, 1, 1) + timedelta(days=i)
-        x = {'den': d.isoformat(), 'volno': 1.0 if R.je_volno(d) else 0.0, 'dest': rnd.choice([0, 0, 0, 0.1, 0.3, 0.6]),
+        x = {'den': d.isoformat(), 'volno': 1.0 if R.je_volno(d) else 0.0, 'dest': rnd.choice([0, 0, 0, 0.1, 0.3, 0.6, 0.9]),
              'snih': rnd.choice([0] * 9 + [0.3]), 'mlha': rnd.choice([0] * 5 + [0.2, 0.4]), 'jasno': rnd.random()}
+        x['dest2'] = x['dest'] ** 2
         x['aut'] = max(1, round(80 * math.exp(sum(pravda[k] * x[k] for k in R.RYSY) + rnd.gauss(0, sigma))))
         vysledek.append(x)
     return vysledek
@@ -119,13 +120,19 @@ model_malo = R.kalibruj(uceni[:5])
 over('málo dnů → výchozí odhady', model_malo['koef'], {k: R.PRIOR[k][0] for k in R.RYSY})
 spatne = R.kalibruj(umele_dny(200, {**PRAVDA, 'jasno': -0.5}))
 over('jasno nesmí ubírat → 0', spatne['koef']['jasno'], 0.0)
-snih_vic = R.kalibruj(umele_dny(300, {**PRAVDA, 'snih': -3.0, 'dest': -1.0}))
+snih_vic = R.kalibruj(umele_dny(300, {**PRAVDA, 'snih': -3.0, 'dest': -1.0, 'dest2': 0.0}))
 over('sníh neubere víc než déšť', snih_vic['koef']['snih'] >= snih_vic['koef']['dest'] - 1e-9, True)
+suchy = {'volno': model['stred']['volno'], 'dest': 0, 'dest2': 0, 'snih': 0, 'mlha': 0, 'jasno': model['stred']['jasno']}
+proti_suchu = lambda **x: R.faktor(model, {**suchy, **x}, None) / R.faktor(model, suchy, None)  # noqa: E731
+over('celý den liják: skoro nikdo (pod 15 % suchého dne), půl dne déšť zhruba třetina až polovina',
+     (proti_suchu(dest=1, dest2=1) < 0.15, 0.3 < proti_suchu(dest=0.5, dest2=0.25) < 0.55), (True, True))
+over('celý den silně sněží: auta celkem jezdí (nad 70 % suchého dne)', proti_suchu(snih=1) > 0.7, True)
 
 zaklad = R.uroven(model, uceni)
-over('úroveň běžného dne (průměrné počasí a den)', 70 < zaklad < 95, True)
+pravy = 80 * math.exp(sum(PRAVDA[k] * model['stred'][k] for k in R.RYSY))
+over('úroveň běžného dne (průměrné počasí a den) sedí na pravdu ±10 %', abs(zaklad / pravy - 1) < 0.1, True)
 over('faktor průměrného dne je 1', round(R.faktor(model, {k: model['stred'][k] for k in R.RYSY}), 6), 1.0)
-over('faktor je omezený mezemi', R.faktor(model, {'volno': 0, 'dest': 5, 'snih': 0, 'mlha': 0, 'jasno': 0}), R.MEZE[0])
+over('faktor je omezený mezemi', R.faktor(model, {'volno': 0, 'dest': 5, 'dest2': 25, 'snih': 0, 'mlha': 0, 'jasno': 0}), R.MEZE[0])
 ov = R.overeni(uceni)
 over('ověření: 60 dnů, s počasím menší chyba', (ov['dnu'], ov['chyba_s'] < ov['chyba_bez'] * 0.7), (60, True))
 
@@ -166,7 +173,7 @@ over('běh: suchý den má všech 24 hodin', (v['dny'][1]['dest'], v['dny'][1]['
      (0.0, 0.5, 24))
 over('běh: málo dnů → výchozí koeficienty, úroveň z dat', (v['koef'], v['dnu'], v['uroven'] is not None), (
     {k: R.PRIOR[k][0] for k in R.RYSY}, 3, True))
-over('běh: parametry pro appku', (v['meze'], v['dest_plny_mm'], v['mlha_km'], v['spocitano']), ([0.2, 1.8], 0.5, 5, '2026-11-30'))
+over('běh: parametry pro appku', (v['meze'], v['dest_plny_mm'], v['mlha_km'], v['spocitano']), ([0.05, 1.8], 0.5, 5, '2026-11-30'))
 over('běh: soubory jen kolem chybějících dnů', len(nacteno), 10)
 over('dnes už spočítané a nový den nepřibyl → nic', R.spocitej(TED + timedelta(hours=5), v, navst, vypis_behu.get, cti), None)
 znovu = R.spocitej(TED + timedelta(hours=5), v, navst, vypis_behu.get, cti, znovu=True)

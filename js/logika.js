@@ -1440,7 +1440,8 @@ export const KALIBRACE_PLATI_DNI = 14;
 
 /**
  * Korekce odhadu dne podle počasí z předpovědi a dne v týdnu (model z provoz_pocasi.json):
- *   faktor = exp(Σ koef·(rys − střed)) v mezích, kde rysy jsou volno (pátek až neděle, svátek), déšť, sníh, mlha, jasno.
+ *   faktor = exp(Σ koef·(rys − střed)) v mezích, kde rysy jsou volno (pátek až neděle, svátek), déšť, déšť², sníh,
+ *   mlha, jasno. Déšť² dělá, že celodenní déšť ubere mnohem víc než půldenní (skoro nikdo nepřijede).
  * Rysy z předpovědi se nejdřív opraví o posun předpovědi proti měření (posun_predpovedi, když už je spočítaný).
  * Bez předpovědi se počítá s průměrným počasím. Starý model (víc než 14 dní) se nepoužije.
  * vrací { zaklad (aut za běžný den), kDen, kZatim, kZbytek, vlivy: [{ klic, nazev, ikona, procenta }],
@@ -1453,13 +1454,15 @@ export function korekceProvozu({ kalibrace, pocasi, profil, den, cas, ted = new 
   if (Number.isFinite(vytvoreno) && ted.getTime() - vytvoreno > KALIBRACE_PLATI_DNI * DEN_MS) return null;
   const koef = (k) => Number(kal.koef[k]) || 0;
   const stred = (k) => Number(kal.stred[k]) || 0;
-  const [dolni, horni] = Array.isArray(kal.meze) && kal.meze.length === 2 ? kal.meze.map(Number) : [0.2, 1.8];
+  const [dolni, horni] = Array.isArray(kal.meze) && kal.meze.length === 2 ? kal.meze.map(Number) : [0.05, 1.8];
   const volno = jeVolno(den) ? 1 : 0;
   const posun = (k) => Number(kal.posun_predpovedi?.[k]) || 0;
   const opravit = (r) => (r ? Object.fromEntries(RYSY_POCASI.map((k) => [k, r[k] == null ? null : r[k] - posun(k)])) : null);
   const surove = rysyPocasiDne(pocasi, profil, den, cas, { destPlnyMm: kal.dest_plny_mm, mlhaKm: kal.mlha_km });
   const rysy = { zatim: opravit(surove.zatim), zbytek: opravit(surove.zbytek), den: opravit(surove.den) };
-  const ln = (r) => koef('volno') * (volno - stred('volno')) + RYSY_POCASI.reduce((a, k) => a + koef(k) * ((r?.[k] ?? stred(k)) - stred(k)), 0);
+  // Vliv jednoho rysu (chybí → průměrné počasí, vliv 0); u deště i jeho druhá mocnina.
+  const vliv = (k, x) => (x == null ? 0 : koef(k) * (x - stred(k)) + (k === 'dest' ? koef('dest2') * (x * x - stred('dest2')) : 0));
+  const ln = (r) => koef('volno') * (volno - stred('volno')) + RYSY_POCASI.reduce((a, k) => a + vliv(k, r?.[k]), 0);
   const faktor = (r) => Math.min(horni, Math.max(dolni, Math.exp(ln(r))));
   const kDen = faktor(rysy.den);
   const kZbytek = rysy.zbytek ? faktor(rysy.zbytek) : kDen;
@@ -1475,8 +1478,8 @@ export function korekceProvozu({ kalibrace, pocasi, profil, den, cas, ted = new 
     if (x == null) continue;
     const [nazev, ikona, opak, ikonaOpak] = VLIVY[k];
     const pod = x < stred(k);
-    lnPocasi += koef(k) * (x - stred(k));
-    vlivy.push({ klic: k, nazev: pod ? opak : nazev, ikona: pod ? ikonaOpak : ikona, procenta: procenta(koef(k) * (x - stred(k))) });
+    lnPocasi += vliv(k, x);
+    vlivy.push({ klic: k, nazev: pod ? opak : nazev, ikona: pod ? ikonaOpak : ikona, procenta: procenta(vliv(k, x)) });
   }
   return {
     zaklad: Number(kal.uroven), kDen, kZatim, kZbytek, vlivy, pocasi: Boolean(rysy.den),

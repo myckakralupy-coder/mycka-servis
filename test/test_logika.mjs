@@ -235,8 +235,9 @@ over('stejné od a do / nesmysl = klid vypnutý', [jeNocniKlid({ od: '20:00', do
 
 // ---------- Odhad provozu podle počasí ----------
 function KAL_ZAKLAD() {
-  return { vytvoreno: '2026-11-30T02:00:00Z', uroven: 74, meze: [0.2, 1.8], dest_plny_mm: 0.5, mlha_km: 5,
-    koef: { volno: 0.19, dest: -1.69, snih: -0.74, mlha: -0.94, jasno: 0.4 }, stred: { volno: 0.483, dest: 0.049, snih: 0.009, mlha: 0.023, jasno: 0.281 },
+  return { vytvoreno: '2026-11-30T02:00:00Z', uroven: 74, meze: [0.05, 1.8], dest_plny_mm: 0.5, mlha_km: 5,
+    koef: { volno: 0.2, dest: -1.37, dest2: -0.87, snih: -0.2, mlha: -0.93, jasno: 0.42 },
+    stred: { volno: 0.483, dest: 0.05, dest2: 0.016, snih: 0.0003, mlha: 0.023, jasno: 0.281 },
     overeni: { dnu: 40, chyba_s: 10.3, chyba_bez: 16.3 } };
 }
 // 24 hodin předpovědi pražského dne (den v listopadu = SEČ, začíná ve 23:00 UTC předchozího dne)
@@ -266,21 +267,26 @@ const KAL = KAL_ZAKLAD();
 const TED_K = new Date('2026-11-30T11:00:00Z');
 const bezPocasi = korekceProvozu({ kalibrace: KAL, pocasi: null, profil: profil2, den: '2026-11-30', cas: '12:00', ted: TED_K });
 over('korekce bez předpovědi: jen všední den', [bezPocasi.zaklad, Math.round(bezPocasi.kDen * 1000), bezPocasi.kZatim === bezPocasi.kDen, bezPocasi.pocasi, bezPocasi.vlivy],
-  [74, 912, true, false, [{ klic: 'volno', nazev: 'všední den', ikona: '📅', procenta: -9 }]]);
+  [74, 908, true, false, [{ klic: 'volno', nazev: 'všední den', ikona: '📅', procenta: -9 }]]);
 const celyDenPrsi = { hodiny: hodinyDne(30, { srazky: 1, snih: 0, mraky: 100 }) };
 const desta = korekceProvozu({ kalibrace: KAL, pocasi: celyDenPrsi, profil: null, den: '2026-11-30', cas: '07:00', ted: TED_K });
-over('celý den prší: odhad dne razantně dolů (na mez pětiny)', [desta.kDen, desta.vlivy.map((v) => `${v.nazev} ${v.procenta}`)],
-  [0.2, ['všední den -9', 'déšť -80', 'bez sněhu 1', 'bez mlhy 2', 'zataženo -11']]);
-over('celý den prší: počasí celkem v mezích', desta.pocasiProcenta, -80);
+over('celý den liják: skoro nikdo (kolem desetiny)', [Math.round(desta.kDen * 100), desta.vlivy.map((v) => `${v.nazev} ${v.procenta}`)],
+  [10, ['všední den -9', 'déšť -88', 'bez sněhu 0', 'bez mlhy 2', 'zataženo -11']]);
+over('celý den liják: počasí celkem', desta.pocasiProcenta, -90);
+const pulDne = korekceProvozu({ kalibrace: KAL, pocasi: { hodiny: hodinyDne(30, { srazky: 1, snih: 0, mraky: 100 }).map((x, i) => (i < 12 ? { ...x, srazky: 0 } : x)) },
+  profil: null, den: '2026-11-30', cas: '07:00', ted: TED_K });
+over('půl dne liják: zhruba třetina až polovina aut', pulDne.kDen > 0.3 && pulDne.kDen < 0.55, true);
 const jasny = korekceProvozu({ kalibrace: KAL, pocasi: { hodiny: hodinyDne(28, { srazky: 0, snih: 0, mraky: 0, vid: 30000 }) }, profil: null,
   den: '2026-11-28', cas: '07:00', ted: TED_K });
 over('jasná sobota: víc aut', [Math.round(jasny.kDen * 100), jasny.vlivy.find((v) => v.klic === 'jasno').nazev, jasny.vlivy[0].nazev, jasny.pocasiProcenta],
-  [164, 'jasno', 'pátek až neděle', 49]);
+  [166, 'jasno', 'pátek až neděle', 50]);
 over('bez předpovědi počasí celkem neznámé', bezPocasi.pocasiProcenta, null);
+const snezi = korekceProvozu({ kalibrace: KAL, pocasi: { hodiny: hodinyDne(30, { srazky: 1, snih: 1, mraky: 100 }) }, profil: null, den: '2026-11-30', cas: '07:00', ted: TED_K });
+over('celý den silně sněží: auta celkem jezdí (sníh kolem −20 %)', snezi.vlivy.find((v) => v.klic === 'snih').procenta, -18);
 const sPosunem = korekceProvozu({ kalibrace: { ...KAL, posun_predpovedi: { jasno: -0.2 } }, pocasi: { hodiny: hodinyDne(28, { srazky: 0, snih: 0, mraky: 0, vid: 30000 }) },
   profil: null, den: '2026-11-28', cas: '07:00', ted: TED_K });
 over('posun předpovědi: model hlásí méně jasna, než bývá → jasno se opraví nahoru', sPosunem.vlivy.find((v) => v.klic === 'jasno').procenta,
-  Math.round((Math.exp(0.4 * (1.2 - 0.281)) - 1) * 100));
+  Math.round((Math.exp(0.42 * (1.2 - 0.281)) - 1) * 100));
 over('starý model (přes 14 dní) se nepoužije', korekceProvozu({ kalibrace: KAL, den: '2026-12-20', cas: '07:00', ted: new Date('2026-12-20T06:00:00Z') }), null);
 over('bez modelu žádná korekce', [korekceProvozu({ kalibrace: null, den: '2026-11-30' }), korekceProvozu({ kalibrace: { ...KAL, uroven: null }, den: '2026-11-30' })], [null, null]);
 const rovne = Array(24).fill(1);
@@ -290,8 +296,8 @@ over('odhad bez korekce ráno (mix s průměrem)', silaProvozu({ aut: 5, cas: '0
 over('s korekcí ráno: běžný den × počasí zbytku', silaProvozu({ aut: 0, cas: '00:00', hodiny: rovne, prumer: 78, korekce: { zaklad: 74, kZatim: 1, kZbytek: 0.5 } }).dnes.odhad, 37);
 over('ráno pršelo, odpoledne jasno: tempo očištěné, zbytek nahoru',
   silaProvozu({ aut: 20, cas: '12:00', hodiny: rovne, prumer: 78, korekce: { zaklad: 74, kZatim: 0.5, kZbytek: 1.2 } }).dnes.odhad, 68);
-over('celodenní déšť z předpovědi: ráno odhad kolem pětiny běžného dne',
-  silaProvozu({ aut: 1, cas: '07:00', hodiny: [0.42, 0.34, 0.37, 0.38, 0.31, 0.58, 0.98, 2.16, 3.1, 5.35, 6.24, 6.26, 6.85, 6.8, 6.71, 7.21, 6.37, 5.3, 4.47, 3.46, 2.51, 2.43, 1.58, 0.65], prumer: 78, korekce: desta }).dnes.odhad, 17);
+over('celodenní liják z předpovědi: ráno odhad kolem desetiny běžného dne',
+  silaProvozu({ aut: 1, cas: '07:00', hodiny: [0.42, 0.34, 0.37, 0.38, 0.31, 0.58, 0.98, 2.16, 3.1, 5.35, 6.24, 6.26, 6.85, 6.8, 6.71, 7.21, 6.37, 5.3, 4.47, 3.46, 2.51, 2.43, 1.58, 0.65], prumer: 78, korekce: desta }).dnes.odhad, 10);
 over('pozdě večer skutečný počet i s korekcí', silaProvozu({ aut: 60, cas: '23:50', hodiny: rovne, prumer: 78, korekce: desta }).dnes, {
   aut: 60, odhad: 60, druh: 'den', podil: 23.833333333333332 / 24, hruby: false, uroven: urovenOdhadu(60), korekce: null });
 

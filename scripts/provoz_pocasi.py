@@ -13,9 +13,11 @@ Z nich pro každý den rysy počasí jako průměr hodin vážený průběhem pr
   jasno – 1 − oblačnost v osminách / 8.
 K počtu aut za den (navstevnost.json) se pak přizpůsobí model
 
-    ln(aut) = a + b_volno·(pátek až neděle nebo svátek) + b_dest·déšť + b_snih·sníh + b_mlha·mlha + b_jasno·jasno
+    ln(aut) = a + b_volno·(pátek až neděle nebo svátek) + b_dest·déšť + b_dest2·déšť² + b_snih·sníh + b_mlha·mlha + b_jasno·jasno
 
-s výchozími odhady (déšť ubírá nejvíc, sníh méně než déšť, mlha trochu, jasno přidává), které data postupně upřesní.
+s výchozími odhady, které data postupně upřesní: déšť ubírá nejvíc a s délkou čím dál víc (déšť² – když prší celý den,
+skoro nikdo nepřijede, když půl dne, jezdí se v suchu), sníh jen málo (když sněží, auta celkem jezdí), mlha trochu,
+jasno přidává.
 Appka pak počítá odhad dne = úroveň × exp(Σ b·(rys z předpovědi − posun − průměrný rys)). Úroveň je průměr posledních
 28 dnů očištěných o počasí. Ověření: každý z posledních dnů se odhadne jen z dnů před ním a porovná se skutečností.
 Ke každému dni se uloží i rysy z předpovědi ALADIN (pocasi.json, hodiny „probehle“); posun = o kolik předpověď
@@ -51,19 +53,22 @@ MIN_HODIN = 22         # den počasí se bere, když má aspoň 22 změřených 
 UROVEN_DNU = 28        # úroveň provozu z posledních čtyř týdnů očištěných o počasí
 OVERENI_DNU = 60       # ověření na nejvýš 60 posledních dnech
 OVERENI_UCENI = 20     # každý ověřovaný den se odhadne aspoň z 20 dnů před ním
-MEZE = (0.2, 1.8)      # počasí a den v týdnu odhadem dne nepohnou pod pětinu ani nad 1,8násobek
+MEZE = (0.05, 1.8)     # počasí a den v týdnu odhadem dne nepohnou pod 5 % (celý den liják) ani nad 1,8násobek
 VERZE_RYSU = 2         # při změně definic rysů se uložené dny spočítají znovu (2: sníh podle síly jako déšť)
 POSUN_DNU = 14         # posun předpovědi proti měření až z 14 dnů
-RYSY = ('volno', 'dest', 'snih', 'mlha', 'jasno')
+RYSY = ('volno', 'dest', 'dest2', 'snih', 'mlha', 'jasno')   # dest2 = déšť² (počítá se z deště)
 POCASI = ('dest', 'snih', 'mlha', 'jasno')
 # Výchozí odhad vlivu (ln aut na plnou jednotku rysu) a jeho nejistota. Pátek až neděle a svátky bývá víc aut.
-PRIOR = {'volno': (0.15, 0.15), 'dest': (-1.2, 0.5), 'snih': (-0.7, 0.35), 'mlha': (-0.6, 0.4), 'jasno': (0.3, 0.2)}
-ZNAMENKO = {'dest': -1, 'snih': -1, 'mlha': -1, 'jasno': 1}
+# Celý den liják: déšť + déšť² ≈ −2,5 → asi 8 % běžného dne. Celý den silně sněží: ≈ −0,2 → asi −18 %.
+PRIOR = {'volno': (0.15, 0.15), 'dest': (-1.4, 0.5), 'dest2': (-1.0, 0.5), 'snih': (-0.2, 0.15), 'mlha': (-0.6, 0.4),
+         'jasno': (0.3, 0.2)}
+ZNAMENKO = {'dest': -1, 'dest2': -1, 'snih': -1, 'mlha': -1, 'jasno': 1}
 SNIH_WW = set(range(68, 80)) | set(range(83, 89)) | {22, 26}
 SVATKY = {'01-01', '05-01', '05-08', '07-05', '07-06', '09-28', '10-28', '11-17', '12-24', '12-25', '12-26'}
 DEFINICE = {
     'volno': 'pátek až neděle nebo státní svátek (1), jinak 0',
     'dest': f'průměr hodin min(1, srážky / {DEST_PLNY_MM} mm), hodiny se sněžením 0',
+    'dest2': 'déšť na druhou (celodenní déšť ubere víc než dvakrát půldenní)',
     'snih': f'průměr hodin se sněžením min(1, srážky / {DEST_PLNY_MM} mm), jinak 0',
     'mlha': f'průměr hodin bez srážek max(0, 1 − dohlednost / {MLHA_KM} km)',
     'jasno': 'průměr hodin 1 − oblačnost / 8 osmin (předpověď: 1 − oblačnost v %)',
@@ -335,14 +340,16 @@ def platny_den(d):
 
 
 def spoj(navstevnost, pocasi_dnu):
-    """Dny s auty i počasím, seřazené: [{den, aut, volno, dest, snih, mlha, jasno}]."""
+    """Dny s auty i počasím, seřazené: [{den, aut, volno, dest, dest2, snih, mlha, jasno}]."""
     vysledek = []
     for d in sorted((navstevnost or {}).get('dny') or [], key=lambda x: x.get('den') or ''):
         r = pocasi_dnu.get(d.get('den'))
         if not platny_den(d) or not r or r.get('neuplny') or any(r.get(k) is None for k in POCASI):
             continue
-        vysledek.append({'den': d['den'], 'aut': int(d['aut']), 'volno': 1.0 if je_volno(date.fromisoformat(d['den'])) else 0.0,
-                         **{k: float(r[k]) for k in POCASI}})
+        x = {'den': d['den'], 'aut': int(d['aut']), 'volno': 1.0 if je_volno(date.fromisoformat(d['den'])) else 0.0,
+             **{k: float(r[k]) for k in POCASI}}
+        x['dest2'] = x['dest'] ** 2
+        vysledek.append(x)
     return vysledek
 
 
@@ -417,7 +424,7 @@ def main(argv):
     VYSTUP.write_text(json.dumps(vysledek, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     k, o = vysledek['koef'], vysledek['overeni'] or {}
     print(f'provoz_pocasi.json: {vysledek["dnu"]} dnů, úroveň {vysledek["uroven"]} aut/den; '
-          f'déšť {k["dest"]:+.2f}, sníh {k["snih"]:+.2f}, mlha {k["mlha"]:+.2f}, jasno {k["jasno"]:+.2f}, pá–ne a svátky {k["volno"]:+.2f}; '
+          f'déšť {k["dest"]:+.2f} a déšť² {k["dest2"]:+.2f}, sníh {k["snih"]:+.2f}, mlha {k["mlha"]:+.2f}, jasno {k["jasno"]:+.2f}, pá–ne a svátky {k["volno"]:+.2f}; '
           f'ověření {o.get("dnu", 0)} dnů: chyba {o.get("chyba_s")} aut (bez počasí {o.get("chyba_bez")})')
     for c in vysledek['chyby']:
         print(f'POZOR {c}', file=sys.stderr)
