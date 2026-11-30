@@ -55,6 +55,7 @@ OVERENI_DNU = 60       # ověření na nejvýš 60 posledních dnech
 OVERENI_UCENI = 20     # každý ověřovaný den se odhadne aspoň z 20 dnů před ním
 MEZE = (0.05, 1.8)     # počasí a den v týdnu odhadem dne nepohnou pod 5 % (celý den liják) ani nad 1,8násobek
 VERZE_RYSU = 2         # při změně definic rysů se uložené dny spočítají znovu (2: sníh podle síly jako déšť)
+VERZE_MODELU = 2       # při změně modelu se koeficienty přepočítají hned, ne až s dalším dnem (2: déšť², mírný sníh)
 POSUN_DNU = 14         # posun předpovědi proti měření až z 14 dnů
 RYSY = ('volno', 'dest', 'dest2', 'snih', 'mlha', 'jasno')   # dest2 = déšť² (počítá se z deště)
 POCASI = ('dest', 'snih', 'mlha', 'jasno')
@@ -362,7 +363,7 @@ def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False
     chybi = sorted({date.fromisoformat(d['den']) for d in (navstevnost or {}).get('dny') or []
                     if platny_den(d) and d['den'] not in ulozene and (dnes - timedelta(days=360)).isoformat() <= d['den'] < dnes.isoformat()})
     spocitano = str((minule or {}).get('spocitano') or '')
-    if not chybi and spocitano == dnes.isoformat() and not znovu:
+    if not chybi and spocitano == dnes.isoformat() and (minule or {}).get('verze_modelu') == VERZE_MODELU and not znovu:
         return None
     chyby = []
     if chybi:
@@ -388,7 +389,7 @@ def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False
     if not zaklad:
         zaklad = (navstevnost or {}).get('na_den')
     return {
-        'verze': 1, 'verze_rysu': VERZE_RYSU, 'vytvoreno': P.iso(ted), 'spocitano': dnes.isoformat(),
+        'verze': 1, 'verze_rysu': VERZE_RYSU, 'verze_modelu': VERZE_MODELU, 'vytvoreno': P.iso(ted), 'spocitano': dnes.isoformat(),
         'zdroj': 'ČHMÚ (CC BY 4.0) a MyckaCam', 'stanice': {'srazky': f'Kralupy nad Vltavou {KRALUPY}', 'jev': f'Praha-Ruzyně {RUZYNE}'},
         'model': 'odhad dne = uroven × exp(Σ koef·(rys − stred)), omezeno mezemi',
         'koef': {k: round(v, 3) for k, v in model['koef'].items()},

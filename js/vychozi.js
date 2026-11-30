@@ -41,6 +41,12 @@ export const NASTAVENI = {
 export const KAMERY = {
   prehled: 'https://myckacam.nextup.workers.dev/',
   stav: 'https://api.myckakralupy.cz/api/kamery',
+  // Poslední snímek všech kamer (JPEG po ~5 min, mřížka 4 × 2: nahoře Box 1–4, dole Box 5, Vysavače 1/4, Vysavače 2/5,
+  // Měnička). Obrázek z jiné stránky se ukázat smí, hlavička CORS je potřeba jen ke čtení dat.
+  snimek: 'https://myckacam.nextup.workers.dev/api/snimek',
+  // Kamera Bouda/2 (pohled před boudu): MyckaCam ji zatím jen vyhodnocuje kvůli frontě, obrázek z ní nezveřejňuje.
+  // Až ho zveřejní (třeba /api/snimek/bouda), stačí sem dát adresu a u sněhu se ukáže místo kamery u vysavačů.
+  bouda: null,
 };
 
 const B = ['box1', 'box2', 'box3', 'box4', 'box5'];

@@ -6,11 +6,13 @@
 // Hláška vyskočí každému nejvýš jednou za dobu platnosti. Dokud není odhrnuto, posyp se nehlásí (napřed odhrnout,
 // pak posypat) – po ťuknutí „Odhrnuto“ se hned ozve posyp. V nočním klidu (Nastavení, výchozí 20–7 h) hláška
 // nevyskočí ani nezavibruje; karty svítí dál potichu a hláška se ukáže, až klid skončí.
+// U sněhu je pohled z kamery ven (Michal 30. 11.: ať je sníh vidět) – kamera Bouda/2, až ji MyckaCam zveřejní,
+// do té doby výřez kamery u vysavačů z posledního snímku kamer.
 import { h, nahrad, panel, potvrd, toast } from '../ui.js';
 import {
   pocasiZKamer, posyp, stavPosypu, jeOdhrnuti, jeNocniKlid, formatTeplota, formatCas, POSYP_PLATI_H, ODHRNUTI_PLATI_H,
 } from '../logika.js';
-import { NASTAVENI } from '../vychozi.js';
+import { NASTAVENI, KAMERY } from '../vychozi.js';
 
 const ZNOVU_MS = POSYP_PLATI_H * 60 * 60 * 1000;
 const ZNOVU_SNIH_MS = ODHRNUTI_PLATI_H * 60 * 60 * 1000;
@@ -19,6 +21,20 @@ const klic = (ctx, duvod) => `mycka.hlaskaPosyp.${ctx.ja?.id}.${duvod}`;
 const klicSnih = (ctx) => `mycka.hlaskaSnih.${ctx.ja?.id}`;
 const stupne = (t) => formatTeplota(t).replace('°', ' °C');
 const cislo = (x) => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 }).format(x);
+
+/** Pohled z kamery ven, ať je sníh vidět. Ťuknutí otevře přehled kamer. Když se snímek nenačte, nic se neukáže. */
+export function pohledVen() {
+  const t = Math.floor(Date.now() / 300000);   // kamery fotí zhruba po pěti minutách
+  const bouda = Boolean(KAMERY.bouda);
+  const obr = bouda
+    ? h('img', { src: `${KAMERY.bouda}?t=${t}`, alt: 'Kamera Bouda/2 – pohled před boudu', class: 'kamera-cely' })
+    : h('img', { src: `${KAMERY.snimek}?t=${t}`, alt: 'Kamera u vysavačů – pohled ven', class: 'kamera-mrizka', style: { left: '-100%', top: '-100%' } });
+  const pohled = h('figure', { class: 'kamera-pohled' },
+    h('a', { class: `kamera-vyrez${bouda ? ' cely' : ''}`, href: KAMERY.prehled, target: '_blank', rel: 'noopener', 'aria-label': 'Otevřít přehled kamer' }, obr),
+    h('figcaption', null, bouda ? '📷 Kamera Bouda/2 · poslední snímek' : '📷 Kamera u vysavačů · poslední snímek'));
+  obr.addEventListener('error', () => pohled.remove());
+  return pohled;
+}
 
 /** Ukázka: aby upozornění šlo vyzkoušet znovu. */
 export function zapomenHlaskyPosypu(ctx) {
@@ -131,6 +147,7 @@ export function hlidaniPosypu(ctx, hlavicka) {
           h('div', { class: 'hlavni' },
             h('h2', null, 'Padá sníh – odhrnout'),
             h('p', { class: 'popis' }, `${procSnih(kamery)} ${CO_ODHRNOUT}`))),
+        pohledVen(),
         h('button', { class: 'tl velke plne posyp-tl', onclick: odhrnout }, '✓ Odhrnuto'),
         h('p', { class: 'posyp-posledni' }, sn.posledni ? `Naposledy odhrnuto: ${razitko(sn.posledni)}` : 'Ťukni, až bude odhrnuto – ostatní uvidí kdo a v kolik.'));
     }
@@ -198,9 +215,11 @@ async function upozorniSnih(ctx, kamery, odhrnout) {
   const akce = await panel({
     titulek: '🌨️ Padá sníh – musí se odhrnout',
     podtitulek: `${procSnih(kamery)} ${CO_ODHRNOUT} Pak ťukni „Odhrnuto“ – ostatní uvidí, že je hotovo.`,
-    obsah: (zavrit) => h('div', { class: 'tlacitka' },
-      h('button', { class: 'tl svetle velke', onclick: () => zavrit(null) }, 'Později'),
-      h('button', { class: 'tl velke posyp-tl', onclick: () => zavrit('odhrnuto') }, '✓ Odhrnuto')),
+    obsah: (zavrit) => h('div', null,
+      pohledVen(),
+      h('div', { class: 'tlacitka' },
+        h('button', { class: 'tl svetle velke', onclick: () => zavrit(null) }, 'Později'),
+        h('button', { class: 'tl velke posyp-tl', onclick: () => zavrit('odhrnuto') }, '✓ Odhrnuto'))),
   });
   if (akce === 'odhrnuto') await odhrnout();
 }

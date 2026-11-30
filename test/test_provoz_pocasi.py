@@ -176,6 +176,7 @@ over('běh: málo dnů → výchozí koeficienty, úroveň z dat', (v['koef'], v
 over('běh: parametry pro appku', (v['meze'], v['dest_plny_mm'], v['mlha_km'], v['spocitano']), ([0.05, 1.8], 0.5, 5, '2026-11-30'))
 over('běh: soubory jen kolem chybějících dnů', len(nacteno), 10)
 over('dnes už spočítané a nový den nepřibyl → nic', R.spocitej(TED + timedelta(hours=5), v, navst, vypis_behu.get, cti), None)
+over('nová verze modelu se přepočítá hned', R.spocitej(TED + timedelta(hours=5), {**v, 'verze_modelu': 1}, navst, vypis_behu.get, cti) is not None, True)
 znovu = R.spocitej(TED + timedelta(hours=5), v, navst, vypis_behu.get, cti, znovu=True)
 over('--znovu přepočítá bez stahování', (znovu is not None, len(nacteno)), (True, 10))
 nacteno.clear()

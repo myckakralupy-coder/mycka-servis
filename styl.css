@@ -533,6 +533,12 @@ body { background: linear-gradient(180deg, #eef0f4 0, var(--bg) 320px); backgrou
 }
 .tl.posyp-tl { margin-top: 14px; background: var(--zelena); min-height: 58px; font-size: 1.2rem; border-radius: 15px; letter-spacing: .01em; }
 .tl.posyp-tl:hover { background: #126c34; }
+.kamera-pohled { margin: 12px 0 0; }
+.kamera-vyrez { display: block; position: relative; overflow: hidden; aspect-ratio: 419 / 172; border-radius: 12px; background: #0b1220; }
+.kamera-vyrez img.kamera-mrizka { position: absolute; width: 400%; height: 200%; max-width: none; }
+.kamera-vyrez.cely { aspect-ratio: auto; }
+.kamera-vyrez img.kamera-cely { display: block; width: 100%; height: auto; }
+.kamera-pohled figcaption { margin-top: 4px; font-size: .75rem; color: var(--text2); }
 .posyp-posledni { margin: 10px 0 0; font-size: .86rem; color: #7c3a06; text-align: center; }
 .karta.posyp.hotovo {
   background: linear-gradient(135deg, #ecfdf3 0%, #d9f7e6 100%); color: #0f5132; animation: none;
