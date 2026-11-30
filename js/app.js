@@ -9,7 +9,10 @@ import { obrazovkaMotohodiny } from './obrazovky/motohodiny.js';
 import { obrazovkaServis, obrazovkaZapsat, obrazovkaZavada } from './obrazovky/servis.js';
 import { obrazovkaDochazka } from './obrazovky/dochazka.js';
 import { obrazovkaSprava } from './obrazovky/sprava.js';
-import { zkontrolujHlaseni, priZmenePoctu } from './obrazovky/hlaseni.js';
+import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky/hlaseni.js';
+import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
+// Hlášení zákazníků a hned po nich upozornění z webu (nové firmy, členové Klubu) – nikdy dvě okna přes sebe.
+const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby).finally(() => zkontrolujUpozorneni(ctx, volby));
 import { obrazovkaVice } from './obrazovky/vice.js';
 import { obrazovkaNavody } from './obrazovky/navody.js';
 import { obrazovkaKontakty } from './obrazovky/kontakty.js';
@@ -36,6 +39,7 @@ const TRASY = [
   [/^\/dochazka(?:\/([\w-]+))?$/, obrazovkaDochazka],
   [/^\/sprava(?:\/(\w+))?$/, obrazovkaSprava],
   [/^\/vice$/, obrazovkaVice],
+  [/^\/upozorneni$/, obrazovkaUpozorneni],
   [/^\/navody(?:\/([\w-]+))?$/, obrazovkaNavody],
   [/^\/kontakty$/, obrazovkaKontakty],
   [/^\/rim$/, obrazovkaRim],
@@ -54,16 +58,17 @@ const NAV = [
   ['/trzby', 'Tržby', 'trzby', () => ctx.smi('trzby')],
   ['/vice', 'Více', 'vice', () => true],
 ];
-const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava'];
+const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava', '/upozorneni'];
 // Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
 const NAV_PC = [
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
-  ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/sprava', '⚙️ Správa', () => ctx.spravce],
+  ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění z webu', () => !ctx.nahled && !ctx.brigada],
+  ['/sprava', '⚙️ Správa', () => ctx.spravce],
 ];
 // Kam nahlížející smí (podle oblasti); docházka a správa nikdy.
 const OBLAST_CESTY = [
-  ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null],
+  ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null], ['/upozorneni', null],
   ['/navody', 'navody'], ['/kontakty', 'navody'], ['/rim', 'rutina'], ['/sklad', 'sklad'], ['/kalendar', 'kalendar'], ['/trzby', 'trzby'],
 ];
 

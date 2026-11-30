@@ -530,6 +530,22 @@ function supabaseData({ url, klic }) {
       return null;
     }
   };
+  // Upozornění z webu (nové firmy, noví členové Klubu): databáze vydá jen druhy, které má člověk zapnuté. Bez signálu null.
+  d.upozorneni = async ({ dni = 3 } = {}) => {
+    try {
+      const od = new Date(Date.now() - dni * 86400000).toISOString();
+      return await sb.select('upozorneni', `select=*&vytvoreno=gte.${od}&order=vytvoreno.desc&limit=100`);
+    } catch {
+      return null;
+    }
+  };
+  // Co mi má chodit (každý sám za sebe): ['firma', 'klub'].
+  d.nastavUpozorneni = async (druhy) => {
+    const v = await sb.rpc('nastav_moje_upozorneni', { druhy });
+    const nove = Array.isArray(v) ? v : druhy;
+    if (d.ja) { d.ja = { ...d.ja, upozorneni: nove }; uloz('mycka.ja', d.ja); }
+    return nove;
+  };
   // Původní hlášení s kontaktem na zákazníka – databáze ho vydá jen správci.
   d.hlaseniKUkolu = (ukol_id) => cti(`hlaseni.${ukol_id}`, () => sb.select('hlaseni', `select=*&ukol_id=eq.${ukol_id}&order=prijato`));
   d.pocasi = nactiPocasi;
@@ -792,6 +808,17 @@ function ukazkoveSmeny(osoby) {
     zmenil: 'u-spravce', zmeneno: new Date().toISOString(),
   })));
 }
+function ukazkovaUpozorneni() {
+  const pred = (min) => new Date(Date.now() - min * 60000).toISOString();
+  return [
+    { id: 'upoz-firma-1', druh: 'firma', nazev: 'Nový firemní účet: Stavby Kralupy s.r.o.', externi_id: 'firma-1', vytvoreno: pred(25),
+      odkaz: 'https://api.myckakralupy.cz/admin#firmy',
+      popis: 'Nová registrace firemního účtu z webu.\n\nStavby Kralupy s.r.o., IČO 12345678\nKontakt: Petr Novák, tel. 777 123 456, petr@stavby.cz\n3 auta · Dodávky · do 10 000 Kč měsíčně' },
+    { id: 'upoz-klub-1', druh: 'klub', nazev: 'Nový člen Klubu: Jana Ukázková', externi_id: 'klub-1', vytvoreno: pred(26 * 60),
+      odkaz: 'https://api.myckakralupy.cz/admin#klub',
+      popis: 'Nový člen Myčka Klubu.\n\nJméno: Jana Ukázková\nE-mail: jana@example.com' },
+  ];
+}
 function ukazkoveAkce(osoby) {
   const dnes = dnesISO();
   const vcera = new Date(Date.now() - 86400000).toISOString();
@@ -897,6 +924,9 @@ function ukazkaData(config) {
   st.panelOdecty ??= structuredClone(zdroj?.panelOdecty || []);
   st.akce ??= ukazkoveAkce(st.osoby);
   st.zadosti ??= [];
+  // Upozornění z webu (30. 11.): správce dostává nové firmy i členy Klubu, ostatní si zapnou sami.
+  st.upozorneni ??= ukazkovaUpozorneni();
+  for (const o of st.osoby) o.upozorneni ??= o.role === 'spravce' ? ['firma', 'klub'] : [];
   // Ukázka založená před 29. 11.: doplnit náročnost a návod k plánům a oprávnění lidem (jako v databázi).
   for (const p of st.plany) {
     const vychozi = PLANY.find((x) => x.id === p.id);
@@ -918,6 +948,7 @@ function ukazkaData(config) {
   const KLIC_CEKANI = `${KLIC_JA}.cekani`;
   const d = { rezim: 'ukazka', ja: nacti(KLIC_JA), cekani: nacti(KLIC_CEKANI), offline: false };
   if (d.ja && !smiSe(d.ja.id)) d.ja = null;
+  if (d.ja && !d.ja.upozorneni) d.ja.upozorneni = st.osoby.find((o) => o.id === d.ja.id)?.upozorneni || [];
   const kdo = () => d.ja?.id;
   const ted = () => new Date().toISOString();
   const chyba = (text) => { throw new ChybaApi(text, 400); };
@@ -1185,6 +1216,22 @@ function ukazkaData(config) {
   })));
   d.urlFotky = async (cesta) => cesta;
 
+  // Upozornění z webu – stejná pravidla jako v databázi (každý vidí jen zapnuté druhy, zkoušku jen správce).
+  d.upozorneni = async ({ dni = 3 } = {}) => {
+    const moje = new Set(d.ja?.upozorneni || []);
+    const od = Date.now() - dni * 86400000;
+    return st.upozorneni.filter((u) => (moje.has(u.druh) || (u.druh === 'test' && d.ja?.role === 'spravce')) && Date.parse(u.vytvoreno) >= od)
+      .sort((a, b) => (a.vytvoreno < b.vytvoreno ? 1 : -1));
+  };
+  d.nastavUpozorneni = async (druhy) => {
+    const v = [...new Set(druhy)].filter((x) => ['firma', 'klub'].includes(x)).sort();
+    d.ja = { ...d.ja, upozorneni: v };
+    const o = st.osoby.find((x) => x.id === d.ja.id);
+    if (o) o.upozorneni = v;
+    ulozit();
+    uloz(KLIC_JA, d.ja);
+    return v;
+  };
   // Hlášení od zákazníků – stejná pravidla jako nahlasit_zavadu v databázi.
   d.zakaznickaHlaseni = async () => st.ukoly.filter((u) => u.od_zakaznika && u.stav !== 'hotovo')
     .sort((a, b) => (a.zalozeno < b.zalozeno ? 1 : -1));

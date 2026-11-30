@@ -26,7 +26,8 @@ export const SPRAVA_KLUBU = 'https://api.myckakralupy.cz/admin#klub';
 // Přihlášení do ní účtem z appky (Michal 30. 11.: „propoj administraci s mým účtem“): appka pošle POSTem svůj token,
 // server webu ho ověří u Supabase a správce pustí bez hesla. Bez Supabase (ukázka) zůstane obyčejný odkaz s heslem.
 export const SSO_SPRAVY = 'https://api.myckakralupy.cz/admin/sso';
-export function otevriSpravuKlubu(ctx, e) {
+export function otevriSpravuKlubu(ctx, e, next = '/admin#klub') {
+  const cil = `https://api.myckakralupy.cz${next}`;
   const d = ctx.data;
   if (!d.tokenProWeb) return; // ukázka: odkaz se otevře normálně
   e.preventDefault();
@@ -37,7 +38,7 @@ export function otevriSpravuKlubu(ctx, e) {
     f.target = cil;
     f.rel = 'noopener';
     f.style.display = 'none';
-    for (const [name, value] of [['token', token], ['next', '/admin#klub']]) {
+    for (const [name, value] of [['token', token], ['next', next]]) {
       const i = document.createElement('input');
       i.type = 'hidden';
       i.name = name;
@@ -58,8 +59,8 @@ export function otevriSpravuKlubu(ctx, e) {
       odeslat(t, okno ? 'sprava-klubu' : '_self');
     })
     .catch(() => {
-      if (okno) okno.location.href = SPRAVA_KLUBU;
-      else window.open(SPRAVA_KLUBU, '_blank', 'noopener');
+      if (okno) okno.location.href = cil;
+      else window.open(cil, '_blank', 'noopener');
     });
 }
 export function tlacitkoSpravyKlubu(ctx) {
