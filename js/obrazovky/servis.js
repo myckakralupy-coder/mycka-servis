@@ -23,8 +23,9 @@ export async function obrazovkaServis(ctx, zalozka = 'reseni') {
       pruhUkazky(ctx),
       h('nav', { class: 'zalozky' }, ZALOZKY.map(([z, text]) =>
         h('a', { href: `#/servis/${z}`, class: z === zalozka ? 'aktivni' : '' }, text))),
-      h('div', { class: 'tlacitka', style: { marginBottom: '14px' } },
-        h('a', { class: 'tl velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
+      // Nahlížející jen čte, brigádník smí jen nahlásit závadu.
+      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginBottom: '14px' } },
+        ctx.brigada ? null : h('a', { class: 'tl velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
         h('a', { class: 'tl svetle velke', href: '#/servis/zavada' }, '⚠️ Závada')),
       obsah));
 }
@@ -63,7 +64,7 @@ async function kResenu(ctx) {
   const vypnute = ctx.zaklad.plany.filter((p) => p.aktivni === false);
   const nicNaRade = !zapnute.some((x) => NA_RADE.includes(x.n.stav));
   return h('div', null,
-    kartaMotohodin(ctx, odecty),
+    ctx.brigada ? null : kartaMotohodin(ctx, odecty),
     h('p', { class: 'tlumene', style: { margin: '0 4px 8px', fontSize: '.9rem' } },
       'Všechny opakované servisy v jedné tabulce, i olej a další na motohodiny. Nahoře je to, co je na řadě.'),
     ctx.spravce ? h('button', { class: 'tl svetle plne', type: 'button', style: { marginBottom: '12px' }, onclick: () => rozplanovatServis(ctx) },
@@ -134,7 +135,7 @@ function kartaPlanu(ctx, p, stavy, otevrena, naplanovane = []) {
         h('span', null, h('b', null, `Naplánováno ${kdyDen(a.den, ctx.dnes)}${a.zacatek ? ` ${formatRozsah(a.zacatek, a.konec)}` : ''}`),
           ` · ${ctx.mistaText(a.mista)}${a.osoba_id ? ` · ${ctx.jmeno(a.osoba_id)}` : ''}`))),
       kartaMist(ctx, stavy),
-      h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+      ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         p.aktivni === false || hlidani === 'blokovat' ? null : naRade.length
           ? h('a', { class: 'tl zelene', href: zapsat }, '✓ Hotovo – zapsat')
           : h('a', { class: 'tl svetle', href: zapsat }, 'Zapsat úkon'),
@@ -581,7 +582,7 @@ export async function obrazovkaZavada(ctx) {
       pruhUkazky(ctx),
       h('section', { class: 'karta' },
         h('div', { class: 'pole' }, h('label', null, 'Co se stalo?'), nazev),
-        h('div', { class: 'pole' }, druh.uzel),
+        ctx.brigada ? null : h('div', { class: 'pole' }, druh.uzel),   // brigádník hlásí jen závadu
         h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Kde? (nepovinné)'), mista.uzel),
         h('label', { class: 'prepinac pole' }, h('span', null, h('b', null, 'Urgentní'), h('br'), h('span', { class: 'tlumene' }, 'Stojí to provoz?')), urgentni),
         h('div', { class: 'pole' }, popis),

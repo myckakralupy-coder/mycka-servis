@@ -1,5 +1,5 @@
 // Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
-import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo } from '../js/logika.js';
+import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo, bezHesla, prodlouzitOTyden } from '../js/logika.js';
 import { RUTINA } from '../js/vychozi.js';
 
 let chyb = 0;
@@ -150,6 +150,16 @@ over('měsíc = 30 dní, v létě letní čas', platnostDo('mesic', null, '2026-
 over('do data = konec toho dne', platnostDo('datum', '2027-01-15', '2026-11-30'), '2027-01-15T22:59:00.000Z');
 over('do data bez data = bez omezení', platnostDo('datum', null, '2026-11-30'), null);
 over('bez omezení = null', platnostDo('bez', null, '2026-11-30'), null);
+
+// ---------- Brigáda ----------
+const brigadnik = { role: 'brigada', email: null };
+over('brigádník vidí servis, rutinu a provoz', ['servis', 'rutina', 'provoz'].map((o) => smiOblast(brigadnik, o)), [true, true, true]);
+over('brigádník nevidí tržby, kalendář, sklad ani návody', ['trzby', 'kalendar', 'sklad', 'navody'].map((o) => smiOblast(brigadnik, o)), [false, false, false, false]);
+over('brigádník bez e-mailu je bez hesla', bezHesla(brigadnik), true);
+over('brigádník s e-mailem má heslo', bezHesla({ role: 'brigada', email: 'b@t.cz' }), false);
+over('prodloužit platný přístup = o týden od jeho konce', prodlouzitOTyden('2026-12-07T22:59:00Z', '2026-12-01'), '2026-12-14T22:59:00.000Z');
+over('prodloužit skončený přístup = týden od dneška', prodlouzitOTyden('2026-11-20T22:59:00Z', '2026-12-01'), '2026-12-08T22:59:00.000Z');
+over('prodloužit bez platnosti = týden od dneška', prodlouzitOTyden(null, '2026-12-01'), '2026-12-08T22:59:00.000Z');
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

@@ -74,11 +74,11 @@ export async function obrazovkaDnes(ctx) {
   const denOdectu = posledniDenOdectu(ctx.dnes, dny);
   const chybi = chybejiciOdecty(radyOdectu(odecty), ctx.dnes, dny);
   // V den odečtu vyskočí připomínka (jednou za den v telefonu), dokud motohodiny nejsou zapsané.
-  if (!ctx.nahled && chybi.length && denOdectu === ctx.dnes && !zapamatovano(`mycka.hlaskaMth.${ctx.dnes}`)) {
+  if (!ctx.nahled && !ctx.brigada && chybi.length && denOdectu === ctx.dnes && !zapamatovano(`mycka.hlaskaMth.${ctx.dnes}`)) {
     zapamatuj(`mycka.hlaskaMth.${ctx.dnes}`);
     setTimeout(() => hlaskaMotohodin(ctx), 300);
   }
-  const kartaMth = chybi.length && !ctx.nahled ? h('a', { class: 'karta karta-odkaz', href: '#/motohodiny', style: { boxShadow: 'inset 0 0 0 2px var(--oranzova), var(--stin)' } },
+  const kartaMth = chybi.length && !ctx.nahled && !ctx.brigada ? h('a', { class: 'karta karta-odkaz', href: '#/motohodiny', style: { boxShadow: 'inset 0 0 0 2px var(--oranzova), var(--stin)' } },
     h('div', { class: 'radek' },
       h('div', { class: 'hlavni' },
         h('h2', null, '⏱️ Zapsat motohodiny'),
@@ -101,7 +101,7 @@ export async function obrazovkaDnes(ctx) {
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, u.nazev),
           h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes))].filter(Boolean).join(' · '))),
         h('span', { class: 'stitek cerveny' }, 'urgentní')))),
-      skupiny.map((g) => h('li', null, h('a', { class: 'radek karta-odkaz', href: ctx.nahled ? '#/servis'
+      skupiny.map((g) => h('li', null, h('a', { class: 'radek karta-odkaz', href: ctx.nahled || ctx.brigada ? '#/servis'
         : `#/servis/zapsat?plan=${g.plan.id}&mista=${g.polozky.map((s) => s.misto_id).join(',')}` },
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, teckaNarocnosti(g.plan.narocnost), g.plan.nazev),
           h('div', { class: 'vedlejsi' }, [ctx.mistaText(g.polozky.map((s) => s.misto_id)),
@@ -114,14 +114,14 @@ export async function obrazovkaDnes(ctx) {
   // Sněží / nesněží a mráz v hlavičce; když sněží nebo mrzne, karta a upozornění „Je potřeba posypat“.
   const hlava = hlavickaDomu(ctx);
   // Nahlížející posyp nehlídá (je to výzva pro směnu) – vidí jen počasí a provoz, pokud je má.
-  const posypani = ctx.nahled ? { misto: null } : hlidaniPosypu(ctx, hlava.querySelector('.snih-hlava'));
+  const posypani = ctx.nahled || ctx.brigada ? { misto: null } : hlidaniPosypu(ctx, hlava.querySelector('.snih-hlava'));
   const vidi = (oblast) => ctx.smi(oblast);
 
   return h('div', null,
     hlava,
     obrazovkaKaret(
       pruhUkazky(ctx, true),
-      ctx.nahled ? null : kartaHlaseni(ctx, ukoly),
+      ctx.nahled || ctx.brigada ? null : kartaHlaseni(ctx, ukoly),
       vidi('servis') || vidi('provoz') ? kartaMimoProvoz(ctx, odstavky) : null,
       posypani.misto,
       kartaInstalace(),
@@ -134,13 +134,13 @@ export async function obrazovkaDnes(ctx) {
       vidi('provoz') ? kartaPocasi(ctx, { priPocasi: posypani.priPocasi }) : null,
       ctx.nahled ? kartaNahledu(ctx) : null,
       ctx.nahled ? null : h('div', { class: 'tlacitka' },
-        h('a', { class: 'tl svetle velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
+        ctx.brigada ? null : h('a', { class: 'tl svetle velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
         h('a', { class: 'tl svetle velke', href: '#/servis/zavada' }, '⚠️ Závada')),
-      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+      ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke', type: 'button', onclick: () => pridatDoNakupu(ctx) }, '🛒 Co chybí'),
         h('a', { class: 'tl svetle velke', href: '#/navody' }, '📖 Návody')),
       // Zástupce pro rychlé vypnutí celé myčky, jen boxů nebo jednotlivých zařízení (Michal 30. 11.)
-      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+      ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke vypnout-provoz', type: 'button', onclick: () => panelVypnuti(ctx) }, '🚦 Vypnout provoz'))));
 }
 

@@ -83,10 +83,10 @@ export function kartaInstalace() {
 }
 
 /** Na přihlášení: nový člověk si appku nejdřív dá na plochu (na iPhonu se pak přihlásí jen jednou, rovnou v appce). */
-export function nabidkaPrihlaseni() {
+export function nabidkaPrihlaseni(poznamkaIphone = 'Na iPhonu nejdřív přidej appku na plochu a přihlas se až v ní.') {
   if (!nabizetInstalaci()) return null;
   return h('div', { class: 'instalace', style: { marginTop: '26px' } },
     h('button', { class: 'tl svetle plne velke', type: 'button', onclick: instalovat }, '📲 Přidat appku na plochu'),
     iphone ? h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem', margin: '10px 0 0' } },
-      'Na iPhonu nejdřív přidej appku na plochu a přihlas se až v ní.') : null);
+      poznamkaIphone) : null);
 }

@@ -6,7 +6,7 @@
 
 -- Lidé: role nahled, oblasti a platnost
 alter table public.osoba drop constraint if exists osoba_role_check;
-alter table public.osoba add constraint osoba_role_check check (role in ('spravce', 'zamestnanec', 'nahled'));
+alter table public.osoba add constraint osoba_role_check check (role in ('spravce', 'zamestnanec', 'nahled', 'brigada'));
 alter table public.osoba add column if not exists oblasti text[] not null default '{}';
 alter table public.osoba add column if not exists platnost_do timestamptz;
 alter table public.osoba drop constraint if exists osoba_oblasti_check;

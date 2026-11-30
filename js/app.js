@@ -1,8 +1,8 @@
 // Kostra aplikace: přihlášení, navigace, přepínání obrazovek.
 import { vytvorData, ChybaSite } from './data.js';
 import { h, ikona, toast } from './ui.js';
-import { dnesISO, smiOblast, skoncilPristup, datumPristupu } from './logika.js';
-import { obrazovkaPrihlaseni, obrazovkaHeslo } from './obrazovky/prihlaseni.js';
+import { dnesISO, smiOblast, skoncilPristup, datumPristupu, bezHesla } from './logika.js';
+import { obrazovkaPrihlaseni, obrazovkaHeslo, obrazovkaCekani } from './obrazovky/prihlaseni.js';
 import { obrazovkaDnes } from './obrazovky/dnes.js';
 import { obrazovkaRutina, obrazovkaHistorieRutiny } from './obrazovky/rutina.js';
 import { obrazovkaMotohodiny } from './obrazovky/motohodiny.js';
@@ -74,6 +74,8 @@ const ctx = {
   get spravce() { return data.ja?.role === 'spravce'; },
   // Nahlížecí přístup: jen čte oblasti, které mu správce vybral (zápisy odmítne už data.js a hlavně databáze).
   get nahled() { return data.ja?.role === 'nahled'; },
+  // Brigáda: úvod, docházka, rutina, zelené činnosti v servisu jen číst a nahlásit závadu.
+  get brigada() { return data.ja?.role === 'brigada'; },
   smi(oblast) { return smiOblast(data.ja, oblast); },
   dnes: dnesISO(),
   prejdi(cesta) { location.hash = `#${cesta}`; },
@@ -132,9 +134,21 @@ function navigace() {
 
 // Nahlížející vidí nahoře, že jen čte a do kdy přístup platí.
 function pruhNahledu() {
-  if (!ctx.nahled) return null;
-  return h('div', { class: 'nahled-pruh' }, '👀 Jen nahlížení',
+  if (!ctx.nahled && !ctx.brigada) return null;
+  return h('div', { class: 'nahled-pruh' }, ctx.brigada ? '🧑‍🔧 Brigáda' : '👀 Jen nahlížení',
     data.ja.platnost_do ? ` · přístup do ${datumPristupu(data.ja.platnost_do)}` : '');
+}
+
+// Telefon brigádníka čeká na schválení nebo prodloužení: každých 15 s se zeptá, jestli už může dál.
+let cekaniCasovac = null;
+function hlidejCekani() {
+  clearInterval(cekaniCasovac);
+  cekaniCasovac = setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
+    const stav = data.cekani?.stav;
+    await data.obnovit();
+    if (data.ja || !data.cekani || data.cekani.stav !== stav) { clearInterval(cekaniCasovac); ctx.zaklad = null; vykresli(); pripravOffline(); }
+  }, 15000);
 }
 
 function offlinePruh() {
@@ -150,15 +164,22 @@ async function vykresli() {
   const moje = ++vykreslovani;
   ctx.dnes = dnesISO();
   if (!data.ja) {
+    if (data.cekani) {
+      koren.replaceChildren(obrazovkaCekani(ctx, data.cekani, () => vykresli()));
+      hlidejCekani();
+      return;
+    }
     koren.replaceChildren(await obrazovkaPrihlaseni(ctx, async () => { await nactiZaklad(); vykresli(); pripravOffline(); }));
     return;
   }
+  clearInterval(cekaniCasovac);
   if (!data.ja.heslo_zmeneno) {
     koren.replaceChildren(await obrazovkaHeslo(ctx, () => vykresli()));
     return;
   }
   // Dočasný přístup skončil během používání: odhlásit a na přihlášení říct proč.
   if (skoncilPristup(data.ja)) {
+    if (bezHesla(data.ja)) { data.cekatNaProdlouzeni(); ctx.zaklad = null; return vykresli(); }
     const konec = datumPristupu(data.ja.platnost_do);
     await data.odhlasit();
     data.zprava = `Tvůj přístup skončil ${konec}. Jestli ho potřebuješ znovu, napiš Michalovi.`;
@@ -170,6 +191,8 @@ async function vykresli() {
     const oblast = OBLAST_CESTY.find(([zac]) => c.startsWith(zac));
     if (oblast && !(oblast[1] && ctx.smi(oblast[1]))) c = '/';
   }
+  // Brigádník: úvod, rutina, servis (bez zapisování úkonů), docházka a Více.
+  if (ctx.brigada && !/^\/(rutina(\/historie)?|servis(\/(?!zapsat)\w+)?|dochazka(\/[\w-]+)?|vice)?$/.test(c)) c = '/';
   const trasa = TRASY.find(([re]) => re.test(c)) || TRASY[0];
   const shoda = c.match(trasa[0]) || [];
   try {

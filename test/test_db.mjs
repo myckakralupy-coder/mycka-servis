@@ -17,11 +17,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -351,7 +351,7 @@ for (const [dotaz, popis] of [
   ["insert into public.odecet (misto_id, datum, mth) values ('box2', current_date, 9999)", 'motohodiny'],
   ["insert into public.zaznam (plan_id, mista, datum) values ('olej', '{box1}', current_date)", 'servisní záznam'],
   ["insert into public.ukol (nazev) values ('Podvrh od nahlížejícího')", 'úkol'],
-  ["insert into public.nakup (nazev) values ('Podvrh')", 'nákup'],
+  ["insert into public.nakup (co) values ('Podvrh')", 'nákup'],
   ["insert into public.odstavka (zarizeni, duvod) values ('box4', 'podvrh')", 'odstávku'],
   ['insert into public.rutina_zapis (den, polozka_id, misto_id, vysledek) values (current_date, \'qr\', \'mycka\', \'ok\')', 'rutinu'],
   ["select public.dochazka_akce('prichod')", 'docházku'],
@@ -403,9 +403,9 @@ await db.exec(`create or replace function public.je_clen() returns boolean langu
   select exists (select 1 from public.osoba o where o.id = auth.uid() and o.aktivni) $$;`);
 for (const [uid, kdo] of [[N, 'nahlížející'], [D, 'brigádník po konci platnosti']]) {
   r = await jako(uid, "insert into public.odecet (misto_id, datum, mth) values ('box3', current_date, 9999)");
-  over(r.chyba?.includes('nahlížecí'), `se starou je_clen() ${kdo} nezapíše motohodiny`, JSON.stringify(r));
+  over(/nahlížecí|skončil/.test(r.chyba || ''), `se starou je_clen() ${kdo} nezapíše motohodiny`, JSON.stringify(r));
   r = await jako(uid, "select public.dochazka_akce('prichod')");
-  over(r.chyba?.includes('nahlížecí'), `se starou je_clen() ${kdo} nezapíše docházku`, JSON.stringify(r));
+  over(/nahlížecí|skončil/.test(r.chyba || ''), `se starou je_clen() ${kdo} nezapíše docházku`, JSON.stringify(r));
   r = await jako(uid, "update public.ukol set stav = stav");
   over(Boolean(r.chyba) || r.pocet === 0, `se starou je_clen() ${kdo} nezmění úkol`, JSON.stringify(r));
 }
@@ -414,6 +414,7 @@ over(r.rows?.[0]?.mth == 3000, 'pojistka zaměstnanci nevadí', r.chyba);
 r = await jako(B, "select public.heslo_nastaveno()");
 over(!r.chyba, 'nastavení hesla pojistka nehlídá', r.chyba);
 await db.exec(sql('db/006_pristupy.sql'));
+await db.exec(sql('db/007_brigada.sql'));
 
 // Správce: oblasti má jen nahlížející, platnost nikdy správce; neznámá oblast neprojde
 r = await jako(S, "update public.osoba set role = 'zamestnanec' where id = $1 returning oblasti, platnost_do", [N]);
@@ -424,6 +425,84 @@ r = await jako(S, "update public.osoba set role = 'nahled', oblasti = '{servis,k
 over(r.chyba?.includes('osoba_oblasti_check'), 'neznámá oblast neprojde', JSON.stringify(r));
 r = await jako(S, "update public.osoba set role = 'nahled', oblasti = '{kalendar}', platnost_do = now() + interval '2 days' where id = $1 returning oblasti", [N]);
 over(r.rows?.[0]?.oblasti?.[0] === 'kalendar' && await pocet(N, 'select * from public.ukol') === 0, 'změna oblastí platí hned', JSON.stringify(r));
+
+// ---------- Brigáda bez hesla: úvod, docházka, rutina, zelené činnosti jen číst, nahlásit závadu ----------
+const BR = '00000000-0000-4000-8000-000000000021'; // brigádník, platí týden
+const BX = '00000000-0000-4000-8000-000000000022'; // brigádník, přístup skončil
+for (const [id, jmeno, platnost] of [[BR, 'Brigádník Bob', "now() + interval '7 days'"], [BX, 'Brigádník Xena', "now() - interval '1 hour'"]]) {
+  await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${id}@brigada.test`]);
+  await db.query(`insert into public.osoba (id, jmeno, role, platnost_do) values ($1, $2, 'brigada', ${platnost})`, [id, jmeno]);
+}
+const zelenePlany = (await db.query("select count(*)::int n from public.plan where narocnost = 'zelena'")).rows[0].n;
+over(zelenePlany > 0 && await pocet(BR, 'select * from public.plan') === zelenePlany, 'brigádník vidí jen zelené činnosti', zelenePlany);
+const zelenychZaznamu = (await db.query("select count(*)::int n from public.zaznam z where z.plan_id is null or exists (select 1 from public.plan p where p.id = z.plan_id and p.narocnost = 'zelena')")).rows[0].n;
+over(await pocet(BR, 'select * from public.zaznam') === zelenychZaznamu && zelenychZaznamu < (await db.query('select count(*)::int n from public.zaznam')).rows[0].n,
+  'brigádník vidí servisní záznamy jen zelených činností');
+over(await pocet(BR, 'select * from public.plan_posledni') > 0, 'brigádník vidí stav zelených činností');
+for (const t of ['public.ukol', 'public.rutina_zapis', 'public.rutina_den', 'public.odstavka', 'public.misto', 'public.rutina_polozka']) {
+  const [b, a] = [await pocet(BR, `select * from ${t}`), await pocet(A, `select * from ${t}`)];
+  over(b === a && a > 0, `brigádník vidí ${t} jako zaměstnanec`, `${b} vs ${a}`);
+}
+for (const t of ['public.smena', 'public.akce', 'public.trzba', 'public.naklad', 'public.nakup', 'public.dil', 'public.navod', 'public.kontakt',
+  'public.rim_kalibrace', 'public.hlaseni', 'public.zadost', 'public.osoba_sazba', 'public.dochazka']) {
+  over(await pocet(BR, `select * from ${t}`) === 0, `brigádník nevidí ${t}`);
+}
+over(await pocet(BR, 'select * from public.osoba') === 1, 'brigádník vidí z lidí jen sebe');
+// Smí: docházku, rutinu, novou závadu (i s fotkou)
+r = await jako(BR, "select * from public.dochazka_akce('prichod')");
+over(r.rows?.[0]?.osoba_id === BR, 'brigádník zapíše příchod', r.chyba);
+over(await pocet(BR, 'select * from public.dochazka') === 1, 'brigádník vidí svou docházku');
+r = await jako(BR, 'select * from public.dochazka_limit_dnes()');
+over(r.rows?.length === 1, 'brigádník zjistí denní limit', r.chyba);
+r = await jako(BR, "insert into public.rutina_zapis (den, polozka_id, misto_id, vysledek) values ($1, 'qr', 'mycka', 'ok') on conflict (den, polozka_id, misto_id) do update set vysledek = excluded.vysledek returning zapsal", [dnes]);
+over(r.rows?.[0]?.zapsal === BR, 'brigádník odškrtne rutinu', r.chyba);
+r = await jako(BR, "delete from public.rutina_zapis where den = $1 and polozka_id = 'qr' and misto_id = 'mycka'", [dnes]);
+over(!r.chyba && r.pocet === 1, 'brigádník zruší své odškrtnutí', r.chyba);
+r = await jako(BR, 'insert into public.rutina_den (den, polozky) values ($1, $2) on conflict (den) do update set polozky = excluded.polozky returning den', [dnes, ['qr|mycka']]);
+over(!r.chyba, 'brigádník uloží den rutiny', r.chyba);
+r = await jako(BR, "insert into public.ukol (nazev, mista) values ('Box 3 kape pěna', '{box3}') returning zalozil, druh");
+over(r.rows?.[0]?.zalozil === BR && r.rows[0].druh === 'zavada', 'brigádník nahlásí závadu', r.chyba);
+r = await jako(BR, "insert into storage.objects (bucket_id, name) values ('fotky', 'zavady/pena.jpg')");
+over(!r.chyba, 'brigádník nahraje fotku k závadě', r.chyba);
+// Nesmí nic dalšího
+for (const [dotaz, popis] of [
+  ["insert into public.ukol (nazev, druh) values ('Úkol od brigádníka', 'ukol')", 'úkol (jen závadu)'],
+  ["insert into public.zaznam (plan_id, mista, datum) values ('vys_filtr', '{vys1}', current_date)", 'servisní záznam ani zelený'],
+  ["insert into public.odecet (misto_id, datum, mth) values ('box4', current_date, 9999)", 'motohodiny'],
+  ["insert into public.nakup (co) values ('Podvrh')", 'nákup'],
+  ["insert into public.odstavka (zarizeni, duvod) values ('box4', 'podvrh')", 'odstávku'],
+  ["select public.sklad_pohyb(gen_random_uuid(), 1, 'podvrh', null)", 'pohyb skladu'],
+  ["insert into storage.objects (bucket_id, name) values ('fotky', 'servis/podvrh.jpg')", 'fotku jinam než k závadě'],
+]) {
+  r = await jako(BR, dotaz);
+  over(Boolean(r.chyba), `brigádník nezapíše ${popis}`, JSON.stringify(r));
+}
+r = await jako(BR, "update public.ukol set stav = 'hotovo'");
+over(Boolean(r.chyba) || r.pocet === 0, 'brigádník úkol nezmění', JSON.stringify(r));
+r = await jako(BR, "update public.osoba set platnost_do = now() + interval '1 year' where id = $1", [BR]);
+over(Boolean(r.chyba) || r.pocet === 0, 'brigádník si přístup neprodlouží');
+// Po konci platnosti nevidí nic a nic nezapíše
+for (const t of ['public.ukol', 'public.misto', 'public.rutina_zapis']) over(await pocet(BX, `select * from ${t}`) === 0, `brigádník po konci přístupu nevidí ${t}`);
+r = await jako(BX, "select public.dochazka_akce('prichod')");
+over(Boolean(r.chyba), 'brigádník po konci přístupu nezapíše příchod');
+over(await pocet(BX, 'select * from public.osoba') === 1, 'brigádník po konci přístupu vidí sám sebe (appka mu řekne, že skončil)');
+// Pojistka: se starou je_clen() (stačí „aktivní“) brigádník stejně zapíše jen docházku, rutinu a závadu
+await db.exec(`create or replace function public.je_clen() returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.osoba o where o.id = auth.uid() and o.aktivni) $$;`);
+for (const dotaz of ["insert into public.zaznam (plan_id, mista, datum) values ('olej', '{box1}', current_date)",
+  "insert into public.nakup (co) values ('Podvrh')", "insert into public.ukol (nazev, druh) values ('Úkol', 'ukol')"]) {
+  r = await jako(BR, dotaz);
+  over(/brigádě/.test(r.chyba || ''), 'se starou je_clen() brigádník nezapíše víc, než smí', JSON.stringify(r));
+}
+r = await jako(BR, "insert into public.ukol (nazev) values ('Vysavač 2 nesaje') returning druh");
+over(r.rows?.[0]?.druh === 'zavada', 'se starou je_clen() brigádník závadu nahlásí', r.chyba);
+await db.exec(sql('db/006_pristupy.sql'));
+await db.exec(sql('db/007_brigada.sql'));
+// Žádost brigády bez e-mailu, s kódem
+await db.query('insert into auth.users (id, email) values ($1, $2)', ['00000000-0000-4000-8000-000000000023', 'brigada-z@brigada.test']);
+r = await jako(null, "select 1");
+await db.query("insert into public.zadost (id, jmeno, typ, kod) values ('00000000-0000-4000-8000-000000000023', 'Nový brigádník', 'brigada', 'K7M-42Q')");
+over(await pocet(S, "select * from public.zadost where typ = 'brigada' and email is null and kod = 'K7M-42Q'") === 1, 'žádost brigády nemá e-mail, má kód');
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

@@ -1622,12 +1622,29 @@ export const OBLASTI = [
 ];
 export const PLATNOSTI = [['dnes', 'Jen dnes'], ['tyden', 'Týden'], ['mesic', 'Měsíc'], ['datum', 'Do data…'], ['bez', 'Bez omezení']];
 
-/** Smí člověk vidět oblast appky? Správce vše, zaměstnanec vše kromě tržeb, nahlížející jen vybrané. */
+export const PLATNOSTI_BRIGADY = [['tyden', 'Týden'], ['dnes', 'Jen dnes'], ['datum', 'Do data…']];
+
+/**
+ * Smí člověk vidět oblast appky? Správce vše, zaměstnanec vše kromě tržeb, nahlížející jen vybrané,
+ * brigádník servis (zelené činnosti, jen číst), rutinu a provoz.
+ */
 export function smiOblast(o, oblast) {
   if (!o) return false;
   if (o.role === 'spravce') return true;
   if (o.role === 'nahled') return (o.oblasti || []).includes(oblast);
+  if (o.role === 'brigada') return ['servis', 'rutina', 'provoz'].includes(oblast);
   return oblast !== 'trzby';
+}
+
+/** Brigádník bez hesla: účet je jen jeho schválený telefon (po konci přístupu se neodhlašuje, čeká na prodloužení). */
+export function bezHesla(o) {
+  return o?.role === 'brigada' && !o.email;
+}
+
+/** Prodloužit přístup o týden: od konce platnosti (nebo od dneška, když už skončil) do konce dne v Praze. */
+export function prodlouzitOTyden(platnost_do, dnes = dnesISO()) {
+  const konec = platnost_do ? dnesISO(new Date(platnost_do)) : dnes;
+  return okamzikVPraze(pridejDny(konec > dnes ? konec : dnes, 7), '23:59');
 }
 
 /** Skončil člověku přístup (platnost_do v minulosti)? Správci časem nekončí. */

@@ -7,7 +7,7 @@ import { ulozFotku, fotkaZFronty, smazFotku } from './fotky-fronta.js';
 import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
-  skoncilPristup, datumPristupu, smiOblast,
+  skoncilPristup, datumPristupu, smiOblast, bezHesla,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -25,6 +25,9 @@ export { ChybaSite, ChybaApi };
 const ZPRAVA_CEKA = 'Tvoje žádost o přístup ještě čeká na schválení. Jakmile ji Michal schválí, přihlásíš se tady svým e-mailem a heslem.';
 const zpravaKonec = (o) => `Tvůj přístup skončil ${datumPristupu(o.platnost_do)}. Jestli ho potřebuješ znovu, napiš Michalovi.`;
 export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůžeš.';
+export const JEN_BRIGADA = 'Na brigádě tohle zapsat nemůžeš.';
+// Brigádník smí jen docházku, Denní rutinu a nahlásit závadu (i s fotkou).
+const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky']);
 // Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
 const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozRimMichani', 'smazRimKalibraci', 'smazRimMichani',
   'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
@@ -36,7 +39,12 @@ function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
     if (typeof f !== 'function') continue;
-    d[k] = (...a) => (d.ja?.role === 'nahled' ? Promise.reject(new ChybaApi(JEN_CTENI, 403)) : f(...a));
+    d[k] = (...a) => {
+      if (d.ja?.role === 'nahled') return Promise.reject(new ChybaApi(JEN_CTENI, 403));
+      if (d.ja?.role === 'brigada' && (!BRIGADA_SMI.has(k) || (k === 'ulozUkol' && a[0]?.druh !== 'zavada')
+        || (k === 'nahrajFotky' && a[1] !== 'zavady'))) return Promise.reject(new ChybaApi(JEN_BRIGADA, 403));
+      return f(...a);
+    };
   }
   return d;
 }
@@ -402,22 +410,44 @@ function supabaseData({ url, klic }) {
 
   // ---------- Přihlášení ----------
   // d.zprava: proč přihlášený do appky nesmí (žádost čeká, přístup skončil) – ukáže se na přihlášení.
+  // d.cekani: telefon brigádníka bez hesla čeká na schválení ({ stav: 'ceka', kod }) nebo na prodloužení
+  // ({ stav: 'konec', platnost_do }) – přihlášení si nechá, appka se otevře sama, jakmile správce rozhodne.
   d.obnovit = async () => {
     const r = sb.relace();
-    if (!r) { d.ja = null; return null; }
+    if (!r) { d.ja = null; d.cekani = null; return null; }
     try {
       const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni,oblasti,platnost_do&id=eq.${r.user.id}`);
       d.zprava = null;
-      if (ja?.aktivni && skoncilPristup(ja)) d.zprava = zpravaKonec(ja);
-      else if (!ja && (await sb.select('zadost', `select=id&id=eq.${r.user.id}`)).length) d.zprava = ZPRAVA_CEKA;
+      d.cekani = null;
+      if (ja?.aktivni && skoncilPristup(ja)) {
+        if (bezHesla(ja)) d.cekani = { stav: 'konec', jmeno: ja.jmeno, platnost_do: ja.platnost_do };
+        else d.zprava = zpravaKonec(ja);
+      } else if (!ja) {
+        const [z] = await sb.select('zadost', `select=typ,kod,jmeno&id=eq.${r.user.id}`);
+        if (z?.typ === 'brigada') d.cekani = { stav: 'ceka', jmeno: z.jmeno, kod: z.kod };
+        else if (z) d.zprava = ZPRAVA_CEKA;
+      }
       d.ja = ja && ja.aktivni && !skoncilPristup(ja) ? ja : null;
       uloz('mycka.ja', d.ja);
-      if (!d.ja) await sb.odhlasit();
+      if (!d.ja && !d.cekani) await sb.odhlasit();
     } catch (e) {
       if (e instanceof ChybaSite) d.offline = true;
-      else d.ja = null;
+      else { d.ja = null; d.cekani = null; }
     }
     return d.ja;
+  };
+  // Přístup skončil během používání: telefon brigádníka bez hesla se neodhlásí, počká na prodloužení.
+  d.cekatNaProdlouzeni = () => {
+    d.cekani = { stav: 'konec', jmeno: d.ja?.jmeno, platnost_do: d.ja?.platnost_do };
+    d.ja = null;
+    uloz('mycka.ja', null);
+  };
+  // Brigáda bez hesla: server založí přihlášení jen pro tenhle telefon a pošle ho rovnou sem.
+  d.pozadatBrigadu = async ({ jmeno, poznamka }) => {
+    const v = await sb.funkce('sprava-lidi', { akce: 'brigada', jmeno, poznamka });
+    sb.prijmiRelaci(v.relace);
+    d.cekani = { stav: 'ceka', jmeno, kod: v.kod };
+    return v;
   };
   d.prihlasit = async (email, heslo) => {
     await sb.prihlasit(email, heslo);
@@ -427,7 +457,7 @@ function supabaseData({ url, klic }) {
   };
   // Žádost o přístup (bez přihlášení): účet s vlastním heslem vznikne hned, do appky pustí až správce.
   d.poslatZadost = (z) => sb.funkce('sprava-lidi', { akce: 'zadost', ...z });
-  d.odhlasit = async () => { await sb.odhlasit(); d.ja = null; uloz('mycka.ja', null); };
+  d.odhlasit = async () => { await sb.odhlasit(); d.ja = null; d.cekani = null; uloz('mycka.ja', null); };
   d.nastavitHeslo = async (heslo) => {
     await sb.zmenitHeslo(heslo);
     await sb.rpc('heslo_nastaveno');
@@ -844,7 +874,8 @@ function ukazkaData(config) {
     st.trzbyVerze = 2;
   }
   const ulozit = () => uloz(KLIC, st);
-  const d = { rezim: 'ukazka', ja: nacti(KLIC_JA), offline: false };
+  const KLIC_CEKANI = `${KLIC_JA}.cekani`;
+  const d = { rezim: 'ukazka', ja: nacti(KLIC_JA), cekani: nacti(KLIC_CEKANI), offline: false };
   if (d.ja && !smiSe(d.ja.id)) d.ja = null;
   const kdo = () => d.ja?.id;
   const ted = () => new Date().toISOString();
@@ -853,14 +884,45 @@ function ukazkaData(config) {
   d.fronta = { pocet: () => 0, chyby: () => [], zahodChyby() {}, async odesli() {} };
   d.priZmene = () => () => {};
   d.osobyKVyberu = () => st.osoby.filter((o) => smiSe(o.id) && !skoncilPristup(o));
-  d.obnovit = async () => d.ja;
+  d.obnovit = async () => {
+    if (!d.cekani) return d.ja;
+    const o = st.osoby.find((x) => x.id === d.cekani.id);
+    if (o && o.aktivni && !skoncilPristup(o)) {
+      d.ja = { ...o, heslo_zmeneno: true };
+      d.cekani = null;
+      uloz(KLIC_JA, d.ja);
+    } else if (o) d.cekani = { ...d.cekani, stav: 'konec', platnost_do: o.platnost_do };
+    uloz(KLIC_CEKANI, d.cekani);
+    return d.ja;
+  };
+  d.cekatNaProdlouzeni = () => {
+    d.cekani = { stav: 'konec', id: d.ja?.id, jmeno: d.ja?.jmeno, platnost_do: d.ja?.platnost_do };
+    d.ja = null;
+    uloz(KLIC_JA, null);
+    uloz(KLIC_CEKANI, d.cekani);
+  };
+  const kodZadosti = () => {
+    const znaky = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    const s = Array.from({ length: 6 }, () => znaky[Math.floor(Math.random() * znaky.length)]).join('');
+    return `${s.slice(0, 3)}-${s.slice(3)}`;
+  };
+  d.pozadatBrigadu = async ({ jmeno, poznamka }) => {
+    if (String(jmeno || '').trim().length < 2) chyba('Napiš své jméno a příjmení.');
+    const z = { id: uuid(), jmeno: jmeno.trim().slice(0, 60), email: null, typ: 'brigada', kod: kodZadosti(),
+      poznamka: String(poznamka || '').trim() || null, vytvoreno: ted() };
+    st.zadosti.push(z);
+    ulozit();
+    d.cekani = { stav: 'ceka', id: z.id, jmeno: z.jmeno, kod: z.kod };
+    uloz(KLIC_CEKANI, d.cekani);
+    return { ok: true, kod: z.kod };
+  };
   d.prihlasit = async (id) => {
     if (!smiSe(id)) chyba('V tomhle náhledu se za tohohle člověka přihlásit nejde.');
     d.ja = { ...st.osoby.find((o) => o.id === id), heslo_zmeneno: true };
     uloz(KLIC_JA, d.ja);
     return d.ja;
   };
-  d.odhlasit = async () => { d.ja = null; uloz(KLIC_JA, null); };
+  d.odhlasit = async () => { d.ja = null; d.cekani = null; uloz(KLIC_JA, null); uloz(KLIC_CEKANI, null); };
   d.nastavitHeslo = async () => {};
   d.pripravOffline = async () => {};
   d.zmenitHeslo = async () => {};
@@ -868,22 +930,27 @@ function ukazkaData(config) {
     try { localStorage.removeItem(KLIC); localStorage.removeItem(KLIC_JA); } catch { /* bez úložiště */ }
   };
 
-  d.zaklad = async () => ({ mista: MISTA, plany: st.plany, rutina: RUTINA, nastaveni: { ...NASTAVENI, ...st.nastaveni }, osoby: st.osoby });
+  // Brigádník vidí jen zelené činnosti (jako pravidla v databázi).
+  d.zaklad = async () => ({ mista: MISTA, plany: d.ja?.role === 'brigada' ? st.plany.filter((p) => (p.narocnost || 'zelena') === 'zelena') : st.plany,
+    rutina: RUTINA, nastaveni: { ...NASTAVENI, ...st.nastaveni }, osoby: st.osoby });
   // Žádosti o přístup (v ukázce bez účtů a hesel – schválený se objeví mezi lidmi k výběru).
   d.poslatZadost = async ({ jmeno, email, heslo, poznamka }) => {
     if (!String(jmeno || '').trim() || !/^\S+@\S+\.\S+$/.test(String(email || '').trim())) chyba('Vyplň jméno a platný e-mail.');
     if (String(heslo || '').length < 8) chyba('Heslo musí mít aspoň 8 znaků.');
     const e = email.trim().toLowerCase();
     if (st.osoby.some((o) => o.email === e) || st.zadosti.some((z) => z.email === e)) chyba('S tímhle e-mailem už účet nebo žádost je. Zkus se přihlásit, nebo napiš Michalovi.');
-    st.zadosti.push({ id: uuid(), jmeno: jmeno.trim().slice(0, 60), email: e, poznamka: String(poznamka || '').trim() || null, vytvoreno: ted() });
+    const kod = kodZadosti();
+    st.zadosti.push({ id: uuid(), jmeno: jmeno.trim().slice(0, 60), email: e, typ: 'ucet', kod, poznamka: String(poznamka || '').trim() || null, vytvoreno: ted() });
     ulozit();
-    return { ok: true };
+    return { ok: true, kod };
   };
   d.zadosti = async () => (d.ja?.role === 'spravce' ? [...st.zadosti] : []);
   d.schvalitZadost = async (id, { role, oblasti = [], platnost_do = null, opravneni = 'zelena' }) => {
     const z = st.zadosti.find((x) => x.id === id);
     if (!z) chyba('Žádost už není – možná ji mezitím někdo vyřídil.');
+    if (z.typ === 'brigada') role = 'brigada';
     if (role === 'nahled' && !oblasti.length) chyba('Vyber aspoň jednu oblast, kterou uvidí.');
+    if (role === 'brigada' && !platnost_do) chyba('U brigády nastav, do kdy přístup platí.');
     st.osoby.push({ id, jmeno: z.jmeno, email: z.email, role, aktivni: true, opravneni: role === 'zamestnanec' ? opravneni : 'zelena',
       oblasti: role === 'nahled' ? oblasti : [], platnost_do });
     st.zadosti = st.zadosti.filter((x) => x.id !== id);

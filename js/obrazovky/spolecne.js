@@ -55,12 +55,15 @@ async function menuUctu(ctx) {
     podtitulek: ctx.spravce ? 'Správce – vidíš všechno' : 'Zaměstnanec',
     obsah: (zavrit) => h('div', null,
       ctx.data.rezim === 'ukazka' ? h('div', { class: 'pruh ukazka' }, 'Ukázkový režim: data jsou jen v tomhle telefonu.') : null,
-      h('button', { class: 'tl svetle plne velke', onclick: () => zavrit('heslo') }, '🔑 Změnit heslo'),
+      // Brigádník bez hesla heslo nemá – účet je jen jeho telefon.
+      ctx.ja.email ? h('button', { class: 'tl svetle plne velke', onclick: () => zavrit('heslo') }, '🔑 Změnit heslo') : null,
       h('div', { class: 'mezera' }),
       h('button', { class: 'tl svetle plne velke', onclick: () => zavrit('odhlasit') }, ikona('odhlasit', 20), 'Odhlásit se')),
   });
   if (akce === 'heslo') { await zmenitHeslo(ctx); return; }
-  if (akce === 'odhlasit' && await potvrd('Odhlásit se?', 'Pro další zápis se budeš muset znovu přihlásit.', { ano: 'Odhlásit' })) {
+  const textOdhlaseni = ctx.ja.email ? 'Pro další zápis se budeš muset znovu přihlásit.'
+    : 'Přístup je jen na tomhle telefonu – po odhlášení budeš muset požádat znovu.';
+  if (akce === 'odhlasit' && await potvrd('Odhlásit se?', textOdhlaseni, { ano: 'Odhlásit' })) {
     await ctx.data.odhlasit();
     ctx.zaklad = null;
     ctx.prejdi('/');

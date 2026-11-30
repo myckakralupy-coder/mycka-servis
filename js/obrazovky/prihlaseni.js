@@ -1,17 +1,21 @@
 // Přihlášení e-mailem (podpis všech zápisů), žádost o přístup a nastavení vlastního hesla při prvním přihlášení.
-import { h } from '../ui.js';
+import { h, potvrd } from '../ui.js';
+import { datumPristupu } from '../logika.js';
 import { nabidkaPrihlaseni } from '../instalace.js';
 
 const logoMycky = () => h('div', { class: 'logo' }, h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, 'MK'));
 // Univerzální tlačítko: kdo účet nemá (zaměstnanec, technik, spolumajitel…), požádá; Michal schválí s právy a platností.
 const tlacitkoZadosti = (ctx) => h('div', { class: 'zadost-odkaz' },
   h('span', { class: 'tlumene' }, 'Nemáš účet?'),
-  h('button', { class: 'tl svetle plne velke', type: 'button', onclick: () => ctx.prejdi('/zadost') }, '🙋 Požádat o přístup'));
+  h('button', { class: 'tl svetle plne velke', type: 'button', onclick: () => ctx.prejdi('/zadost') }, '🙋 Požádat o přístup'),
+  h('button', { class: 'tl svetle plne velke', type: 'button', onclick: () => ctx.prejdi('/brigada') }, '🧑‍🔧 Jsem na brigádě (bez hesla)'));
+const kodZadosti = (kod) => (kod ? h('div', { class: 'kod-zadosti', 'aria-label': `Kód žádosti ${kod}` }, kod) : null);
 // Proč appka přihlášeného nepustí dál (žádost čeká na schválení, přístup skončil).
 const pruhZpravy = (ctx) => (ctx.data.zprava ? h('div', { class: 'pruh varovani' }, ctx.data.zprava) : null);
 
 export async function obrazovkaPrihlaseni(ctx, hotovo) {
   if (location.hash.startsWith('#/zadost')) return obrazovkaZadosti(ctx);
+  if (location.hash.startsWith('#/brigada')) return obrazovkaBrigady(ctx);
   const chyba = h('div', { class: 'chyba-text', role: 'alert' });
   const logo = logoMycky();
 
@@ -61,6 +65,63 @@ export async function obrazovkaPrihlaseni(ctx, hotovo) {
     nabidkaPrihlaseni());
 }
 
+/** Brigáda bez hesla (i přímý odkaz …/#/brigada): jen jméno; účet je tenhle telefon, přístup schválí Michal. */
+function obrazovkaBrigady(ctx) {
+  const jmeno = h('input', { class: 'vstup', type: 'text', id: 'b-jmeno', autocomplete: 'name', maxlength: 60 });
+  const poznamka = h('input', { class: 'vstup', type: 'text', id: 'b-poznamka', maxlength: 300, placeholder: 'Třeba „brigáda o víkendech“' });
+  const chyba = h('div', { class: 'chyba-text', role: 'alert' });
+  const tlacitko = h('button', { class: 'tl plne velke', type: 'submit' }, 'Požádat o přístup');
+  return h('main', { class: 'prihlaseni' }, logoMycky(),
+    h('h1', null, '🧑‍🔧 Brigáda'),
+    h('p', { class: 'podtitulek' }, 'Napiš své jméno. Heslo nepotřebuješ – přístup bude na tomhle telefonu, jakmile ho Michal schválí.'),
+    h('form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        chyba.textContent = '';
+        if (jmeno.value.trim().length < 2) { chyba.textContent = 'Napiš své jméno a příjmení.'; return; }
+        tlacitko.disabled = true;
+        try {
+          await ctx.data.pozadatBrigadu({ jmeno: jmeno.value.trim(), poznamka: poznamka.value.trim() });
+          ctx.prejdi('/');
+        } catch (err) {
+          chyba.textContent = err.message;
+          tlacitko.disabled = false;
+        }
+      },
+    },
+    h('div', { class: 'pole' }, h('label', { for: 'b-jmeno' }, 'Jméno a příjmení'), jmeno),
+    h('div', { class: 'pole' }, h('label', { for: 'b-poznamka' }, 'Poznámka pro Michala (nepovinné)'), poznamka),
+    chyba, h('div', { class: 'mezera' }), tlacitko),
+    h('div', { class: 'mezera' }),
+    h('button', { class: 'tl text plne', type: 'button', onclick: () => ctx.prejdi('/') }, '← Zpět na přihlášení'),
+    nabidkaPrihlaseni('Na iPhonu si nejdřív přidej appku na plochu a požádej až v ní – jinak by o žádosti nevěděla.'));
+}
+
+/** Telefon brigádníka čeká: na schválení (ukáže kontrolní kód) nebo na prodloužení přístupu. Appka se pak otevře sama. */
+export function obrazovkaCekani(ctx, cekani, poZmene) {
+  const zrusit = h('button', {
+    class: 'tl text plne', type: 'button',
+    onclick: async () => {
+      if (!await potvrd('Zrušit přístup na tomhle telefonu?', 'Pak budeš muset požádat znovu.', { ano: 'Zrušit', nebezpecne: true })) return;
+      await ctx.data.odhlasit();
+      poZmene();
+    },
+  }, cekani.stav === 'ceka' ? 'Zrušit žádost' : 'Odhlásit tenhle telefon');
+  if (cekani.stav === 'konec') {
+    return h('main', { class: 'prihlaseni' }, logoMycky(),
+      h('h1', null, '⌛ Přístup skončil'),
+      h('p', { class: 'podtitulek' }, `${cekani.jmeno ? `${cekani.jmeno}, tvůj` : 'Tvůj'} přístup platil do ${datumPristupu(cekani.platnost_do)}. `
+        + 'Řekni Michalovi, ať ti ho prodlouží – appka se tady pak sama otevře.'),
+      h('div', { class: 'mezera' }), zrusit);
+  }
+  return h('main', { class: 'prihlaseni' }, logoMycky(),
+    h('h1', null, '⏳ Čekáš na schválení'),
+    h('p', { class: 'podtitulek' }, `${cekani.jmeno ? `${cekani.jmeno}, ukaž` : 'Ukaž'} nebo nadiktuj Michalovi tenhle kód, ať ví, že žádost je od tebe:`),
+    kodZadosti(cekani.kod),
+    h('p', { class: 'tlumene', style: { textAlign: 'center' } }, 'Jakmile žádost schválí, appka se tady sama otevře. Nemusíš nic dělat.'),
+    h('div', { class: 'mezera' }), zrusit);
+}
+
 /** Žádost o přístup (i přímý odkaz …/#/zadost): jméno, e-mail, vlastní heslo a k čemu přístup potřebuje. */
 function obrazovkaZadosti(ctx) {
   const jmeno = h('input', { class: 'vstup', type: 'text', id: 'z-jmeno', autocomplete: 'name', maxlength: 60 });
@@ -84,10 +145,12 @@ function obrazovkaZadosti(ctx) {
         if (heslo.value !== heslo2.value) { chyba.textContent = 'Hesla se neshodují.'; return; }
         tlacitko.disabled = true;
         try {
-          await ctx.data.poslatZadost({ jmeno: jmeno.value.trim(), email: email.value.trim(), heslo: heslo.value, poznamka: poznamka.value.trim() });
+          const { kod } = await ctx.data.poslatZadost({ jmeno: jmeno.value.trim(), email: email.value.trim(), heslo: heslo.value, poznamka: poznamka.value.trim() });
           obrazovka.replaceChildren(logoMycky(),
             h('h1', null, '✅ Žádost je odeslaná'),
             h('p', { class: 'podtitulek' }, 'Jakmile ji Michal schválí, přihlásíš se svým e-mailem a heslem, které sis teď zvolil(a).'),
+            kod ? h('p', { class: 'tlumene', style: { textAlign: 'center', margin: '0 0 4px' } }, 'Kontrolní kód žádosti – řekni ho Michalovi, ať ví, že je od tebe:') : null,
+            kodZadosti(kod),
             h('button', { class: 'tl plne velke', type: 'button', onclick: () => ctx.prejdi('/') }, 'Na přihlášení'),
             nabidkaPrihlaseni());
         } catch (err) {

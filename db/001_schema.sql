@@ -9,6 +9,8 @@
 --    ostatních, kontakty na lidi a nastavení „spravce_…“ vidí jen správce. Hlídá to databáze, ne appka.
 --  * Nahlížející (role nahled) jen čte oblasti, které mu správce při schválení vybral, a jen do konce
 --    platnosti; nezapíše nic. Člen týmu (je_clen) je jen zaměstnanec nebo správce.
+--  * Brigádník (role brigada, bez hesla – schválený telefon) vidí úvod, svou docházku, Denní rutinu (i odškrtává),
+--    zelené činnosti v servisu jen ke čtení a smí nahlásit závadu. Nic dalšího nezapíše. Přístup má na čas.
 --  * Pravidla jsou stejná jako v ukázkovém režimu appky (js/data.js), ať se appka chová v obou stejně.
 --  * Skript jde pustit znovu (create … if not exists / or replace / drop policy if exists).
 -- =====================================================================
@@ -58,10 +60,24 @@ language sql stable security definer set search_path = '' as $$
     and (o.platnost_do is null or o.platnost_do > now()) and p_oblast = any (o.oblasti))
 $$;
 
--- Smí číst základ appky (místa, plány, rutinu, nastavení, jména): člen týmu nebo platný nahlížející.
+-- Brigádník s platným přístupem (Michal 30. 11.): úvod, vlastní docházka, Denní rutina, zelené činnosti v servisu
+-- jen ke čtení a nahlášení závady.
+create or replace function public.je_brigada() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.osoba o where o.id = auth.uid() and o.aktivni and o.role = 'brigada'
+    and (o.platnost_do is null or o.platnost_do > now()))
+$$;
+
+-- Kdo chodí do práce (docházka, Denní rutina): člen týmu nebo brigádník.
+create or replace function public.je_pracuje() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.je_clen() or public.je_brigada()
+$$;
+
+-- Smí číst základ appky (místa, plány, rutinu, nastavení, jména): člen týmu, brigádník nebo platný nahlížející.
 create or replace function public.je_ctenar() returns boolean
 language sql stable security definer set search_path = '' as $$
-  select public.je_clen() or exists (select 1 from public.osoba o where o.id = auth.uid() and o.aktivni
+  select public.je_clen() or public.je_brigada() or exists (select 1 from public.osoba o where o.id = auth.uid() and o.aktivni
     and o.role = 'nahled' and (o.platnost_do is null or o.platnost_do > now()) and cardinality(o.oblasti) > 0)
 $$;
 
@@ -88,7 +104,7 @@ create table if not exists public.osoba (
   jmeno text not null check (length(trim(jmeno)) between 1 and 60),
   email text,
   -- nahled = jen čte vybrané oblasti (oblasti) a jen do platnost_do; nic nezapíše
-  role text not null default 'zamestnanec' check (role in ('spravce', 'zamestnanec', 'nahled')),
+  role text not null default 'zamestnanec' check (role in ('spravce', 'zamestnanec', 'nahled', 'brigada')),
   aktivni boolean not null default true,
   heslo_zmeneno boolean not null default false,
   -- nejvyšší náročnost servisních úkonů, kterou smí dělat (správce smí všechno)
@@ -99,7 +115,7 @@ alter table public.osoba add column if not exists opravneni text not null defaul
   check (opravneni in ('zelena', 'oranzova', 'cervena'));
 -- Dočasné a nahlížecí přístupy (30. 11. 2026): co nahlížející vidí a do kdy přístup platí (prázdné = bez omezení).
 alter table public.osoba drop constraint if exists osoba_role_check;
-alter table public.osoba add constraint osoba_role_check check (role in ('spravce', 'zamestnanec', 'nahled'));
+alter table public.osoba add constraint osoba_role_check check (role in ('spravce', 'zamestnanec', 'nahled', 'brigada'));
 alter table public.osoba add column if not exists oblasti text[] not null default '{}';
 alter table public.osoba add column if not exists platnost_do timestamptz;
 alter table public.osoba drop constraint if exists osoba_oblasti_check;
@@ -148,10 +164,14 @@ $$;
 create table if not exists public.zadost (
   id uuid primary key references auth.users (id) on delete cascade,
   jmeno text not null check (length(trim(jmeno)) between 1 and 60),
-  email text not null,
+  email text,
   poznamka text check (poznamka is null or length(poznamka) <= 300),
   vytvoreno timestamptz not null default now()
 );
+-- Brigáda (bez hesla): žádost z telefonu, účet je jen ten telefon. Kód žadatel ukáže správci, ať ví, že je to on.
+alter table public.zadost alter column email drop not null;
+alter table public.zadost add column if not exists typ text not null default 'ucet' check (typ in ('ucet', 'brigada'));
+alter table public.zadost add column if not exists kod text;
 
 -- Po první změně dočasného hesla.
 create or replace function public.heslo_nastaveno() returns void
@@ -695,7 +715,7 @@ declare
   posledni public.dochazka;
   vysledek public.dochazka;
 begin
-  if not public.je_clen() then raise exception 'Na tohle nemáš oprávnění.'; end if;
+  if not public.je_pracuje() then raise exception 'Na tohle nemáš oprávnění.'; end if;
   if cas is not null and cas < now() - interval '2 minutes' and cas > now() - interval '12 hours' then
     t := cas;
     pozde := true;
@@ -737,7 +757,7 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare
   u public.dochazka;
 begin
-  if not public.je_clen() then raise exception 'Na tohle nemáš oprávnění.'; end if;
+  if not public.je_pracuje() then raise exception 'Na tohle nemáš oprávnění.'; end if;
   update public.dochazka set prescas_duvod = left(trim(duvod), 300)
    where id = (select d.id from public.dochazka d where d.osoba_id = auth.uid()
                  and (d.den = public.dnes() or d.odchod is null) order by d.prichod desc limit 1)
@@ -755,14 +775,14 @@ declare
   o int;
   dv text[];
 begin
-  if not public.je_clen() then return; end if;
+  if not public.je_pracuje() then return; end if;
   select coalesce(round((select (n.hodnota #>> '{}')::numeric from public.nastaveni n where n.klic = 'limit_hodin_den') * 60), 480)
     into l;
   select coalesce(round(sum(greatest(0, extract(epoch from coalesce(d.odchod, now()) - d.prichod) / 60))), 0),
          coalesce(array_agg(distinct d.prescas_duvod) filter (where d.prescas_duvod is not null), '{}')
     into o, dv
     from public.dochazka d join public.osoba p on p.id = d.osoba_id
-   where p.role = 'zamestnanec'
+   where p.role in ('zamestnanec', 'brigada')
      and (d.den = public.dnes() or (d.odchod is null and d.prichod > now() - interval '8 hours'));
   return query select l, o, l - o, dv;
 end $$;
@@ -1263,10 +1283,21 @@ end $$;
 -- Lidi (osoba) a žádosti nehlídá: tam zapisuje jen správce a funkce sprava-lidi, nahlížející si jen nastaví heslo.
 create or replace function public.jen_cteni_hlidej() returns trigger
 language plpgsql set search_path = '' as $$
+declare
+  o record;
 begin
-  if auth.uid() is not null and exists (select 1 from public.osoba o where o.id = auth.uid()
-       and (o.role = 'nahled' or (o.role <> 'spravce' and o.platnost_do is not null and o.platnost_do <= now()))) then
-    raise exception 'Máš jen nahlížecí přístup – zapisovat nemůžeš.';
+  if auth.uid() is null then return coalesce(new, old); end if;
+  select x.role, x.platnost_do into o from public.osoba x where x.id = auth.uid();
+  if not found then return coalesce(new, old); end if;
+  if o.role <> 'spravce' and o.platnost_do is not null and o.platnost_do <= now() then
+    raise exception 'Tvůj přístup skončil – zapisovat nemůžeš.';
+  end if;
+  if o.role = 'nahled' then raise exception 'Máš jen nahlížecí přístup – zapisovat nemůžeš.'; end if;
+  -- Brigádník: docházka, Denní rutina a nová závada, nic dalšího.
+  if o.role = 'brigada' and not (tg_table_name in ('dochazka', 'rutina_zapis', 'rutina_den')
+       or (tg_table_name = 'ukol' and tg_op = 'INSERT' and to_jsonb(new) ->> 'druh' = 'zavada'
+           and not coalesce((to_jsonb(new) ->> 'od_zakaznika')::boolean, false))) then
+    raise exception 'Na brigádě tohle zapsat nemůžeš.';
   end if;
   return coalesce(new, old);
 end $$;
@@ -1306,7 +1337,8 @@ create policy zadost_vlastni on public.zadost for select to authenticated using 
 -- Číselníky: čte každý ze směny i nahlížející, mění správce
 create policy misto_cte on public.misto for select to authenticated using (public.je_ctenar());
 create policy misto_meni on public.misto for all to authenticated using (public.je_spravce()) with check (public.je_spravce());
-create policy plan_cte on public.plan for select to authenticated using (public.je_ctenar());
+-- Brigádník vidí jen zelené činnosti (zvládne každý)
+create policy plan_cte on public.plan for select to authenticated using (public.je_ctenar() and (not public.je_brigada() or narocnost = 'zelena'));
 create policy plan_meni on public.plan for all to authenticated using (public.je_spravce()) with check (public.je_spravce());
 create policy rutina_polozka_cte on public.rutina_polozka for select to authenticated using (public.je_ctenar());
 create policy rutina_polozka_meni on public.rutina_polozka for all to authenticated using (public.je_spravce()) with check (public.je_spravce());
@@ -1315,35 +1347,38 @@ create policy nastaveni_cte on public.nastaveni for select to authenticated
 create policy nastaveni_meni on public.nastaveni for all to authenticated using (public.je_spravce()) with check (public.je_spravce());
 
 -- Motohodiny: zapíše každý ze směny, smaže správce
-create policy odecet_cte on public.odecet for select to authenticated using (public.je_clen() or public.nahled_smi('servis'));
+create policy odecet_cte on public.odecet for select to authenticated using (public.je_clen() or public.nahled_smi('servis') or public.je_brigada());
 create policy odecet_vklada on public.odecet for insert to authenticated with check (public.je_clen());
 create policy odecet_meni on public.odecet for update to authenticated using (public.je_clen()) with check (public.je_clen());
 create policy odecet_maze on public.odecet for delete to authenticated using (public.je_spravce());
 
 -- Servis
-create policy ukol_cte on public.ukol for select to authenticated using (public.je_clen() or public.nahled_smi('servis'));
+create policy ukol_cte on public.ukol for select to authenticated using (public.je_clen() or public.nahled_smi('servis') or public.je_brigada());
 create policy ukol_vklada on public.ukol for insert to authenticated with check (public.je_clen() and not od_zakaznika);
+create policy ukol_brigada_vklada on public.ukol for insert to authenticated
+  with check (public.je_brigada() and not od_zakaznika and druh = 'zavada');
 create policy ukol_meni on public.ukol for update to authenticated using (public.je_clen()) with check (public.je_clen());
 create policy ukol_maze on public.ukol for delete to authenticated using (public.je_spravce());
-create policy zaznam_cte on public.zaznam for select to authenticated using (public.je_clen() or public.nahled_smi('servis'));
+create policy zaznam_cte on public.zaznam for select to authenticated using (public.je_clen() or public.nahled_smi('servis')
+  or (public.je_brigada() and (plan_id is null or exists (select 1 from public.plan p where p.id = plan_id and p.narocnost = 'zelena'))));
 create policy zaznam_vklada on public.zaznam for insert to authenticated with check (public.je_clen());
 create policy zaznam_meni on public.zaznam for update to authenticated using (public.je_spravce()) with check (public.je_spravce());
 create policy zaznam_maze on public.zaznam for delete to authenticated using (public.je_spravce());
 create policy hlaseni_cte on public.hlaseni for select to authenticated using (public.je_spravce());
 
 -- Denní rutina
-create policy rutina_zapis_cte on public.rutina_zapis for select to authenticated using (public.je_clen() or public.nahled_smi('rutina'));
-create policy rutina_zapis_vklada on public.rutina_zapis for insert to authenticated with check (public.je_clen());
-create policy rutina_zapis_meni on public.rutina_zapis for update to authenticated using (public.je_clen()) with check (public.je_clen());
-create policy rutina_zapis_maze on public.rutina_zapis for delete to authenticated using (public.je_clen());
-create policy rutina_den_cte on public.rutina_den for select to authenticated using (public.je_clen() or public.nahled_smi('rutina'));
-create policy rutina_den_vklada on public.rutina_den for insert to authenticated with check (public.je_clen());
-create policy rutina_den_meni on public.rutina_den for update to authenticated using (public.je_clen()) with check (public.je_clen());
+create policy rutina_zapis_cte on public.rutina_zapis for select to authenticated using (public.je_pracuje() or public.nahled_smi('rutina'));
+create policy rutina_zapis_vklada on public.rutina_zapis for insert to authenticated with check (public.je_pracuje());
+create policy rutina_zapis_meni on public.rutina_zapis for update to authenticated using (public.je_pracuje()) with check (public.je_pracuje());
+create policy rutina_zapis_maze on public.rutina_zapis for delete to authenticated using (public.je_pracuje());
+create policy rutina_den_cte on public.rutina_den for select to authenticated using (public.je_pracuje() or public.nahled_smi('rutina'));
+create policy rutina_den_vklada on public.rutina_den for insert to authenticated with check (public.je_pracuje());
+create policy rutina_den_meni on public.rutina_den for update to authenticated using (public.je_pracuje()) with check (public.je_pracuje());
 
 -- Docházka: zaměstnanec vidí jen svoje dnešní úseky a ten, který právě běží; zapisuje tlačítky (dochazka_akce)
 create policy dochazka_cte on public.dochazka for select to authenticated using (
   public.je_spravce()
-  or (osoba_id = auth.uid() and public.je_clen()
+  or (osoba_id = auth.uid() and public.je_pracuje()
       and (den = public.dnes() or (odchod is null and prichod > now() - interval '8 hours'))));
 create policy dochazka_spravce on public.dochazka for all to authenticated using (public.je_spravce()) with check (public.je_spravce());
 
@@ -1358,13 +1393,13 @@ create policy akce_maze on public.akce for delete to authenticated
   using (public.je_spravce() or (public.je_clen() and zalozil = auth.uid()));
 
 -- Posyp: zapíše každý, smaže vlastní do hodiny nebo správce
-create policy posyp_cte on public.posyp for select to authenticated using (public.je_clen() or public.nahled_smi('rutina'));
+create policy posyp_cte on public.posyp for select to authenticated using (public.je_pracuje() or public.nahled_smi('rutina'));
 create policy posyp_vklada on public.posyp for insert to authenticated with check (public.je_clen());
 create policy posyp_maze on public.posyp for delete to authenticated
   using (public.je_spravce() or (public.je_clen() and zapsal = auth.uid() and zapsano > now() - interval '1 hour'));
 
 -- Odstávky: vypne a zapne každý ze směny, smaže jen správce
-create policy odstavka_cte on public.odstavka for select to authenticated using (public.je_clen() or public.nahled_smi('servis') or public.nahled_smi('provoz'));
+create policy odstavka_cte on public.odstavka for select to authenticated using (public.je_pracuje() or public.nahled_smi('servis') or public.nahled_smi('provoz'));
 create policy odstavka_vklada on public.odstavka for insert to authenticated with check (public.je_clen());
 create policy odstavka_meni on public.odstavka for update to authenticated using (public.je_clen()) with check (public.je_clen());
 create policy odstavka_maze on public.odstavka for delete to authenticated using (public.je_spravce());
@@ -1423,7 +1458,7 @@ grant execute on function public.nahlasit_zavadu(text, text, text, text) to anon
 grant execute on function
   public.lide(), public.heslo_nastaveno(), public.dochazka_akce(text, timestamptz), public.dochazka_duvod(text),
   public.dochazka_limit_dnes(), public.sklad_pohyb(uuid, numeric, text, uuid), public.je_clen(), public.je_spravce(),
-  public.je_ctenar(), public.nahled_smi(text),
+  public.je_ctenar(), public.nahled_smi(text), public.je_brigada(), public.je_pracuje(),
   public.dnes(), public.z_appky(), public.primy_zapis(), public.mth_k_datu(text, date), public.tempo_mth(text),
   public.mth_zaznamu(text, text[], date), public.rutina_spocitej(public.rutina_den),
   public.smi_narocnost(uuid, text)

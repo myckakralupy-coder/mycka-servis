@@ -3,16 +3,19 @@
 // v appce ani v repozitáři není.
 //
 // Bez přihlášení (univerzální tlačítko „Požádat o přístup“ v appce):
-// POST { akce: 'zadost', jmeno, email, heslo, poznamka? }  → { ok }   člověk si zvolí vlastní heslo, čeká na schválení
+// POST { akce: 'zadost', jmeno, email, heslo, poznamka? }  → { ok, kod }   člověk si zvolí vlastní heslo, čeká na schválení
+// POST { akce: 'brigada', jmeno, poznamka? }                → { ok, kod, relace }   brigáda bez hesla: účet je jen tenhle telefon
 // Jen správce (Více → Správa):
 // POST { akce: 'pridat', jmeno, email, role, opravneni? }  → { heslo }   (opravneni: zelena | oranzova | cervena)
 // POST { akce: 'reset', osoba_id }                          → { heslo }
 // POST { akce: 'schvalit', zadost_id, role, oblasti?, platnost_do?, opravneni? } → { ok }
-//      role: nahled (jen čte vybrané oblasti) | zamestnanec; platnost_do: ISO čas nebo nic (bez omezení)
+//      role: nahled (jen čte vybrané oblasti) | brigada | zamestnanec; platnost_do: ISO čas nebo nic (bez omezení);
+//      žádost brigády jde schválit jen jako brigádu a vždy s koncem platnosti
 // POST { akce: 'zamitnout', zadost_id }                     → { ok }   smaže žádost i přihlášení žadatele
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const OBLASTI = ['servis', 'provoz', 'rutina', 'kalendar', 'sklad', 'navody', 'trzby'];
 // Čekajících žádostí najednou nejvýš tolik: kdyby odkaz našel někdo cizí, víc účtů nenadělá.
 const MAX_ZADOSTI = 20;
@@ -33,6 +36,13 @@ function docasneHeslo(): string {
   const bajty = crypto.getRandomValues(new Uint8Array(10));
   const s = [...bajty].map((b) => znaky[b % znaky.length]).join('');
   return `${s.slice(0, 5)}-${s.slice(5)}`;
+}
+
+// Kontrolní kód žádosti (např. K7M-42Q): žadatel ho ukáže nebo nadiktuje správci, ať ví, že žádost je opravdu od něj.
+function kodZadosti(): string {
+  const znaky = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const s = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => znaky[b % znaky.length]).join('');
+  return `${s.slice(0, 3)}-${s.slice(3)}`;
 }
 
 async function admin(cesta: string, metoda: string, telo?: unknown) {
@@ -79,19 +89,46 @@ async function zadost(telo: Record<string, unknown>) {
     if (/password/i.test(zprava)) return chyba('Heslo je moc slabé, zkus delší.');
     throw e;
   }
+  const kod = kodZadosti();
   try {
-    await rest('zadost', 'POST', { id: uzivatel.id, jmeno, email, poznamka });
+    await rest('zadost', 'POST', { id: uzivatel.id, jmeno, email, poznamka, typ: 'ucet', kod });
   } catch (e) {
     await admin(`users/${uzivatel.id}`, 'DELETE').catch(() => {});
     throw e;
   }
-  return odpoved({ ok: true });
+  return odpoved({ ok: true, kod });
+}
+
+// Brigáda bez hesla: přihlášení vznikne jen pro tenhle telefon (e-mail ani heslo nikdo nezná a nikam se neposílají),
+// telefon ho dostane rovnou a čeká, až správce žádost schválí. Když si brigádník telefon vymaže, požádá znovu.
+async function brigada(telo: Record<string, unknown>) {
+  const jmeno = String(telo.jmeno || '').trim().slice(0, 60);
+  const poznamka = String(telo.poznamka || '').trim().slice(0, 300) || null;
+  if (jmeno.length < 2) return chyba('Napiš své jméno a příjmení.');
+  const cekajici = await rest('zadost?select=id', 'GET');
+  if (cekajici.length >= MAX_ZADOSTI) return chyba('Teď nejde poslat další žádost. Ozvi se Michalovi.', 429);
+  const email = `brigada-${crypto.randomUUID()}@brigada.myckakralupy.cz`;
+  const heslo = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const uzivatel = await admin('users', 'POST', { email, password: heslo, email_confirm: true, user_metadata: { jmeno, brigada: true } });
+  const kod = kodZadosti();
+  try {
+    await rest('zadost', 'POST', { id: uzivatel.id, jmeno, email: null, poznamka, typ: 'brigada', kod });
+    const r = await fetch(`${URL_}/auth/v1/token?grant_type=password`, {
+      method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: heslo }),
+    });
+    const relace = await r.json().catch(() => null);
+    if (!r.ok || !relace?.access_token) throw new Error('Přihlášení telefonu se nepovedlo, zkus to znovu.');
+    return odpoved({ ok: true, kod, relace });
+  } catch (e) {
+    await admin(`users/${uzivatel.id}`, 'DELETE').catch(() => {});
+    throw e;
+  }
 }
 
 // Práva ze schválení: role, oblasti (jen nahlížející, aspoň jedna), platnost (v budoucnu, nebo bez omezení).
 function prava(telo: Record<string, unknown>) {
-  const role = telo.role === 'zamestnanec' ? 'zamestnanec' : telo.role === 'nahled' ? 'nahled' : null;
-  if (!role) return 'Vyber, jestli bude jen nahlížet, nebo zaměstnanec.';
+  const role = ['zamestnanec', 'nahled', 'brigada'].includes(String(telo.role)) ? String(telo.role) : null;
+  if (!role) return 'Vyber, jestli bude jen nahlížet, na brigádě, nebo zaměstnanec.';
   const oblasti = role === 'nahled'
     ? [...new Set((Array.isArray(telo.oblasti) ? telo.oblasti : []).map(String))].filter((o) => OBLASTI.includes(o)) : [];
   if (role === 'nahled' && !oblasti.length) return 'Vyber aspoň jednu oblast, kterou uvidí.';
@@ -101,6 +138,7 @@ function prava(telo: Record<string, unknown>) {
     if (!Number.isFinite(t) || t <= Date.now()) return 'Platnost musí skončit v budoucnu.';
     platnost_do = new Date(t).toISOString();
   }
+  if (role === 'brigada' && !platnost_do) return 'U brigády nastav, do kdy přístup platí.';
   const opravneni = role === 'zamestnanec' && ['zelena', 'oranzova', 'cervena'].includes(String(telo.opravneni))
     ? String(telo.opravneni) : 'zelena';
   return { role, oblasti, platnost_do, opravneni };
@@ -114,6 +152,7 @@ Deno.serve(async (req) => {
 
   try {
     if (telo.akce === 'zadost') return await zadost(telo);
+    if (telo.akce === 'brigada') return await brigada(telo);
 
     // Ostatní jen aktivní správce.
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -153,8 +192,9 @@ Deno.serve(async (req) => {
       const id = String(telo.osoba_id || '');
       if (!UUID.test(id)) return chyba('Neznámý člověk.');
       if (id === ja.id) return chyba('Vlastní heslo si změň přes „Zapomněl jsem heslo“ v Supabase, ne tady.');
-      const [o] = await rest(`osoba?select=id&id=eq.${id}`, 'GET');
+      const [o] = await rest(`osoba?select=id,email&id=eq.${id}`, 'GET');
       if (!o) return chyba('Neznámý člověk.');
+      if (!o.email) return chyba('Brigádník bez hesla heslo nemá. Když přijde o přístup, požádá znovu ze svého telefonu.');
       const heslo = docasneHeslo();
       await admin(`users/${id}`, 'PUT', { password: heslo });
       await rest(`osoba?id=eq.${id}`, 'PATCH', { heslo_zmeneno: false });
@@ -166,7 +206,7 @@ Deno.serve(async (req) => {
       if (!UUID.test(id)) return chyba('Neznámá žádost.');
       const [z] = await rest(`zadost?select=*&id=eq.${id}`, 'GET');
       if (!z) return chyba('Žádost už není – možná ji mezitím někdo vyřídil.');
-      const p = prava(telo);
+      const p = prava(z.typ === 'brigada' ? { ...telo, role: 'brigada' } : telo);
       if (typeof p === 'string') return chyba(p);
       // Heslo si zvolil sám, takže ho při prvním přihlášení měnit nemusí.
       await rest('osoba', 'POST', { id, jmeno: z.jmeno, email: z.email, ...p, aktivni: true, heslo_zmeneno: true });

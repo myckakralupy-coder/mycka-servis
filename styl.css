@@ -1250,3 +1250,8 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 }
 .karta.zadosti { box-shadow: inset 0 0 0 2px var(--cervena), var(--stin); }
 .karta.zadosti h2 .stitek { margin-left: auto; }
+.kod-zadosti {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 2.2rem; font-weight: 800; letter-spacing: .14em;
+  text-align: center; background: var(--karta); border-radius: 14px; box-shadow: var(--stin); padding: 14px 10px; margin: 6px 0 14px;
+}
+.zadosti .kod { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 800; letter-spacing: .08em; }
