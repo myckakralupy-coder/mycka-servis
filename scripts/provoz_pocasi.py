@@ -7,7 +7,8 @@ Bere hodinová měření z otevřených dat ČHMÚ (licence CC BY 4.0):
   • jev (ww), dohlednost a oblačnost ze stanice Praha-Ruzyně (0-20000-0-11518).
 Z nich pro každý den rysy počasí jako průměr hodin vážený průběhem provozu (kolik aut v kterou hodinu přijede):
   déšť  – v každé hodině min(1, srážky / 0,5 mm): slabý déšť se počítá poměrnou částí, od 0,5 mm celou hodinou,
-  sníh  – hodina, kdy sněží (ww 68–79, 83–88, nebo sněžilo v minulé hodině 22, 26),
+  sníh  – stejně jako déšť, jen v hodinách, kdy sněží (ww 68–79, 83–88, nebo sněžilo v minulé hodině 22, 26);
+          při stejné síle sníh nikdy neubere víc než déšť,
   mlha  – za sucha 1 − dohlednost / 5 km (pod 5 km dohlednosti),
   jasno – 1 − oblačnost v osminách / 8.
 K počtu aut za den (navstevnost.json) se pak přizpůsobí model
@@ -51,6 +52,7 @@ UROVEN_DNU = 28        # úroveň provozu z posledních čtyř týdnů očiště
 OVERENI_DNU = 60       # ověření na nejvýš 60 posledních dnech
 OVERENI_UCENI = 20     # každý ověřovaný den se odhadne aspoň z 20 dnů před ním
 MEZE = (0.2, 1.8)      # počasí a den v týdnu odhadem dne nepohnou pod pětinu ani nad 1,8násobek
+VERZE_RYSU = 2         # při změně definic rysů se uložené dny spočítají znovu (2: sníh podle síly jako déšť)
 POSUN_DNU = 14         # posun předpovědi proti měření až z 14 dnů
 RYSY = ('volno', 'dest', 'snih', 'mlha', 'jasno')
 POCASI = ('dest', 'snih', 'mlha', 'jasno')
@@ -62,7 +64,7 @@ SVATKY = {'01-01', '05-01', '05-08', '07-05', '07-06', '09-28', '10-28', '11-17'
 DEFINICE = {
     'volno': 'pátek až neděle nebo státní svátek (1), jinak 0',
     'dest': f'průměr hodin min(1, srážky / {DEST_PLNY_MM} mm), hodiny se sněžením 0',
-    'snih': 'podíl hodin, kdy sněží',
+    'snih': f'průměr hodin se sněžením min(1, srážky / {DEST_PLNY_MM} mm), jinak 0',
     'mlha': f'průměr hodin bez srážek max(0, 1 − dohlednost / {MLHA_KM} km)',
     'jasno': 'průměr hodin 1 − oblačnost / 8 osmin (předpověď: 1 − oblačnost v %)',
     'vazeni': 'hodiny váží podle průběhu provozu (navstevnost.json hodiny), hodina měření končící v T patří do hodiny od T − 1 h',
@@ -139,9 +141,10 @@ def rysy_hodiny(m):
     snih = ww is not None and int(ww) in SNIH_WW
     mm = m.get('srazky') if m.get('srazky') is not None else m.get('srazky_r')
     pada = snih or any((x or 0) >= 0.1 for x in (m.get('srazky'), m.get('srazky_r'))) or (ww is not None and 50 <= ww <= 99)
+    sila = None if mm is None else min(1.0, max(0.0, mm) / DEST_PLNY_MM)
     return {
-        'dest': None if mm is None else 0.0 if snih else min(1.0, max(0.0, mm) / DEST_PLNY_MM),
-        'snih': 1.0 if snih else 0.0,
+        'dest': None if sila is None else 0.0 if snih else sila,
+        'snih': None if sila is None else sila if snih else 0.0,
         'mlha': None if m.get('vv') is None else 0.0 if pada else max(0.0, 1 - m['vv'] / MLHA_KM),
         'jasno': None if m.get('n') is None else 1 - min(8.0, max(0.0, m['n'])) / 8,
     }
@@ -180,9 +183,10 @@ def rysy_hodiny_predpovedi(h):
     srazky, snih, vid, mraky = (cislo(h.get(k)) for k in ('srazky', 'snih', 'vid', 'mraky'))
     pada = (srazky or 0) >= 0.1
     snezi = pada and (snih or 0) >= 0.5 * srazky
+    sila = None if srazky is None else min(1.0, max(0.0, srazky) / DEST_PLNY_MM)
     return {
-        'dest': None if srazky is None else 0.0 if snezi else min(1.0, max(0.0, srazky) / DEST_PLNY_MM),
-        'snih': None if srazky is None else 1.0 if snezi else 0.0,
+        'dest': None if sila is None else 0.0 if snezi else sila,
+        'snih': None if sila is None else sila if snezi else 0.0,
         'mlha': 0.0 if pada else None if vid is None else max(0.0, 1 - vid / 1000 / MLHA_KM),
         'jasno': None if mraky is None else 1 - min(100.0, max(0.0, mraky)) / 100,
     }
@@ -252,7 +256,7 @@ def resit(M, v):
 
 def kalibruj(dny, prior=PRIOR):
     """Bayesovská regrese ln(aut) na rysy (střed = průměr rysů v datech) s výchozími odhady a hlídanými znaménky:
-    déšť, sníh a mlha neberou auta přidávat, jasno ubírat a sníh neubere víc než déšť.
+    déšť, sníh a mlha nesmí auta přidávat, jasno ubírat a sníh neubere víc než déšť (oba rysy jsou na stejné stupnici).
     dny: [{aut, volno, dest, snih, mlha, jasno}] → {koef, stred, sigma}."""
     n = len(dny)
     stred = {k: sum(d[k] for d in dny) / n if n else 0.0 for k in RYSY}
@@ -346,7 +350,8 @@ def spoj(navstevnost, pocasi_dnu):
 def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False, pocasi=None):
     """Nový obsah provoz_pocasi.json, nebo None, když dnes už spočítaný je a nový den nepřibyl."""
     dnes = ted.astimezone(PRAHA).date()
-    ulozene = {d['den']: d for d in (minule or {}).get('dny') or [] if d.get('den')}
+    stejne_rysy = (minule or {}).get('verze_rysu') == VERZE_RYSU
+    ulozene = {d['den']: d for d in (minule or {}).get('dny') or [] if d.get('den')} if stejne_rysy else {}
     chybi = sorted({date.fromisoformat(d['den']) for d in (navstevnost or {}).get('dny') or []
                     if platny_den(d) and d['den'] not in ulozene and (dnes - timedelta(days=360)).isoformat() <= d['den'] < dnes.isoformat()})
     spocitano = str((minule or {}).get('spocitano') or '')
@@ -376,7 +381,7 @@ def spocitej(ted, minule, navstevnost, vypis=P.odkazy, cti=P.stahni, znovu=False
     if not zaklad:
         zaklad = (navstevnost or {}).get('na_den')
     return {
-        'verze': 1, 'vytvoreno': P.iso(ted), 'spocitano': dnes.isoformat(),
+        'verze': 1, 'verze_rysu': VERZE_RYSU, 'vytvoreno': P.iso(ted), 'spocitano': dnes.isoformat(),
         'zdroj': 'ČHMÚ (CC BY 4.0) a MyckaCam', 'stanice': {'srazky': f'Kralupy nad Vltavou {KRALUPY}', 'jev': f'Praha-Ruzyně {RUZYNE}'},
         'model': 'odhad dne = uroven × exp(Σ koef·(rys − stred)), omezeno mezemi',
         'koef': {k: round(v, 3) for k, v in model['koef'].items()},

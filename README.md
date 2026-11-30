@@ -58,8 +58,9 @@ Karta Provoz odhaduje, kolik aut dnes přijede. Ráno vychází z běžného dne
 
     odhad dne = úroveň × exp(b_volno·(volno − v̄) + b_dest·(déšť − d̄) + b_snih·(sníh − s̄) + b_mlha·(mlha − m̄) + b_jasno·(jasno − j̄))
 
-- déšť = průměr hodin min(1, srážky / 0,5 mm), sníh = podíl hodin se sněžením, mlha = za sucha 1 − dohlednost / 5 km,
-  jasno = 1 − oblačnost; hodiny váží podle toho, kolik aut v kterou hodinu obvykle přijede. Volno = pátek až neděle nebo svátek.
+- déšť = průměr hodin min(1, srážky / 0,5 mm), sníh = totéž v hodinách, kdy sněží (při stejné síle sníh nikdy neubere
+  víc než déšť), mlha = za sucha 1 − dohlednost / 5 km, jasno = 1 − oblačnost; hodiny váží podle toho, kolik aut
+  v kterou hodinu obvykle přijede. Volno = pátek až neděle nebo svátek.
 - Pruhy (v̄, d̄ …) jsou průměry rysů ve dnech, ze kterých se model učil; úroveň = auta za běžný den z posledních 28 dnů
   očištěných o počasí. Faktor je omezený na 0,2–1,8.
 - Během dne se dosavadní tempo vydělí faktorem počasí hodin, které proběhly, a zbytek dne se násobí faktorem zbylých hodin
@@ -70,8 +71,7 @@ Karta Provoz odhaduje, kolik aut dnes přijede. Ráno vychází z běžného dne
 - Ke každému dni se uloží i rysy z předpovědi ALADIN (proběhlé hodiny v `pocasi.json`). Od 14 dnů se spočítá, o kolik
   předpověď proti měření v průměru ujíždí (třeba víc mraků), a appka o to rysy z předpovědi opraví.
 
-Listopad 2026 (60 dnů): déšť −1,69, sníh −0,74, mlha −0,94, jasno +0,40, pátek až neděle a svátky +0,19.
-Celý den deště ×0,2 (mez), zataženo ×0,9, jasno ×1,3. Na 40 dnech ověření průměrná chyba odhadu dne 10 aut místo 16.
+Koeficienty a ověření jsou v `provoz_pocasi.json` (koef, overeni), přepočítávají se každý den.
 
 ## Testy
 

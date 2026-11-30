@@ -41,13 +41,16 @@ over('slabý déšť poměrnou částí', R.rysy_hodiny({'srazky': 0.2, 'ww': 61
 over('déšť od 0,5 mm celou hodinou', R.rysy_hodiny({'srazky': 2.4, 'ww': 63, 'vv': 3, 'n': 7})['dest'], 1.0)
 over('sněžení: déšť 0, sníh 1, mlha 0', R.rysy_hodiny({'srazky': 0.6, 'ww': 71, 'vv': 2, 'n': 8}),
      {'dest': 0.0, 'snih': 1.0, 'mlha': 0.0, 'jasno': 0.0})
-over('sněžilo v minulé hodině (ww 26) je taky sníh', R.rysy_hodiny({'srazky': 0, 'ww': 26, 'vv': 20, 'n': 6})['snih'], 1.0)
+over('sněžilo v minulé hodině (ww 26) je taky sníh, podle síly', R.rysy_hodiny({'srazky': 0.2, 'ww': 26, 'vv': 20, 'n': 6})['snih'], 0.4)
+over('slabé sněžení se počítá stejně jako slabý déšť (ne celou hodinou)', (R.rysy_hodiny({'srazky': 0.1, 'ww': 71, 'vv': 5, 'n': 8})['snih'],
+     R.rysy_hodiny({'srazky': 0.1, 'ww': 61, 'vv': 5, 'n': 8})['dest']), (0.2, 0.2))
+over('poprašek bez měřitelných srážek se nepočítá', R.rysy_hodiny({'srazky': 0.0, 'ww': 70, 'vv': 8, 'n': 8})['snih'], 0.0)
 over('mlha za sucha z dohlednosti, zakryté nebe (9) je zataženo', R.rysy_hodiny({'srazky': 0, 'ww': 45, 'vv': 0.5, 'n': 9}),
      {'dest': 0.0, 'snih': 0.0, 'mlha': 0.9, 'jasno': 0.0})
 over('mrholení s dohledností 2 km není mlha', R.rysy_hodiny({'srazky': 0.0, 'ww': 51, 'vv': 2, 'n': 8})['mlha'], 0.0)
 over('srážky v Ruzyni, když Kralupy chybí; jasno z osmin', R.rysy_hodiny({'srazky_r': 0.1, 'ww': 508, 'vv': 30, 'n': 2}),
      {'dest': 0.2, 'snih': 0.0, 'mlha': 0.0, 'jasno': 0.75})
-over('neměřeno → None', R.rysy_hodiny({'ww': 508}), {'dest': None, 'snih': 0.0, 'mlha': None, 'jasno': None})
+over('neměřeno → None', R.rysy_hodiny({'ww': 508}), {'dest': None, 'snih': None, 'mlha': None, 'jasno': None})
 
 # ---------- Rysy dne: pražský čas a váhy podle provozu ----------
 profil = [0] * 24
@@ -168,6 +171,9 @@ over('běh: soubory jen kolem chybějících dnů', len(nacteno), 10)
 over('dnes už spočítané a nový den nepřibyl → nic', R.spocitej(TED + timedelta(hours=5), v, navst, vypis_behu.get, cti), None)
 znovu = R.spocitej(TED + timedelta(hours=5), v, navst, vypis_behu.get, cti, znovu=True)
 over('--znovu přepočítá bez stahování', (znovu is not None, len(nacteno)), (True, 10))
+nacteno.clear()
+stara_verze = R.spocitej(TED + timedelta(hours=5), {**v, 'verze_rysu': 1}, navst, vypis_behu.get, cti)
+over('jiná verze rysů: dny se spočítají znovu', (stara_verze['verze_rysu'], len(stara_verze['dny']), len(nacteno)), (R.VERZE_RYSU, 3, 10))
 druhy_den = R.spocitej(TED + timedelta(days=1), v, {**navst, 'dny': navst['dny'][:3] + [{**navst['dny'][3], 'cely': True, 'hodin': 24, 'aut': 80}]},
                        vypis_behu.get, cti)
 over('další den se stáhne jen nový den', [d['den'] for d in druhy_den['dny']][-1], '2026-11-30')
@@ -180,7 +186,7 @@ over('chybějící data jsou v chybách', any('chybí data ČHMÚ' in c for c in
 over('hodina předpovědi jako v appce', [R.rysy_hodiny_predpovedi({'srazky': 0.2, 'snih': 0, 'mraky': 100, 'vid': 20000}),
      R.rysy_hodiny_predpovedi({'srazky': 0.4, 'snih': 0.3, 'mraky': 100}), R.rysy_hodiny_predpovedi({'srazky': 0, 'snih': 0, 'vid': 500, 'mraky': 25}),
      R.rysy_hodiny_predpovedi({'t': 3})], [
-    {'dest': 0.4, 'snih': 0.0, 'mlha': 0.0, 'jasno': 0.0}, {'dest': 0.0, 'snih': 1.0, 'mlha': 0.0, 'jasno': 0.0},
+    {'dest': 0.4, 'snih': 0.0, 'mlha': 0.0, 'jasno': 0.0}, {'dest': 0.0, 'snih': 0.8, 'mlha': 0.0, 'jasno': 0.0},
     {'dest': 0.0, 'snih': 0.0, 'mlha': 0.9, 'jasno': 0.75}, {'dest': None, 'snih': None, 'mlha': None, 'jasno': None}])
 pocasi_json = {'probehle': [{'cas': P_iso(utc(2026, 11, 29, 23) + timedelta(hours=i + 1)), 'srazky': 0, 'snih': 0, 'mraky': 25, 'vid': 30000}
                             for i in range(20)],

@@ -1378,8 +1378,8 @@ const cisloNeboNull = (x) => (x == null || x === '' || !Number.isFinite(Number(x
 
 /**
  * Rysy počasí jedné hodiny předpovědi (pocasi.json) – stejné jako u měření v kalibraci (scripts/provoz_pocasi.py):
- * déšť = min(1, srážky / 0,5 mm) (sněžení 0), sníh = sněží (sníh aspoň polovina srážek), mlha = za sucha
- * 1 − dohlednost / 5 km, jasno = 1 − oblačnost. Co předpověď nemá, je null.
+ * síla srážek = min(1, srážky / 0,5 mm); když sněží (sníh aspoň polovina srážek), jde do sněhu, jinak do deště.
+ * Mlha = za sucha 1 − dohlednost / 5 km, jasno = 1 − oblačnost. Co předpověď nemá, je null.
  */
 export function rysyHodiny(h, { destPlnyMm = 0.5, mlhaKm = 5 } = {}) {
   const srazky = cisloNeboNull(h?.srazky);
@@ -1388,9 +1388,10 @@ export function rysyHodiny(h, { destPlnyMm = 0.5, mlhaKm = 5 } = {}) {
   const mraky = cisloNeboNull(h?.mraky);
   const pada = (srazky ?? 0) >= 0.1;
   const snezi = pada && (snih ?? 0) >= 0.5 * srazky;
+  const sila = srazky == null ? null : Math.min(1, Math.max(0, srazky) / (Number(destPlnyMm) || 0.5));
   return {
-    dest: srazky == null ? null : snezi ? 0 : Math.min(1, Math.max(0, srazky) / (Number(destPlnyMm) || 0.5)),
-    snih: srazky == null ? null : snezi ? 1 : 0,
+    dest: sila == null ? null : snezi ? 0 : sila,
+    snih: sila == null ? null : snezi ? sila : 0,
     mlha: pada ? 0 : vid == null ? null : Math.max(0, 1 - vid / 1000 / (Number(mlhaKm) || 5)),
     jasno: mraky == null ? null : 1 - Math.min(100, Math.max(0, mraky)) / 100,
   };
