@@ -663,6 +663,16 @@ export function posyp({ kamery = null, teplotaChmu = null } = {}) {
   return mrzne ? { duvod: 'mrzne', snih: 0, mrzne, teplota } : null;
 }
 
+// ---------- Noční klid (Michal 30. 11.: hlášky nesmí v noci vyskakovat nahlas) ----------
+const hodinyVPraze = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** Je teď noční klid? klid = { od: '20:00', do: '07:00' } (přes půlnoc i v rámci dne); stejné od a do = klid vypnutý. */
+export function jeNocniKlid(klid, ted = new Date()) {
+  const ok = (t) => /^\d{2}:\d{2}$/.test(String(t || ''));
+  if (!ok(klid?.od) || !ok(klid?.do) || klid.od === klid.do) return false;
+  const hm = hodinyVPraze.format(ted);
+  return klid.od < klid.do ? hm >= klid.od && hm < klid.do : hm >= klid.od || hm < klid.do;
+}
+
 // ---------- Posyp (sníh a mráz) ----------
 export const POSYP_PLATI_H = 6;   // jeden posyp platí 6 hodin, pak se při sněžení nebo mrazu hlásí znovu
 // Odhrnutý sníh (Michal 30. 11.: když padá sníh, hodit hlášku, že se musí odhrnout) platí 3 hodiny –

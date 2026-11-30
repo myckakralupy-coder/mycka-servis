@@ -2,6 +2,7 @@
 // Zákazníci hlásí ve druhé (veřejné) aplikaci přes databázovou funkci nahlasit_zavadu – viz docs/hlaseni-zavad.md.
 import { h, ikona, panel } from '../ui.js';
 import { formatCas, formatDatum, dnesISO, pridejDny } from '../logika.js';
+import { nocniKlid } from './posyp.js';
 import { detailUkolu } from './servis.js';
 
 const KLIC_VIDENA = 'mycka.hlaseni.videna';
@@ -63,6 +64,7 @@ export async function zkontrolujHlaseni(ctx, { hned = false } = {}) {
     const videna = nactiVidena(ctx.ja.id);
     const nova = hlaseni.filter((u) => !videna.has(u.id) && Date.now() - Date.parse(u.zalozeno) < 86400000);
     if (!nova.length || document.querySelector('.zaclona')) return;   // otevřený panel nepřebíjíme, ukáže se příště
+    if (nocniKlid(ctx)) return;   // v noci nevyskakuje (Michal 30. 11.) – karta na úvodu svítí, hláška se ukáže ráno
     nova.forEach((u) => videna.add(u.id));
     ulozVidena(ctx.ja.id, videna);
     try { navigator.vibrate?.([200, 100, 200]); } catch { /* bez vibrací */ }

@@ -4,11 +4,13 @@
 // Posyp: když sněží nebo mrzne, svítí „Je potřeba posypat“, dokud někdo neťukne „✓ Posypáno“ (platí 6 hodin).
 // Obě ťuknutí podepíše databáze (kdo a v kolik, tabulka posyp, druh 'odhrnuti' / 'posyp') a razítko uvidí všichni.
 // Hláška vyskočí každému nejvýš jednou za dobu platnosti. Dokud není odhrnuto, posyp se nehlásí (napřed odhrnout,
-// pak posypat) – po ťuknutí „Odhrnuto“ se hned ozve posyp.
+// pak posypat) – po ťuknutí „Odhrnuto“ se hned ozve posyp. V nočním klidu (Nastavení, výchozí 20–7 h) hláška
+// nevyskočí ani nezavibruje; karty svítí dál potichu a hláška se ukáže, až klid skončí.
 import { h, nahrad, panel, potvrd, toast } from '../ui.js';
 import {
-  pocasiZKamer, posyp, stavPosypu, jeOdhrnuti, formatTeplota, formatCas, POSYP_PLATI_H, ODHRNUTI_PLATI_H,
+  pocasiZKamer, posyp, stavPosypu, jeOdhrnuti, jeNocniKlid, formatTeplota, formatCas, POSYP_PLATI_H, ODHRNUTI_PLATI_H,
 } from '../logika.js';
+import { NASTAVENI } from '../vychozi.js';
 
 const ZNOVU_MS = POSYP_PLATI_H * 60 * 60 * 1000;
 const ZNOVU_SNIH_MS = ODHRNUTI_PLATI_H * 60 * 60 * 1000;
@@ -176,8 +178,13 @@ export function hlidaniPosypu(ctx, hlavicka) {
   };
 }
 
+/** Noční klid z Nastavení (správce ho mění ve Správě); dokud se nastavení nenačte, platí výchozí 20–7 h. */
+export const nocniKlid = (ctx) => jeNocniKlid(ctx.zaklad?.nastaveni?.nocni_klid ?? NASTAVENI.nocni_klid);
+
 // Hláška nejvýš jednou za `znovuMs` pro každého (v telefonu se pamatuje, kdy naposledy vyskočila).
-function smiHlasit(k, znovuMs) {
+// V nočním klidu nevyskočí vůbec (a nezapamatuje se, takže vyskočí, až klid skončí).
+function smiHlasit(ctx, k, znovuMs) {
+  if (nocniKlid(ctx)) return false;
   let posledni = 0;
   try { posledni = Number(localStorage.getItem(k)) || 0; } catch { /* bez úložiště */ }
   if (Date.now() - posledni < znovuMs || document.querySelector('.zaclona')) return false;
@@ -187,7 +194,7 @@ function smiHlasit(k, znovuMs) {
 }
 
 async function upozorniSnih(ctx, kamery, odhrnout) {
-  if (!smiHlasit(klicSnih(ctx), ZNOVU_SNIH_MS)) return;
+  if (!smiHlasit(ctx, klicSnih(ctx), ZNOVU_SNIH_MS)) return;
   const akce = await panel({
     titulek: '🌨️ Padá sníh – musí se odhrnout',
     podtitulek: `${procSnih(kamery)} ${CO_ODHRNOUT} Pak ťukni „Odhrnuto“ – ostatní uvidí, že je hotovo.`,
@@ -199,7 +206,7 @@ async function upozorniSnih(ctx, kamery, odhrnout) {
 }
 
 async function upozorni(ctx, p, odkliknout) {
-  if (!smiHlasit(klic(ctx, p.duvod), ZNOVU_MS)) return;
+  if (!smiHlasit(ctx, klic(ctx, p.duvod), ZNOVU_MS)) return;
   const akce = await panel({
     titulek: p.duvod === 'snezi' ? '🌨️ Sněží – je potřeba posypat' : '🧊 Mrzne – je potřeba posypat',
     podtitulek: `${proc(p)} Posyp, ať nikdo neuklouzne. Pak ťukni „Posypáno“ – ostatní uvidí, že je hotovo.`,

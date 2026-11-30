@@ -529,6 +529,13 @@ function nastaveni(ctx) {
   const zima = vyber([['auto', 'Když má mrznout'], ['vzdy', 'Vždy'], ['nikdy', 'Nikdy']],
     { vybrane: [['vzdy', 'nikdy'].includes(n.zimni_rutina) ? n.zimni_rutina : 'auto'], jednaJedina: true });
   zima.uzel.addEventListener('change', () => ulozit('zimni_rutina', zima.hodnoty()[0]));
+  // Noční klid (Michal 30. 11.): hlášky o sněhu, posypu a od zákazníků v noci nevyskakují ani nevibrují.
+  const klid = { od: '20:00', do: '07:00', ...(n.nocni_klid || {}) };
+  const klidOd = vyber([['19:00', '19:00'], ['20:00', '20:00'], ['21:00', '21:00'], ['22:00', '22:00']], { vybrane: [klid.od], jednaJedina: true });
+  const klidDo = vyber([['05:00', '5:00'], ['06:00', '6:00'], ['07:00', '7:00'], ['08:00', '8:00']], { vybrane: [klid.do], jednaJedina: true });
+  const ulozKlid = () => ulozit('nocni_klid', { od: klidOd.hodnoty()[0] || klid.od, do: klidDo.hodnoty()[0] || klid.do });
+  klidOd.uzel.addEventListener('change', ulozKlid);
+  klidDo.uzel.addEventListener('change', ulozKlid);
   const blizi = vyber([[3, '3 dny'], [7, '7 dní'], [14, '14 dní']], { vybrane: [Number(n.blizi_se_dni ?? 7)], jednaJedina: true });
   blizi.uzel.addEventListener('change', () => ulozit('blizi_se_dni', blizi.hodnoty()[0]));
   const limit = vyber([[6, '6 h'], [7, '7 h'], [8, '8 h'], [9, '9 h'], [10, '10 h']],
@@ -564,6 +571,13 @@ function nastaveni(ctx) {
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
           'Podlahové topení a posyp. „Když má mrznout“ = ukážou se, když má během příštích 24 hodin mrznout '
           + '(0 °C a méně podle předpovědi ČHMÚ nebo hodinového počasí z přehledu kamer). Jednou ukázané zůstanou do konce dne.')),
+      h('div', { class: 'oddelovac' }),
+      h('div', { class: 'pole nocni-klid' }, h('div', { class: 'label' }, '🌙 Noční klid – hlášky nevyskakují'),
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', margin: '2px 0 6px' } }, 'Od'), klidOd.uzel,
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', margin: '8px 0 6px' } }, 'Do'), klidDo.uzel,
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+          'V noci nevyskočí hláška o sněhu, posypu ani o závadě od zákazníka a telefon nezavibruje. '
+          + 'Karty na úvodu svítí dál potichu a hláška se ukáže ráno, když bude pořád potřeba.')),
       h('div', { class: 'oddelovac' }),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Upozornit na servis dopředu'), blizi.uzel),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Dny odečtu motohodin (připomínka)'), odecet.uzel),

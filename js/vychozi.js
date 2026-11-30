@@ -30,6 +30,9 @@ export const NASTAVENI = {
   vyplata: { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: true },
   // Nastavení s názvem „spravce_…“ vidí jen správce (hlídá databáze). Report provozu z kamer je jen pro Michala.
   spravce_odkaz_report: 'https://myckacam.nextup.workers.dev/report',
+  // Noční klid (Michal 30. 11.: hlášky nesmí v noci vyskakovat nahlas): od–do nevyskočí hláška o sněhu, posypu
+  // ani hlášení zákazníků a telefon nezavibruje; karty na úvodu svítí dál potichu, hláška se ukáže ráno.
+  nocni_klid: { od: '20:00', do: '07:00' },
 };
 
 // Počítání aut z kamer (MyckaCam). Přehled obsazenosti vidí všichni.

@@ -2,7 +2,7 @@
 import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo, bezHesla, prodlouzit, denKonce, volbaProDen, konecPristupu, PLATNOSTI_BRIGADY } from '../js/logika.js';
 import { RUTINA } from '../js/vychozi.js';
 import { spojPanely, spojCteni } from '../js/cteni_panelu.js';
-import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H } from '../js/logika.js';
+import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H, jeNocniKlid } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -221,6 +221,16 @@ over('odhrnuté před 2 h platí (3 h)', stavPosypu({ potreba: true, posypy: odh
 over('odhrnuté před 4 h už neplatí – sněží dál, hlásí se znovu',
   stavPosypu({ potreba: true, posypy: [{ ...odhr[0], kdy: '2026-12-01T06:00:00Z' }], ted: tedS, platiH: ODHRNUTI_PLATI_H }).hotovo, false);
 over('posyp před 4 h pořád platí (6 h)', stavPosypu({ potreba: true, posypy: [{ ...odhr[1], kdy: '2026-12-01T06:00:00Z' }], ted: tedS }).hotovo, true);
+
+// ---------- Noční klid: hlášky v noci nevyskakují (30. 11.) ----------
+const K20 = { od: '20:00', do: '07:00' };
+over('21:00 v zimě = klid', jeNocniKlid(K20, new Date('2026-11-30T20:00:00Z')), true);
+over('6:59 = klid', jeNocniKlid(K20, new Date('2026-12-01T05:59:00Z')), true);
+over('7:00 = už ne', jeNocniKlid(K20, new Date('2026-12-01T06:00:00Z')), false);
+over('19:59 = ještě ne', jeNocniKlid(K20, new Date('2026-11-30T18:59:00Z')), false);
+over('v létě podle letního času (20:30 SELČ)', jeNocniKlid(K20, new Date('2026-07-01T18:30:00Z')), true);
+over('klid v rámci dne (13–14 h)', [jeNocniKlid({ od: '13:00', do: '14:00' }, new Date('2026-11-30T12:30:00Z')), jeNocniKlid({ od: '13:00', do: '14:00' }, new Date('2026-11-30T13:30:00Z'))], [true, false]);
+over('stejné od a do / nesmysl = klid vypnutý', [jeNocniKlid({ od: '20:00', do: '20:00' }), jeNocniKlid(null), jeNocniKlid({ od: '8', do: 'x' })], [false, false, false]);
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;
