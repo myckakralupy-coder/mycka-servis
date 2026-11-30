@@ -1,5 +1,5 @@
 // Servis: co je k řešení, závady a úkoly, servisní kniha, plány. Zápis úkonu a nahlášení závady.
-import { h, ikona, panel, toast, vyber, fotky, prazdne, potvrd } from '../ui.js';
+import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
 import {
   kReseni, bezDiakritiky, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
   posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti, dnesISO,
@@ -206,11 +206,12 @@ function hlaseniZakaznika(ctx, u) {
  * Hlášení zákazníka na serveru webu (aplikace Klub nebo web): odkud, fotka a co bude s odměnou.
  * Odměna (kupón) jde zákazníkovi sama, když úkol dáš Vyřešeno nebo Čeká na díly; „Nebyla to závada“ ji zruší.
  */
-function hlaseniNaWebu(ctx, u) {
-  if (!u.od_zakaznika || ctx.nahled || !ctx.data.hlaseniWebu) return null;
+function hlaseniNaWebu(ctx, u, infoP) {
+  if (!infoP) return null;
   const blok = h('div', { class: 'hlaseni-web' }, h('p', { class: 'vedlejsi' }, 'Načítám hlášení z webu…'));
   const kdy = (ts) => `${formatDatum(dnesISO(new Date(ts)))} v ${formatCas(ts)}`;
-  ctx.data.hlaseniWebu(u.id).then((j) => {
+  infoP.then((j) => {
+    if (j.chyba) throw j.chyba;
     const xs = j.hlaseni || [];
     if (!xs.length) { blok.remove(); return; }
     blok.replaceChildren(...xs.map((x) => h('p', null,
@@ -222,8 +223,34 @@ function hlaseniNaWebu(ctx, u) {
   return blok;
 }
 
+/**
+ * Zpráva zákazníkovi při rozhodnutí (Michal 30. 11.: „přednastavené přátelské texty… ať můžu text i upravit“).
+ * Text připraví server webu podle šablony ze správy; kupón, když ho zákazník dostane, připojí sám.
+ */
+function zpravaZakaznikovi(info, druh) {
+  if (!info || info.chyba || !info.odpoved || info.rozhodnuto) return null;
+  if (!info.email) {
+    return { uzel: h('p', { class: 'vedlejsi' }, 'Zákazník nenechal e-mail. Odpověď uvidí na stránce se stavem hlášení.'), hodnota: () => ({}) };
+  }
+  const poslat = h('input', { type: 'checkbox', role: 'switch', checked: true });
+  const text = h('textarea', { class: 'vstup', rows: 7, 'aria-label': 'Zpráva zákazníkovi' });
+  text.value = info.odpoved[druh] || '';
+  poslat.addEventListener('change', () => { text.disabled = !poslat.checked; });
+  return {
+    uzel: h('div', { class: 'pole zprava-zakaznikovi' },
+      h('label', { class: 'prepinac' },
+        h('span', null, h('b', null, '✉️ Poslat zákazníkovi zprávu'), h('br'),
+          h('span', { class: 'tlumene' }, druh === 'ne' ? 'Text můžeš upravit.' : 'Text můžeš upravit. Kupón, když ho dostane, připojíme sami.')),
+        poslat),
+      text),
+    hodnota: () => ({ zprava: text.value, poslat: poslat.checked }),
+  };
+}
+
 export async function detailUkolu(ctx, u) {
   const odstavky = await ctx.data.odstavky().catch(() => []);
+  // hlášení zákazníka ze serveru webu: jednou pro detail, odpověď i Vyřešeno
+  const infoP = u.od_zakaznika && !ctx.nahled && ctx.data.hlaseniWebu ? ctx.data.hlaseniWebu(u.id).catch((e) => ({ chyba: e })) : null;
   const nahledy = h('div', { class: 'foto-nahled' });
   for (const c of u.fotky || []) {
     ctx.data.urlFotky(c).then((url) => nahledy.append(h('a', { href: url, target: '_blank' }, h('img', { src: url, alt: 'Fotka závady' })))).catch(() => {});
@@ -235,7 +262,7 @@ export async function detailUkolu(ctx, u) {
     obsah: (zavrit) => h('div', null,
       u.popis ? h('p', { style: { whiteSpace: 'pre-wrap', marginTop: 0 } }, u.popis) : null,
       hlaseniZakaznika(ctx, u),
-      hlaseniNaWebu(ctx, u),
+      hlaseniNaWebu(ctx, u, infoP),
       nahledy,
       tlacitkaZavady(ctx, u, odstavky, zavrit),
       h('div', { class: 'mezera' }),
@@ -255,15 +282,24 @@ export async function detailUkolu(ctx, u) {
     if (akce === 'dily') await ctx.data.zmenUkol(u.id, { stav: u.stav === 'ceka_na_dily' ? 'otevreno' : 'ceka_na_dily' });
     if (akce === 'urgentni') await ctx.data.zmenUkol(u.id, { urgentni: !u.urgentni });
     if (akce === 'bez_zavady') {
-      const ano = await potvrd('Nebyla to závada?', 'Hlášení zákazníka se uzavře bez odměny a úkol se zavře. Na webu se neukáže jako závada.',
-        { ano: 'Nebyla to závada', nebezpecne: true });
+      const zprava = zpravaZakaznikovi(infoP ? await infoP : null, 'ne');
+      const ano = await panel({
+        titulek: 'Nebyla to závada?',
+        podtitulek: 'Hlášení zákazníka se uzavře bez odměny a úkol se zavře. Na webu se neukáže jako závada.',
+        obsah: (zavrit) => h('div', null,
+          zprava?.uzel,
+          h('div', { class: 'tlacitka' },
+            h('button', { class: 'tl svetle velke', onclick: () => zavrit(false) }, 'Zpět'),
+            h('button', { class: 'tl velke cervene', onclick: () => zavrit(true) }, 'Nebyla to závada'))),
+      });
       if (!ano) return;
-      await ctx.data.hlaseniWebu(u.id, 'bez_zavady');   // nejdřív web (bez signálu nebo u potvrzené závady skončí chybou)
+      // nejdřív web (bez signálu nebo u potvrzené závady skončí chybou a úkol zůstane otevřený)
+      const vysl = await ctx.data.hlaseniWebu(u.id, 'bez_zavady', zprava ? zprava.hodnota() : {});
       await ctx.data.zmenUkol(u.id, { stav: 'hotovo' });
-      toast('Zavřeno: nebyla to závada, zákazník odměnu nedostane.');
+      toast(vysl?.mailed ? 'Zavřeno, zákazníkovi odešla zpráva.' : 'Zavřeno: nebyla to závada, zákazník odměnu nedostane.');
     }
     if (akce === 'vyreseno') {
-      if (!await vyresit(ctx, u)) return;
+      if (!await vyresit(ctx, u, infoP)) return;
       // Vyřešená závada: zařízení, které kvůli ní bylo mimo provoz, rovnou zapnout.
       const zarizeni = zarizeniZavady(u);
       for (const o of mimoProvoz(odstavky).filter((x) => x.ukol_id === u.id || zarizeni.includes(x.zarizeni))) await zapnout(ctx, o);
@@ -272,10 +308,12 @@ export async function detailUkolu(ctx, u) {
   } catch (e) { ctx.chyba(e); }
 }
 
-async function vyresit(ctx, u) {
+async function vyresit(ctx, u, infoP = null) {
   const poznamka = h('textarea', { class: 'vstup', placeholder: 'Co se udělalo? (nepovinné)' });
   const naklady = h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', placeholder: 'Kč' });
   const foto = fotky();
+  const info = infoP ? await infoP : null;
+  const zprava = zpravaZakaznikovi(info, 'ok');
   const ok = await panel({
     titulek: 'Vyřešeno',
     podtitulek: u.nazev,
@@ -283,9 +321,15 @@ async function vyresit(ctx, u) {
       h('div', { class: 'pole' }, poznamka),
       h('div', { class: 'pole' }, h('label', null, 'Náklady (nepovinné)'), naklady),
       h('div', { class: 'pole' }, foto.uzel),
+      zprava?.uzel,
       h('button', { class: 'tl zelene plne velke', onclick: () => zavrit(true) }, 'Uložit')),
   });
   if (!ok) return false;
+  // zprávu zákazníkovi pošle server webu (i s kupónem), až k němu dorazí stav Vyřešeno; bez signálu dostane obvyklý text
+  if (zprava && info.email) {
+    await ctx.data.hlaseniWebu(u.id, 'zprava', zprava.hodnota())
+      .catch(() => toast('Upravenou zprávu se nepodařilo uložit, zákazník dostane obvyklý text.', 'chyba'));
+  }
   const cesty = await nahrajFotky(ctx, foto.soubory(), 'servis');
   await ctx.data.zmenUkol(u.id, { stav: 'hotovo' });
   await ctx.data.ulozZaznam({

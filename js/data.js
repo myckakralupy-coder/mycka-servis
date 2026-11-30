@@ -674,7 +674,7 @@ function supabaseData({ url, klic }) {
   d.tokenProWeb = () => sb.token();
   // Hlášení zákazníka na serveru webu k úkolu: odkud, fotka a co bude s odměnou; akce „bez_zavady“ = Nebyla to závada
   // (Michal 30. 11.: „musí to být se servisem lépe provázané“). Server ověří token u Supabase, kontakt dá jen správci.
-  d.hlaseniWebu = async (ukol, akce = null) => {
+  d.hlaseniWebu = async (ukol, akce = null, dalsi = {}) => {
     const token = await sb.token();
     if (!token) throw new ChybaApi('Nejsi přihlášený.', 401);
     let r;
@@ -682,7 +682,7 @@ function supabaseData({ url, klic }) {
       r = await fetch(WEB_HLASENI, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(akce ? { ukol, akce } : { ukol }),
+        body: JSON.stringify({ ukol, ...(akce ? { akce } : {}), ...dalsi }),
       });
     } catch { throw new ChybaSite(); }
     const j = await r.json().catch(() => ({}));
@@ -1175,14 +1175,23 @@ function ukazkaData(config) {
     .sort((a, b) => (a.zalozeno < b.zalozeno ? 1 : -1));
   d.hlaseniKUkolu = async (id) => (d.ja?.role === 'spravce' ? st.hlaseni.filter((x) => x.ukol_id === id) : []);
   // Ukázka: jak vypadá hlášení zákazníka ze serveru webu (odměna, Nebyla to závada) – nic se nikam neposílá.
-  d.hlaseniWebu = async (ukol, akce = null) => {
+  d.hlaseniWebu = async (ukol, akce = null, dalsi = {}) => {
     const u = st.ukoly.find((x) => x.id === ukol);
     if (!u || !u.od_zakaznika) return { ok: true, hlaseni: [] };
-    if (akce === 'bez_zavady') return { ok: true, rejected: 1 };
+    if (akce === 'bez_zavady') return { ok: true, rejected: 1, mailed: dalsi.poslat !== false ? 1 : 0 };
+    if (akce === 'zprava') return { ok: true, saved: 1 };
     const sp = d.ja?.role === 'spravce';
+    const co = u.nazev;
     return {
       ok: true,
       spravce: sp,
+      email: true,
+      rozhodnuto: false,
+      odpoved: {
+        ok: `Díky moc za nahlášení: ${co}.\n\nZkontrolovali jsme to a závada opravdu byla, takže nám tvoje hlášení hodně pomohlo. Už je to opravené.\n\nKdyby se ti na myčce zase něco nezdálo, klidně dej vědět.`,
+        dily: `Díky moc za nahlášení: ${co}.\n\nZkontrolovali jsme to a závada opravdu byla, takže nám tvoje hlášení hodně pomohlo. Čekáme na náhradní díly, pak to hned opravíme.\n\nKdyby se ti na myčce zase něco nezdálo, klidně dej vědět.`,
+        ne: `Díky za nahlášení: ${co}.\n\nHned jsme to zkontrolovali, ale závadu jsme nenašli, všechno fungovalo, jak má. Kdyby se to stalo znovu, napiš nám prosím, co přesně se dělo (klidně i s fotkou), a podíváme se na to znovu.\n\nOdměnu dáváme jen za závady, které opravdu najdeme, ale i tak moc děkujeme, že nám pomáháš.`,
+      },
       hlaseni: [{
         id: 1, at: u.zalozeno, odkud: 'aplikace Klub', stav: 'Čeká na ověření', kdo: sp ? 'Jana Ukázková, ukazka@example.com' : '',
         clen: sp ? '000042' : '', foto: '', odmena: 'kupón na mytí 2:20 min se pošle sám, až dáš Vyřešeno nebo Čeká na díly', neovereno: true,

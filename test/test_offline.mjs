@@ -147,6 +147,9 @@ let e9 = null;
 try { await d.hlaseniWebu('u1', 'bez_zavady'); } catch (e) { e9 = [e.name, e.message, e.status]; }
 over('Nebyla to závada u potvrzené: chyba serveru česky', e9, ['ChybaApi', 'Hlášení č. 3 už je potvrzené jako skutečná závada.', 409]);
 over('Nebyla to závada: akce v těle', web[1].telo, { ukol: 'u1', akce: 'bez_zavady' });
+webOdpoved = { status: 200, telo: { ok: true, saved: 1 } };
+await d.hlaseniWebu('u1', 'zprava', { zprava: 'Díky, opraveno!', poslat: true });
+over('zpráva zákazníkovi pro Vyřešeno: text a přepínač v těle', web[2].telo, { ukol: 'u1', akce: 'zprava', zprava: 'Díky, opraveno!', poslat: true });
 signal = false;
 e9 = null;
 try { await d.hlaseniWebu('u1', 'bez_zavady'); } catch (e) { e9 = e.name; }

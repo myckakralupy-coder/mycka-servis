@@ -379,6 +379,9 @@ textarea.vstup { min-height: 90px; resize: vertical; }
 .hlaseni-kontakt p { background: var(--bg); border-radius: 10px; padding: 8px 11px; margin: 0 0 10px; font-size: .92rem; }
 .hlaseni-web p { background: var(--bg); border-radius: 10px; padding: 8px 11px; margin: 0 0 10px; font-size: .92rem; }
 .hlaseni-web .odmena { font-weight: 600; }
+.pole.zprava-zakaznikovi > label.prepinac { display: flex; font-weight: 400; margin-bottom: 0; }
+.zprava-zakaznikovi textarea { margin-top: 8px; }
+.zprava-zakaznikovi textarea:disabled { opacity: .5; }
 
 /* ---------- Provoz z kamer ---------- */
 .cas-odectu { font-size: .82rem; color: var(--text3); white-space: nowrap; }
