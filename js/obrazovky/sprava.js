@@ -14,7 +14,15 @@ export async function obrazovkaSprava(ctx, zalozka = 'lide') {
       pruhUkazky(ctx),
       h('nav', { class: 'zalozky' }, [['lide', 'Lidé'], ['nastaveni', 'Nastavení']].map(([z, t]) =>
         h('a', { href: `#/sprava/${z}`, class: z === zalozka ? 'aktivni' : '' }, t))),
+      tlacitkoSpravyKlubu(),
       obsah));
+}
+
+// Správa webu a aplikace Myčka Klub (členové, kupóny, dárky, akce, web) běží na serveru webu (Michal 30. 11.).
+export const SPRAVA_KLUBU = 'https://api.myckakralupy.cz/admin#klub';
+export function tlacitkoSpravyKlubu() {
+  return h('a', { class: 'tl svetle velke plne sprava-klubu', href: SPRAVA_KLUBU, target: '_blank', rel: 'noopener' },
+    '🎁 Správa Myčka Klubu a webu ↗');
 }
 
 async function lide(ctx) {
