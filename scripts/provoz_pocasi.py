@@ -17,7 +17,8 @@ K počtu aut za den (navstevnost.json) se pak přizpůsobí model
 
 s výchozími odhady, které data postupně upřesní: déšť ubírá nejvíc a s délkou čím dál víc (déšť² – když prší celý den,
 skoro nikdo nepřijede, když půl dne, jezdí se v suchu), sníh jen málo (když sněží, auta celkem jezdí), mlha trochu,
-jasno přidává.
+jasno přidává – podle Michala (30. 11.) jen tolik, aby celý jasný den (sucho, bez mlhy) byl +30 % proti běžnému dni
+(samotná data by dala kolem +50 %), proto je koeficient jasna dopočítaný z ostatních (JASNY_DEN).
 Appka pak počítá odhad dne = úroveň × exp(Σ b·(rys z předpovědi − posun − průměrný rys)). Úroveň je průměr posledních
 28 dnů očištěných o počasí. Ověření: každý z posledních dnů se odhadne jen z dnů před ním a porovná se skutečností.
 Ke každému dni se uloží i rysy z předpovědi ALADIN (pocasi.json, hodiny „probehle“); posun = o kolik předpověď
@@ -55,7 +56,8 @@ OVERENI_DNU = 60       # ověření na nejvýš 60 posledních dnech
 OVERENI_UCENI = 20     # každý ověřovaný den se odhadne aspoň z 20 dnů před ním
 MEZE = (0.05, 1.8)     # počasí a den v týdnu odhadem dne nepohnou pod 5 % (celý den liják) ani nad 1,8násobek
 VERZE_RYSU = 2         # při změně definic rysů se uložené dny spočítají znovu (2: sníh podle síly jako déšť)
-VERZE_MODELU = 2       # při změně modelu se koeficienty přepočítají hned, ne až s dalším dnem (2: déšť², mírný sníh)
+VERZE_MODELU = 3       # při změně modelu se koeficienty přepočítají hned, ne až s dalším dnem (3: jasný den +30 %)
+JASNY_DEN = math.log(1.3)   # celý jasný den (bez deště, sněhu a mlhy) zatím +30 % proti běžnému dni (Michal 30. 11.)
 POSUN_DNU = 14         # posun předpovědi proti měření až z 14 dnů
 RYSY = ('volno', 'dest', 'dest2', 'snih', 'mlha', 'jasno')   # dest2 = déšť² (počítá se z deště)
 POCASI = ('dest', 'snih', 'mlha', 'jasno')
@@ -72,7 +74,8 @@ DEFINICE = {
     'dest2': 'déšť na druhou (celodenní déšť ubere víc než dvakrát půldenní)',
     'snih': f'průměr hodin se sněžením min(1, srážky / {DEST_PLNY_MM} mm), jinak 0',
     'mlha': f'průměr hodin bez srážek max(0, 1 − dohlednost / {MLHA_KM} km)',
-    'jasno': 'průměr hodin 1 − oblačnost / 8 osmin (předpověď: 1 − oblačnost v %)',
+    'jasno': 'průměr hodin 1 − oblačnost / 8 osmin (předpověď: 1 − oblačnost v %); koeficient dopočítaný tak, '
+             'aby celý jasný den bez srážek a mlhy byl +30 % proti běžnému dni',
     'vazeni': 'hodiny váží podle průběhu provozu (navstevnost.json hodiny), hodina měření končící v T patří do hodiny od T − 1 h',
 }
 
@@ -260,20 +263,35 @@ def resit(M, v):
     return [a[i][n] / a[i][i] for i in range(n)]
 
 
-def kalibruj(dny, prior=PRIOR):
+def vychozi_koef():
+    return {k: v[0] for k, v in PRIOR.items()}
+
+
+def jasno_pro_den(koef, stred, jasny_den=JASNY_DEN):
+    """Koeficient jasna, se kterým je celý jasný den bez deště, sněhu a mlhy přesně `jasny_den` (ln) nad běžným dnem."""
+    sucho = sum(koef[k] * (0.0 - stred[k]) for k in ('dest', 'dest2', 'snih', 'mlha'))
+    return max(0.0, (jasny_den - sucho) / max(1e-6, 1.0 - stred['jasno']))
+
+
+def kalibruj(dny, prior=PRIOR, jasny_den=JASNY_DEN):
     """Bayesovská regrese ln(aut) na rysy (střed = průměr rysů v datech) s výchozími odhady a hlídanými znaménky:
     déšť, sníh a mlha nesmí auta přidávat, jasno ubírat a sníh neubere víc než déšť (oba rysy jsou na stejné stupnici).
+    Jasno se neučí, dopočítá se tak, aby celý jasný den byl `jasny_den` nad běžným (None = učit z dat).
     dny: [{aut, volno, dest, snih, mlha, jasno}] → {koef, stred, sigma}."""
     n = len(dny)
     stred = {k: sum(d[k] for d in dny) / n if n else 0.0 for k in RYSY}
     koef = {k: prior[k][0] for k in RYSY}
     if n < 8:
+        if jasny_den is not None:
+            koef['jasno'] = jasno_pro_den(koef, stred, jasny_den)
         return {'koef': koef, 'stred': stred, 'sigma': None}
     y = [math.log(max(1, d['aut'])) for d in dny]
     radky = [[1.0] + [d[k] - stred[k] for k in RYSY] for d in dny]
-    s2, pevne = 0.03, {}
-    for _ in range(4):
+    s2, pevne, b = 0.03, {}, None
+    for _ in range(5):
         pevne = {}
+        if jasny_den is not None:
+            pevne['jasno'] = jasno_pro_den(b or koef, stred, jasny_den)
         for _ in range(3 * len(RYSY)):
             volne = [0] + [j for j, k in enumerate(RYSY, 1) if k not in pevne]
             M = [[0.0] * len(volne) for _ in volne]
@@ -282,8 +300,8 @@ def kalibruj(dny, prior=PRIOR):
                 zbytek = yy - sum(pevne[k] * r[j] for j, k in enumerate(RYSY, 1) if k in pevne)
                 for a, ja in enumerate(volne):
                     v[a] += r[ja] * zbytek
-                    for b, jb in enumerate(volne):
-                        M[a][b] += r[ja] * r[jb]
+                    for c, jc in enumerate(volne):
+                        M[a][c] += r[ja] * r[jc]
             for a, ja in enumerate(volne):
                 if ja:
                     stredni, sd = prior[RYSY[ja - 1]]
@@ -302,6 +320,8 @@ def kalibruj(dny, prior=PRIOR):
         b['snih'] = max(b['snih'], b['dest'])   # sníh pevně nastavený podle dřívějšího deště
         rss = sum((yy - a0 - sum(b[k] * r[j] for j, k in enumerate(RYSY, 1))) ** 2 for r, yy in zip(radky, y))
         s2 = max(0.004, rss / max(1, n - 1 - len(RYSY)))
+    if jasny_den is not None:
+        b['jasno'] = jasno_pro_den(b, stred, jasny_den)   # přesně na cíl i s posledními koeficienty
     return {'koef': b, 'stred': stred, 'sigma': math.sqrt(s2)}
 
 

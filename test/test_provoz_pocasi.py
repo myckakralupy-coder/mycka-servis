@@ -99,12 +99,12 @@ over('loňský listopad v 11/ se za letošní nevezme', R.soubory_pro_dny([date(
 PRAVDA = {'volno': 0.18, 'dest': -1.5, 'dest2': -0.9, 'snih': -0.2, 'mlha': -1.0, 'jasno': 0.4}
 
 
-def umele_dny(pocet, pravda=PRAVDA, sigma=0.08, seed=3):
+def umele_dny(pocet, pravda=PRAVDA, sigma=0.08, seed=3, dest=(0, 0, 0, 0.1, 0.3, 0.6, 0.9)):
     rnd = random.Random(seed)
     vysledek = []
     for i in range(pocet):
         d = date(2026, 1, 1) + timedelta(days=i)
-        x = {'den': d.isoformat(), 'volno': 1.0 if R.je_volno(d) else 0.0, 'dest': rnd.choice([0, 0, 0, 0.1, 0.3, 0.6, 0.9]),
+        x = {'den': d.isoformat(), 'volno': 1.0 if R.je_volno(d) else 0.0, 'dest': rnd.choice(dest),
              'snih': rnd.choice([0] * 9 + [0.3]), 'mlha': rnd.choice([0] * 5 + [0.2, 0.4]), 'jasno': rnd.random()}
         x['dest2'] = x['dest'] ** 2
         x['aut'] = max(1, round(80 * math.exp(sum(pravda[k] * x[k] for k in R.RYSY) + rnd.gauss(0, sigma))))
@@ -113,11 +113,22 @@ def umele_dny(pocet, pravda=PRAVDA, sigma=0.08, seed=3):
 
 
 uceni = umele_dny(240)
-model = R.kalibruj(uceni)
+model = R.kalibruj(uceni, jasny_den=None)
 over('kalibrace najde vlivy (±0,25)', {k: abs(model['koef'][k] - PRAVDA[k]) < 0.25 for k in R.RYSY}, {k: True for k in R.RYSY})
+# Jasno podle Michala: celý jasný den bez srážek a mlhy +30 % proti běžnému dni (data jako u nás: prší málokdy)
+suchsi = umele_dny(240, {**PRAVDA, 'jasno': 0.6}, dest=(0,) * 12 + (0.1, 0.3, 0.6))
+z_dat, jasny = R.kalibruj(suchsi, jasny_den=None), R.kalibruj(suchsi)
+den_jasno = {'volno': jasny['stred']['volno'], 'dest': 0, 'dest2': 0, 'snih': 0, 'mlha': 0, 'jasno': 1}
+over('celý jasný den bez srážek a mlhy je +30 % proti běžnému dni', round(R.faktor(jasny, den_jasno, None), 4), 1.3)
+over('jasno dál přidává, jen méně, než by dala data', 0 < jasny['koef']['jasno'] < z_dat['koef']['jasno'], True)
+over('ostatní vlivy zůstanou z dat', abs(jasny['koef']['dest'] - z_dat['koef']['dest']) < 0.3, True)
+over('když sucho samo dá víc než +30 %, jasno nic nepřidá (ani neubere)', R.kalibruj(uceni)['koef']['jasno'], 0.0)
+over('koeficient jasna z cíle', round(R.jasno_pro_den({'dest': -1.4, 'dest2': -0.9, 'snih': -0.2, 'mlha': -0.9},
+     {'dest': 0.05, 'dest2': 0.016, 'snih': 0.0, 'mlha': 0.023, 'jasno': 0.28}), 3), round((math.log(1.3) - (0.07 + 0.0144 + 0.0207)) / 0.72, 3))
 over('kalibrace: šum', 0.05 < model['sigma'] < 0.15, True)
 model_malo = R.kalibruj(uceni[:5])
-over('málo dnů → výchozí odhady', model_malo['koef'], {k: R.PRIOR[k][0] for k in R.RYSY})
+over('málo dnů → výchozí odhady (jasno dopočítané)', model_malo['koef'],
+     {**{k: R.PRIOR[k][0] for k in R.RYSY}, 'jasno': R.jasno_pro_den(R.vychozi_koef(), model_malo['stred'])})
 spatne = R.kalibruj(umele_dny(200, {**PRAVDA, 'jasno': -0.5}))
 over('jasno nesmí ubírat → 0', spatne['koef']['jasno'], 0.0)
 snih_vic = R.kalibruj(umele_dny(300, {**PRAVDA, 'snih': -3.0, 'dest': -1.0, 'dest2': 0.0}))
@@ -171,8 +182,8 @@ over('běh: dny počasí jen do včerejška', [d['den'] for d in v['dny']], ['20
 over('běh: deštivý den', (v['dny'][2]['dest'], v['dny'][2]['jasno']), (1.0, 0.0))
 over('běh: suchý den má všech 24 hodin', (v['dny'][1]['dest'], v['dny'][1]['jasno'], v['dny'][1]['hodin']),
      (0.0, 0.5, 24))
-over('běh: málo dnů → výchozí koeficienty, úroveň z dat', (v['koef'], v['dnu'], v['uroven'] is not None), (
-    {k: R.PRIOR[k][0] for k in R.RYSY}, 3, True))
+over('běh: málo dnů → výchozí koeficienty (jasno dopočítané), úroveň z dat', (v['koef'], v['dnu'], v['uroven'] is not None), (
+    {**{k: R.PRIOR[k][0] for k in R.RYSY}, 'jasno': round(R.jasno_pro_den(R.vychozi_koef(), v['stred']), 3)}, 3, True))
 over('běh: parametry pro appku', (v['meze'], v['dest_plny_mm'], v['mlha_km'], v['spocitano']), ([0.05, 1.8], 0.5, 5, '2026-11-30'))
 over('běh: soubory jen kolem chybějících dnů', len(nacteno), 10)
 over('dnes už spočítané a nový den nepřibyl → nic', R.spocitej(TED + timedelta(hours=5), v, navst, vypis_behu.get, cti), None)
