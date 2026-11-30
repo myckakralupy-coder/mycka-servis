@@ -23,8 +23,14 @@ const MAX_ZA_DEN = 30;
 const PLATBY = ['cash', 'karta'];
 const OBDOBI = ['h24', 'tyden', 'mesic', 'rok', 'celkem'];
 
+// Bot může běžet i v prohlížeči (třeba rozšíření, které screenshot pořídí) – proto CORS.
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-bot-klic, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
 const odpoved = (telo: unknown, status = 200) =>
-  new Response(JSON.stringify(telo), { status, headers: { 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(telo), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const chyba = (zprava: string, status = 400) => odpoved({ message: zprava }, status);
 
 async function rest(cesta: string, metoda = 'GET', telo?: unknown) {
@@ -187,6 +193,7 @@ async function vysledek(telo: Record<string, unknown>) {
 }
 
 Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return chyba('Čekám POST.', 405);
   try {
     if (!await overKlic(req)) return chyba('Neplatný klíč bota.', 401);
