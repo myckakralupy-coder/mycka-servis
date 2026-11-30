@@ -9,9 +9,15 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `db/` – databáze: `001_schema.sql` (tabulky, pravidla přístupu, výpočty), `002_data.sql`
   (výchozí místa, plány a rutina, generuje `npm run sql` z `js/vychozi.js`), `003_storage.sql` (fotky),
   `006_pristupy.sql` (nahlížecí a dočasné přístupy, žádosti o přístup), `007_brigada.sql` (brigáda bez hesla, kódy žádostí),
-  `008_delka_brigady.sql` (do kdy chce brigádník být) – 006 až 008 doplní změny do běžící databáze.
+  `008_delka_brigady.sql` (do kdy chce brigádník být), `009_bot_panelu.sql` (schránka a klíč bota tržeb)
+  – 006 až 009 doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
+- `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
+  dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
+- `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – každých 20 minut přečte nové screenshoty od bota
+  (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
+  repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
 - `vendor/tesseract` – čtení čísel z fotek panelu přímo v telefonu (Apache 2.0).
 - `sw.js` – appka se otevře i bez signálu. Po každé změně appky přegenerovat: `npm run sw`.
@@ -33,6 +39,15 @@ bude (dnes, týden, 2 týdny, měsíc, do data); účet je jen ten telefon. Žá
 ověří. Délka se při schválení předvyplní podle žádosti a jde změnit; prodlužuje se ve Správě jedním klepnutím
 (+1 den, +týden, +2 týdny, +měsíc, od konce přístupu). Brigádník smí:
 úvod, vlastní docházku, Denní rutinu (i odškrtávat), zelené činnosti v servisu jen ke čtení a nahlásit závadu.
+
+## Bot tržeb
+
+Bot poslední den v měsíci večer pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD)
+na `https://mylyuujwzcvfsenkhmal.supabase.co/functions/v1/panel-bot` (POST multipart/form-data, pole `obrazek`,
+nepovinně `cas`, hlavička `Authorization: Bearer <klíč>`). Klíč vytvoří správce ve Správě → Nastavení → 🤖 Bot tržeb
+(ukáže se jen jednou, v databázi je jen otisk) a vloží ho do bota i do GitHubu jako `PANEL_BOT_KLIC`.
+Jistý výsledek se zapíše do Tržeb → Počítadla sám i s obrázkem; nejistá čísla čekají v Počítadlech na kontrolu
+vedle obrázku a co skript nepřečte, přečte telefon jedním klepnutím.
 
 ## Testy
 

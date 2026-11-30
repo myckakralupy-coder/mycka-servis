@@ -25,7 +25,10 @@ export const ZADANI_PRO_GROKA = [
 
 export async function obrazovkaPocitadel(ctx) {
   const rok = rokZAdresy(ctx);
-  const odecty = await ctx.data.panelOdecty();            // nejnovější první
+  const [odecty, odBota] = await Promise.all([
+    ctx.data.panelOdecty(),                                // nejnovější první
+    ctx.data.panelOdBota ? ctx.data.panelOdBota().catch(() => []) : [],
+  ]);
   const roku = odecty.filter((o) => dnesISO(new Date(o.cas)).startsWith(`${rok}-`));
   const obnov = () => ctx.obnov();
   const pridat = async () => { if (await formularPanelu(ctx, { odecty })) obnov(); };
@@ -48,8 +51,13 @@ export async function obrazovkaPocitadel(ctx) {
       h('b', null, kdy(o.cas)),
       [o.fotky?.length ? `📷 ${o.fotky.length}` : null, o.poznamka || null].filter(Boolean).length
         ? h('span', null, [o.fotky?.length ? `📷 ${o.fotky.length}` : null, o.poznamka || null].filter(Boolean).join(' · ')) : null),
-    h('div', { class: 'trzby-panel-zapis-cisla' },
-      PANEL_PLATBY.map((p) => h('span', null, `${p.nazev}: měsíc ${x[p.klic]?.mesic != null ? cislo(x[p.klic].mesic) : '–'}, rok ${x[p.klic]?.rok != null ? cislo(x[p.klic].rok) : '–'}`))),
+    // Všech pět počítadel panelu (24 h, týden, měsíc, rok, celkem) – hotově a kartou vedle sebe jako na panelu.
+    h('div', { class: 'trzby-panel-mini', role: 'table', 'aria-label': 'Počítadla panelu' },
+      h('span', { role: 'columnheader' }), PANEL_PLATBY.map((p) => h('small', { role: 'columnheader' }, p.nazev)),
+      PANEL_OBDOBI.map((ob) => [
+        h('span', { role: 'rowheader' }, ob.nazev),
+        PANEL_PLATBY.map((p) => h('span', { role: 'cell', class: 'cislo' }, x[p.klic]?.[ob.klic] != null ? cislo(x[p.klic][ob.klic]) : '–')),
+      ])),
     r ? h('div', { class: 'trzby-panel-rozdil' },
       r.trzba != null
         ? [h('b', null, `+${kc(r.trzba)}`), ` od minulého zápisu (${r.dni < 1.5 ? `${Math.round(r.dni * 24)} h` : `${Math.round(r.dni)} dní`}): hotově ${kc(r.cash)}, kartou ${kc(r.karta)}`]
@@ -68,6 +76,7 @@ export async function obrazovkaPocitadel(ctx) {
           + 'Appka z rozdílů spočítá tržbu mezi zápisy a poslední zápis v měsíci nabídne do výčetky. '
           + 'Stačí vyfotit záložky CASH CZK a CREDIT CARD – čísla appka z fotek přečte sama.'),
         h('button', { class: 'tl zelene velke plne', type: 'button', onclick: pridat }, '+ Zapsat stav panelu')),
+      kartaOdBota(ctx, odBota, odecty),
       tedMesic ? h('section', { class: 'karta trzby-panel-mesic' },
         h('h2', null, `${nazevMesice(rok, mesicTed)} podle panelu`),
         h('p', { class: 'popis' }, `Počítadlo Měsíc ke ${kdy(tedMesic.odecet.cas)}`),
@@ -81,10 +90,81 @@ export async function obrazovkaPocitadel(ctx) {
           : h('p', { class: 'vedlejsi' }, 'V tomhle roce zatím žádný zápis panelu.'))));
 }
 
-/** Formulář jednoho zápisu panelu (nový i oprava). Vrací true, když se něco uložilo nebo smazalo. */
-export async function formularPanelu(ctx, { odecet = null, odecty = [] } = {}) {
+// ---------- Od bota (Michal 30. 11.): screenshoty obrazovky panelu, které přečetl skript na GitHubu ----------
+const STAV_BOTA = {
+  ceka: ['⏳', 'Čeká na přečtení – skript ho přečte sám (do půl hodiny).'],
+  zkontrolovat: ['⚠️', 'Skript přečetl, ale něco je potřeba zkontrolovat.'],
+  chyba: ['❌', 'Skript čísla nepřečetl.'],
+  precteno: ['✅', 'Přečteno a zapsáno samo.'],
+  zapsano: ['✅', 'Zkontrolováno a zapsáno.'],
+};
+
+/** Obrázky od bota jako soubory (pro čtení v telefonu, když je skript nepřečetl). */
+async function obrazkyJakoSoubory(ctx, cesty) {
+  return Promise.all(cesty.map(async (c, i) => {
+    const r = await fetch(await ctx.data.urlFotky(c));
+    if (!r.ok) throw new Error('Obrázek od bota se nepodařilo stáhnout.');
+    const b = await r.blob();
+    return new File([b], c.split('/').pop() || `panel-${i + 1}.png`, { type: b.type || 'image/png' });
+  }));
+}
+
+/** Otevře formulář předvyplněný tím, co přečetl skript (nebo prázdný s obrázky ke čtení v telefonu). */
+async function zkontrolovatOdBota(ctx, polozka, odecty, { cistVTelefonu = false } = {}) {
+  const v = polozka.vysledek || {};
+  const predloha = {
+    id: crypto.randomUUID(), cas: polozka.cas, reset: v.reset || null, hodnoty: cistVTelefonu ? {} : (v.hodnoty || {}),
+    fotky: polozka.obrazky, poznamka: '🤖 Obrazovka panelu od bota', nejiste: cistVTelefonu ? [] : (v.nejiste || []),
+  };
+  let precist = null;
+  if (cistVTelefonu) {
+    try { precist = await obrazkyJakoSoubory(ctx, polozka.obrazky); } catch (e) { ctx.chyba(e); return false; }
+  }
+  const ulozeno = await formularPanelu(ctx, { predloha, odecty, precist });
+  if (!ulozeno) return false;
+  try { await ctx.data.vyridBota(polozka.id, { stav: 'zapsano', odecet_id: predloha.id, vyrizeno: new Date().toISOString() }); } catch { /* zápis je uložený, schránka se srovná příště */ }
+  return true;
+}
+
+function kartaOdBota(ctx, polozky, odecty) {
+  const otevrene = polozky.filter((p) => ['ceka', 'zkontrolovat', 'chyba'].includes(p.stav));
+  const hotove = polozky.filter((p) => !otevrene.includes(p)).slice(0, 3);
+  if (!otevrene.length && !hotove.length) return null;
+  const radek = (p) => {
+    const [ikona, popis] = STAV_BOTA[p.stav] || ['•', p.stav];
+    const akce = [];
+    if (p.stav === 'zkontrolovat') {
+      akce.push(h('button', { class: 'tl zelene', type: 'button', onclick: async () => { if (await zkontrolovatOdBota(ctx, p, odecty)) ctx.obnov(); } }, 'Zkontrolovat a uložit'));
+    }
+    if (p.stav === 'ceka' || p.stav === 'chyba') {
+      akce.push(h('button', { class: `tl ${p.stav === 'chyba' ? 'zelene' : 'svetle'}`, type: 'button', onclick: async () => { if (await zkontrolovatOdBota(ctx, p, odecty, { cistVTelefonu: true })) ctx.obnov(); } }, '📷 Přečíst v telefonu'));
+    }
+    if (p.stav !== 'precteno' && p.stav !== 'zapsano') {
+      akce.push(h('button', {
+        class: 'tl text', type: 'button',
+        onclick: async () => {
+          if (!await potvrd('Zahodit obrázek od bota?', 'Zmizí ze schránky, do Počítadel se nic nezapíše.', { ano: 'Zahodit', nebezpecne: true })) return;
+          try { await ctx.data.smazBota(p.id); toast('Zahozeno'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
+        },
+      }, 'Zahodit'));
+    }
+    return h('li', { class: `bot-polozka ${p.stav}` },
+      h('div', { class: 'bot-polozka-hlava' }, h('b', null, `${ikona} ${kdy(p.cas)}`), h('span', null, popis)),
+      p.zprava && p.stav !== 'precteno' ? h('div', { class: 'vedlejsi' }, p.zprava) : null,
+      nahledFotek(ctx, p.obrazky, 'Obrazovka panelu od bota'),
+      akce.length ? h('div', { class: 'tlacitka' }, akce) : null);
+  };
+  return h('section', { class: `karta trzby-bot${otevrene.some((p) => p.stav !== 'ceka') ? ' pozor' : ''}` },
+    h('h2', null, '🤖 Od bota', otevrene.length ? h('span', { class: 'stitek cerveny', style: { marginLeft: '8px' } }, String(otevrene.length)) : null),
+    h('p', { class: 'popis' }, 'Screenshoty obrazovky panelu, které poslal bot. Skript čísla přečte a zapíše sám; obrázek zůstane u zápisu.'),
+    h('ul', { class: 'trzby-bot-seznam' }, [...otevrene, ...hotove].map(radek)));
+}
+
+/** Formulář jednoho zápisu panelu (nový i oprava). Vrací true, když se něco uložilo nebo smazalo.
+ *  predloha = nový zápis předvyplněný (od bota: čísla, obrázky, nejistá pole); precist = soubory, které hned přečte. */
+export async function formularPanelu(ctx, { odecet = null, odecty = [], predloha = null, precist = null } = {}) {
   const nove = !odecet;
-  const zaklad = odecet || {};
+  const zaklad = odecet || predloha || {};
   const ted = new Date();
   const predchozi = (odecty || []).filter((o) => o.id !== zaklad.id && (nove || new Date(o.cas) < new Date(zaklad.cas)))
     .sort((a, b) => new Date(b.cas) - new Date(a.cas))[0] || null;
@@ -270,6 +350,20 @@ export async function formularPanelu(ctx, { odecet = null, odecty = [] } = {}) {
     kontroluj();
   };
   const hlavniTabulka = tabulka(PANEL_PLATBY);
+  // Čísla, která přečetl skript od bota: zelené = jisté, oranžové = porovnat s obrázkem.
+  if (predloha) {
+    foto.zabalitNavod();   // obrázek od bota je hotový, návod na focení teď nepotřebuje
+    for (const p of PANEL_PLATBY) {
+      for (const o of PANEL_OBDOBI) {
+        const vstup = vstupy[p.klic]?.[o.klic];
+        if (!vstup || !vstup.value) continue;
+        if ((predloha.nejiste || []).includes(`${p.klic}.${o.klic}`)) oznac(vstup, true, 'Skript to nepřečetl jistě – porovnej s obrázkem.');
+        else oznac(vstup, false, 'Přečteno skriptem z obrázku');
+      }
+    }
+    if ((predloha.nejiste || []).length) nahrad(cteniStav, h('p', { class: 'cteni-zprava pozor' }, `Oranžová čísla (${predloha.nejiste.length}) porovnej s obrázkem nahoře a ulož.`));
+  }
+  if (precist?.length) cteniBezi = cteniBezi.then(() => prectiZFotek(precist));
   kontroluj();
   const vysledek = await panel({
     titulek: nove ? '📟 Stav panelu myčky' : `📟 Zápis ${kdy(zaklad.cas)}`,

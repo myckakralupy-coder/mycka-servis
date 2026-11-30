@@ -1,6 +1,7 @@
 // Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
 import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo, bezHesla, prodlouzit, denKonce, volbaProDen, konecPristupu, PLATNOSTI_BRIGADY } from '../js/logika.js';
 import { RUTINA } from '../js/vychozi.js';
+import { spojPanely, spojCteni } from '../js/cteni_panelu.js';
 
 let chyb = 0;
 let ok = 0;
@@ -174,6 +175,42 @@ over('jiný den = Do data', volbaProDen('2026-12-24', PLATNOSTI_BRIGADY, '2026-1
 over('konec přístupu i se dnem v týdnu', konecPristupu('2026-12-07T22:59:00Z'), 'pondělí 7. 12. 2026');
 over('den v týdnu po „do“ (středy)', konecPristupu('2026-12-09T22:59:00Z'), 'středy 9. 12. 2026');
 over('den v týdnu podle Prahy, ne UTC', konecPristupu('2026-12-12T23:30:00Z'), 'neděle 13. 12. 2026');
+
+// ---------- Bot tržeb: spojení čtení screenshotů (30. 11.) ----------
+const cteni = (platba, hodnoty, { nejiste = [], kontrola = {}, reset = '2025-06-13T13:31', resetSedi = true } = {}) =>
+  ({ platba, hodnoty, nejiste, kontrola, reset, resetSedi, nalezeno: Object.values(hodnoty).filter((x) => x != null).length });
+const C = { h24: 2010, tyden: 15240, mesic: 108620, rok: 2100820, celkem: 1957330 };
+const K = { h24: 7310, tyden: 30410, mesic: 191890, rok: 3541700, celkem: 7479270 };
+let sp = spojPanely([cteni('cash', C), cteni('karta', K)]);
+over('obě záložky, vše jisté → zapíše se samo', [sp.jiste, sp.hodnoty.cash.mesic, sp.hodnoty.karta.rok, sp.reset], [true, 108620, 3541700, '2025-06-13T13:31']);
+sp = spojPanely([cteni('karta', K), cteni('cash', C)]);
+over('pořadí obrázků nevadí', [sp.jiste, sp.hodnoty.cash.h24], [true, 2010]);
+sp = spojPanely([cteni('cash', C, { nejiste: ['rok'] }), cteni('karta', K)]);
+over('nejisté číslo → ke kontrole', [sp.jiste, sp.nejiste], [false, ['cash.rok']]);
+sp = spojPanely([cteni('cash', C, { kontrola: { mesic: 'nesedi' } }), cteni('karta', K)]);
+over('nesedí s průměrem → ke kontrole', [sp.jiste, sp.nejiste], [false, ['cash.mesic']]);
+sp = spojPanely([cteni(null, C), cteni('karta', K)]);
+over('nepoznaná záložka → do volného sloupce, ke kontrole', [sp.jiste, Boolean(sp.hodnoty.cash), sp.zpravy.length], [false, true, 1]);
+sp = spojPanely([cteni('cash', C)]);
+over('chybí karty → ke kontrole', [sp.jiste, sp.zpravy.some((z) => z.includes('CREDIT CARD'))], [false, true]);
+sp = spojPanely([cteni('jine', C), cteni('cash', C), cteni('karta', K)]);
+over('žetony se přeskočí', [sp.jiste, sp.zpravy.length], [true, 1]);
+sp = spojPanely([cteni('cash', { ...C, celkem: null }), cteni('karta', K)]);
+over('chybí číslo → ke kontrole', sp.jiste, false);
+sp = spojPanely([{ nalezeno: 0 }, { chyba: 'obrázek nejde otevřít' }]);
+over('nic nepřečteno → nic k zápisu', [sp.jiste, Object.keys(sp.hodnoty).length], [false, 0]);
+let sc = spojCteni(cteni('cash', C), cteni('cash', C));
+over('dvě stejná čtení → jisté', [sc.nejiste, sc.hodnoty.rok], [[], 2100820]);
+sc = spojCteni(cteni('cash', C), cteni('cash', { ...C, rok: 2160820 }));
+over('čtení se liší → číslo ke kontrole', sc.nejiste, ['rok']);
+sc = spojCteni(cteni('cash', C, { nejiste: ['mesic'] }), cteni('cash', C));
+over('shoda a jedno čtení jisté → jisté', sc.nejiste, []);
+sc = spojCteni(cteni('cash', C, { nejiste: ['mesic'] }), cteni('cash', C, { nejiste: ['mesic'] }));
+over('shoda, ale obě nejistá → ke kontrole', sc.nejiste, ['mesic']);
+sc = spojCteni(cteni('cash', C), cteni('karta', C));
+over('jiná záložka v každém čtení → nepoznaná', sc.platba, null);
+sc = spojCteni(cteni('cash', C, { nejiste: ['tyden'] }), cteni('cash', { ...C, tyden: 15840 }));
+over('liší se a první nejisté → vezme jisté druhé, ke kontrole', [sc.hodnoty.tyden, sc.nejiste], [15840, ['tyden']]);
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

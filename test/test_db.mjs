@@ -1,5 +1,6 @@
 // Testy databáze v PGlite (Postgres v procesu): migrace projdou a pravidla přístupu fungují jako v appce.
 // Použití: npm install && node test/test_db.mjs
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -17,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -508,6 +509,35 @@ await db.exec(sql('db/008_delka_brigady.sql')); // jde pustit znovu
 await db.query("update public.zadost set do_kdy = date '2026-12-14' where id = '00000000-0000-4000-8000-000000000023'");
 over(await pocet(Z, "select * from public.zadost where do_kdy is not null") === 0, 'cizí žádost (i s délkou) žadatel nevidí');
 over(await pocet(S, "select * from public.zadost where do_kdy = date '2026-12-14'") === 1, 'správce vidí, do kdy chce brigádník být');
+
+// ---------- Bot tržeb: klíč jen jako otisk, schránka jen pro správce (a nahlížení s tržbami) ----------
+await db.exec(sql('db/009_bot_panelu.sql'));
+r = await jako(A, 'select public.novy_klic_bota() as k');
+over(r.chyba?.includes('jen správce'), 'klíč bota zaměstnanec nevytvoří', r.chyba);
+r = await jako(S, 'select public.novy_klic_bota() as k');
+const klicBota = r.rows?.[0]?.k;
+over(/^mkb_[0-9a-f]{64}$/.test(klicBota || ''), 'správce dostane nový klíč bota', r.chyba);
+const otisk = (await db.query("select hash from public.bot_klic where id = 'panel'")).rows[0]?.hash;
+over(otisk === createHash('sha256').update(klicBota).digest('hex') && !otisk.includes(klicBota), 'v databázi je jen otisk klíče');
+r = await jako(S, 'select * from public.bot_klic');
+over(r.chyba, 'otisk klíče nepřečte ani správce přes API', JSON.stringify(r));
+r = await jako(S, 'select public.novy_klic_bota() as k');
+over(r.rows?.[0]?.k !== klicBota && (await db.query("select hash from public.bot_klic")).rows[0].hash !== otisk, 'nový klíč nahradí starý');
+r = await jako(S, 'select public.stav_bota() as s');
+over(r.rows?.[0]?.s?.klic === true && r.rows[0].s.ceka === 0, 'správce vidí stav bota', JSON.stringify(r));
+over((await jako(A, 'select public.stav_bota()')).chyba, 'stav bota zaměstnanec nevidí');
+await db.query("insert into public.panel_bot (obrazky) values ('{spravce/panel/bot/x-1.png}')");
+over(await pocet(S, 'select * from public.panel_bot') === 1, 'správce vidí, co poslal bot');
+over(await pocet(A, 'select * from public.panel_bot') === 0, 'zaměstnanec schránku bota nevidí');
+over(await pocet(T, 'select * from public.panel_bot') === 1 && await pocet(N, 'select * from public.panel_bot') === 0, 'nahlížení vidí schránku jen s tržbami');
+r = await jako(A, "insert into public.panel_bot (obrazky) values ('{x}')");
+over(r.chyba, 'zaměstnanec do schránky bota nezapíše');
+r = await jako(T, "update public.panel_bot set stav = 'zapsano'");
+over(r.chyba || r.pocet === 0, 'nahlížející schránku nemění');
+r = await jako(S, "update public.panel_bot set stav = 'zapsano' returning stav");
+over(r.rows?.[0]?.stav === 'zapsano', 'správce označí položku jako vyřízenou', r.chyba);
+r = await jako(S, "insert into public.panel_bot (obrazky) values ('{}')");
+over(r.chyba, 'položka bez obrázku nejde');
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

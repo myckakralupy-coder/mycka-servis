@@ -425,6 +425,93 @@ function kartaWebu(ctx) {
       'Klíč se uloží do trezoru v databázi. Appka ho už nikomu neukáže, ani tobě – při změně ho prostě vložíš znovu.'));
 }
 
+// Bot tržeb (Michal 30. 11.): bot koncem měsíce pošle screenshot obrazovky panelu na adresu funkce panel-bot,
+// skript na GitHubu ho přečte do Počítadel. Klíč se ukáže jen jednou; v databázi zůstane jen jeho otisk.
+export const ADRESA_BOTA = 'https://mylyuujwzcvfsenkhmal.supabase.co/functions/v1/panel-bot';
+const GITHUB_TAJNE = 'https://github.com/myckakralupy-coder/mycka-servis/settings/secrets/actions/new';
+
+function kartaBota(ctx) {
+  const stav = h('div', { class: 'web-stav' }, '⏳ Zjišťuji stav…');
+  const tlacitko = h('button', { class: 'tl zelene plne', type: 'button' }, '🔑 Vytvořit klíč pro bota');
+  const casText = (ts) => (ts ? `${formatDatum(dnesISO(new Date(ts)))} v ${formatCas(ts)}` : '');
+  let maKlic = false;
+  const ukazStav = async () => {
+    try {
+      const s = await ctx.data.stavBota();
+      maKlic = Boolean(s?.klic);
+      tlacitko.textContent = maKlic ? '🔑 Vytvořit nový klíč' : '🔑 Vytvořit klíč pro bota';
+      const casti = [];
+      if (s?.ukazka) casti.push('V ukázce bot nic neposílá.');
+      else if (!maKlic) casti.push('⚠️ Klíč ještě není – bot zatím nic poslat nemůže.');
+      else {
+        casti.push(`✅ Klíč vytvořen ${casText(s.vytvoreno)}.`);
+        casti.push(s.naposledy ? `Bot naposledy poslal ${casText(s.naposledy)}.` : 'Bot zatím nic neposlal.');
+        if (s.ceka) casti.push(`Čeká na přečtení: ${s.ceka}.`);
+        if (s.ke_kontrole) casti.push(`Ke kontrole v Počítadlech: ${s.ke_kontrole}.`);
+      }
+      stav.className = `web-stav pruh ${!s?.ukazka && !maKlic ? 'varovani' : s?.ke_kontrole ? 'varovani' : 'info'}`;
+      stav.textContent = casti.join(' ');
+    } catch {
+      stav.className = 'web-stav pruh varovani';
+      stav.textContent = 'Stav bota teď nejde zjistit (možná chybí signál).';
+    }
+  };
+  tlacitko.onclick = async () => {
+    if (maKlic && !await potvrd('Vytvořit nový klíč?', 'Starý klíč tím přestane platit. Nový pak vložíš do bota i do GitHubu.', { ano: 'Vytvořit' })) return;
+    tlacitko.disabled = true;
+    try {
+      const klic = await ctx.data.novyKlicBota();
+      await ukazKlicBota(klic);
+      ukazStav();
+    } catch (e) { ctx.chyba(e); }
+    tlacitko.disabled = false;
+  };
+  ukazStav();
+  return h('section', { class: 'karta' },
+    h('h2', null, '🤖 Bot tržeb'),
+    h('p', { class: 'popis', style: { marginBottom: '12px' } },
+      'Bot koncem měsíce pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD). '
+      + 'Skript čísla přečte a zapíše do Tržeb → Počítadla, obrázek zůstane u zápisu. Nejistá čísla počkají na tvou kontrolu.'),
+    stav,
+    h('div', { class: 'label', style: { marginTop: '10px' } }, 'Adresa pro bota'),
+    h('div', { class: 'odkaz-zadosti' }, ADRESA_BOTA),
+    h('div', { class: 'tlacitka', style: { margin: '8px 0 12px' } },
+      h('button', {
+        class: 'tl svetle', type: 'button',
+        onclick: async () => { try { await navigator.clipboard.writeText(ADRESA_BOTA); toast('Adresa je zkopírovaná'); } catch { toast('Adresu zkopíruj ručně.', 'chyba'); } },
+      }, '📋 Kopírovat adresu')),
+    tlacitko,
+    h('details', { class: 'bot-navod' },
+      h('summary', null, 'Jak má bot posílat'),
+      h('p', null, 'POST jako multipart/form-data: pole ', h('b', null, 'obrazek'), ' (1–4 obrázky PNG, JPEG nebo WebP, každý do 8 MB), '
+        + 'nepovinně ', h('b', null, 'cas'), ' (kdy obrazovka čísla ukazovala, ISO 8601). Hlavička ', h('code', null, 'Authorization: Bearer <klíč>'), '.'),
+      h('pre', { class: 'bot-priklad' }, `curl -X POST ${ADRESA_BOTA} \
+  -H "Authorization: Bearer KLÍČ" \
+  -F obrazek=@cash.png -F obrazek=@karta.png`),
+      h('p', null, 'Ať posílá ', h('b', null, 'poslední den v měsíci večer'), ' (třeba ve 23:30) – po půlnoci se počítadlo MONTH vynuluje. '
+        + 'Každá záložka zvlášť, celá tabulka i s datem resetu.')));
+}
+
+function ukazKlicBota(klic) {
+  return panel({
+    titulek: '🔑 Klíč pro bota',
+    podtitulek: 'Ukáže se jen teď. V databázi zůstane jen otisk, appka ho už znovu neukáže.',
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'kod-bota' }, klic),
+      h('button', {
+        class: 'tl svetle plne', type: 'button', style: { margin: '8px 0 14px' },
+        onclick: async () => { try { await navigator.clipboard.writeText(klic); toast('Klíč je zkopírovaný'); } catch { toast('Klíč zkopíruj ručně.', 'chyba'); } },
+      }, '📋 Kopírovat klíč'),
+      h('ol', { class: 'web-kroky' },
+        h('li', null, 'Vlož ho do bota jako hlavičku ', h('code', null, 'Authorization: Bearer <klíč>'), '.'),
+        h('li', null, 'Vlož ho do GitHubu, ať skript screenshoty sám přečte: ',
+          h('a', { href: GITHUB_TAJNE, target: '_blank', rel: 'noopener' }, 'nový tajný údaj repozitáře ↗'),
+          ', název ', h('b', null, 'PANEL_BOT_KLIC'), ', do pole Secret vlož klíč a ulož.'),
+        h('li', null, 'Hotovo. Bez kroku 2 počkají screenshoty v Počítadlech a přečteš je v telefonu jedním klepnutím.')),
+      h('button', { class: 'tl plne velke', type: 'button', onclick: () => zavrit(true) }, 'Hotovo')),
+  });
+}
+
 function nastaveni(ctx) {
   const n = ctx.zaklad.nastaveni;
   const { obed_placeny: _bezObeda, ...v } = { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: false, ...(n.vyplata || {}) };
@@ -469,6 +556,7 @@ function nastaveni(ctx) {
 
   return h('div', null,
     kartaWebu(ctx),
+    kartaBota(ctx),
     h('section', { class: 'karta' },
       h('h2', null, 'Provoz'),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Zimní položky v Denní rutině ❄️'), zima.uzel,

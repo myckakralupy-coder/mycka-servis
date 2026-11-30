@@ -36,7 +36,8 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'smazNakup', 'ulozSmenu', 'smazSmenu', 'ulozAkci', 'smazAkci', 'ulozTrzbu', 'oznacGoogle', 'ulozNaklad', 'smazNaklad', 'ulozOdvoz',
   'smazOdvoz', 'ulozOdecty', 'ulozZaznam', 'pridejNakup', 'ulozUkol', 'zmenUkol', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny',
   'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
-  'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost'];
+  'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
+  'novyKlicBota', 'vyridBota', 'smazBota'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -658,6 +659,12 @@ function supabaseData({ url, klic }) {
   // Propojení s webem: klíč se uloží do trezoru v databázi (Vault), appka ho zpátky nikdy nedostane.
   d.nastavPropojeniWebu = (hlavicka) => sb.rpc('nastav_propojeni_webu', { hlavicka });
   d.stavPropojeniWebu = () => sb.rpc('stav_propojeni_webu', {});
+  // Bot tržeb (Michal 30. 11.): klíč (ukáže se jen jednou), stav a schránka se screenshoty panelu.
+  d.novyKlicBota = () => sb.rpc('novy_klic_bota', {});
+  d.stavBota = () => sb.rpc('stav_bota', {});
+  d.panelOdBota = () => sb.select('panel_bot', 'select=*&order=prijato.desc&limit=20');
+  d.vyridBota = (id, zmeny) => sb.update('panel_bot', `id=eq.${id}`, zmeny);
+  d.smazBota = (id) => sb.delete('panel_bot', `id=eq.${id}`);
   // Přihlášení do správy webu a Klubu bez hesla (Michal 30. 11.): server webu token ověří u Supabase a zeptá se je_spravce().
   // tokenHned vrací token jen bez čekání (do konce platnosti zbývá přes minutu), ať se okno otevře ještě v rámci klepnutí.
   d.tokenHned = () => {
@@ -1134,6 +1141,16 @@ function ukazkaData(config) {
   d.ulozNastaveni = async (klic, hodnota) => { st.nastaveni[klic] = hodnota; ulozit(); };
   d.nastavPropojeniWebu = async () => ({ poslano: 0, ukazka: true });
   d.stavPropojeniWebu = async () => ({ nastaveno: false, ukazka: true, odpovedi: [] });
+  // Bot tržeb: v ukázce se klíč nevytváří a bot nic neposílá.
+  d.novyKlicBota = async () => chyba('V ukázce se klíč bota nevytváří.');
+  d.stavBota = async () => ({ klic: false, ukazka: true, ceka: 0, ke_kontrole: 0 });
+  d.panelOdBota = async () => { cteTrzby(); return [...(st.panelBot || [])].sort((a, b) => (a.prijato < b.prijato ? 1 : -1)); };
+  d.vyridBota = async (id, zmeny) => {
+    st.panelBot = (st.panelBot || []).map((p) => (p.id === id ? { ...p, ...zmeny } : p));
+    ulozit();
+    return { ok: true };
+  };
+  d.smazBota = async (id) => { st.panelBot = (st.panelBot || []).filter((p) => p.id !== id); ulozit(); return { ok: true }; };
   d.ulozPlan = async (plan) => {
     st.plany = [...st.plany.filter((p) => p.id !== plan.id), plan].sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
     ulozit();

@@ -1095,6 +1095,9 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-panel-zapis-hlava { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .trzby-panel-zapis-hlava span { font-size: .8rem; color: var(--text2); text-align: right; }
 .trzby-panel-zapis-cisla { display: grid; gap: 1px; margin-top: 4px; font-size: .84rem; color: var(--text2); font-variant-numeric: tabular-nums; }
+.trzby-panel-mini { display: grid; grid-template-columns: auto auto auto; justify-content: start; gap: 1px 18px; margin-top: 6px; font-size: .84rem; color: var(--text2); font-variant-numeric: tabular-nums; }
+.trzby-panel-mini small { font-size: .7rem; font-weight: 700; text-align: right; letter-spacing: .02em; }
+.trzby-panel-mini .cislo { text-align: right; color: var(--text); }
 .trzby-panel-rozdil { margin-top: 6px; font-size: .86rem; color: var(--zelena); }
 .trzby-panel-rozdil b { font-size: .95rem; }
 .trzby-panel-varovani { margin-top: 6px; font-size: .82rem; color: #7c3a06; background: var(--oranzova-bg); border-radius: 8px; padding: 5px 8px; }
@@ -1257,3 +1260,17 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   text-align: center; background: var(--karta); border-radius: 14px; box-shadow: var(--stin); padding: 14px 10px; margin: 6px 0 14px;
 }
 .zadosti .kod { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 800; letter-spacing: .08em; }
+
+/* Bot tržeb (30. 11.): klíč, návod a schránka se screenshoty panelu */
+.kod-bota { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; word-break: break-all; background: var(--bg); border-radius: 10px; padding: 12px; user-select: all; }
+.bot-navod { margin-top: 12px; font-size: .9rem; }
+.bot-navod summary { cursor: pointer; font-weight: 700; }
+.bot-navod p { margin: 8px 0; }
+.bot-priklad { white-space: pre-wrap; word-break: break-all; font-size: .78rem; background: var(--bg); border-radius: 10px; padding: 10px; margin: 6px 0; }
+.trzby-bot.pozor { border: 2px solid var(--oranzova, #f59e0b); }
+.trzby-bot-seznam { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.bot-polozka { background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+.bot-polozka-hlava { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.bot-polozka-hlava span { color: var(--text2); font-size: .88rem; }
+.bot-polozka .tlacitka { margin-top: 8px; }
+.bot-polozka .foto-nahled { margin-top: 8px; }

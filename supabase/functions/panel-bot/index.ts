@@ -1,0 +1,205 @@
+// Supabase Edge Function „panel-bot“: schránka pro bota tržeb (Michal 30. 11. 2026).
+// Bot koncem měsíce pošle screenshot obrazovky panelu Ehrle (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD).
+// Skript scripts/panel_bot.mjs (GitHub Actions) obrázky přečte a pošle čísla zpátky; jistý výsledek se zapíše
+// rovnou do Počítadel, nejistý čeká na Michala ke kontrole (v appce vedle obrázku). Obrázek zůstane u zápisu.
+//
+// Přihlášení: klíč bota (Správa → Nastavení → 🤖 Bot tržeb) v hlavičce „Authorization: Bearer mkb_…“.
+// V databázi je jen jeho otisk (sha256), samotný klíč appka ukáže jen jednou při vytvoření.
+//
+// POST multipart/form-data: obrazek (1–4 soubory PNG/JPEG/WebP, každý do 8 MB), cas? (ISO, kdy obrazovka čísla ukazovala)
+//                                                       → { ok, id, stav: 'ceka' }
+// POST JSON { akce: 'test' }                            → { ok }   jen ověří klíč
+// POST JSON { akce: 'pocet' }                           → { ceka } kolik obrázků čeká na přečtení
+// POST JSON { akce: 'ke_cteni' }                        → { polozky: [{ id, cas, obrazky: [dočasný odkaz] }] }
+// POST JSON { akce: 'vysledek', id, hodnoty, reset?, nejiste?, zpravy?, jiste } → { ok, stav, odecet_id? }
+
+const URL_ = Deno.env.get('SUPABASE_URL')!;
+const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KLIC = /^mkb_[0-9a-f]{64}$/;
+const MAX_VELIKOST = 8 * 1024 * 1024;
+const MAX_CEKA = 10;      // nepřečtených najednou nejvýš tolik (kdyby klíč unikl, víc toho nenadělá)
+const MAX_ZA_DEN = 30;
+const PLATBY = ['cash', 'karta'];
+const OBDOBI = ['h24', 'tyden', 'mesic', 'rok', 'celkem'];
+
+const odpoved = (telo: unknown, status = 200) =>
+  new Response(JSON.stringify(telo), { status, headers: { 'Content-Type': 'application/json' } });
+const chyba = (zprava: string, status = 400) => odpoved({ message: zprava }, status);
+
+async function rest(cesta: string, metoda = 'GET', telo?: unknown) {
+  const r = await fetch(`${URL_}/rest/v1/${cesta}`, {
+    method: metoda,
+    headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: telo === undefined ? undefined : JSON.stringify(telo),
+  });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(d?.message || `Chyba databáze ${r.status}`);
+  return d;
+}
+
+async function sha256(text: string) {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+// Stejně dlouhé řetězce porovná vždy celé (z doby odpovědi nejde hádat, kolik znaků sedí).
+function stejne(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let rozdil = 0;
+  for (let i = 0; i < a.length; i += 1) rozdil |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return rozdil === 0;
+}
+
+async function overKlic(req: Request) {
+  const k = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim() || (req.headers.get('x-bot-klic') || '').trim();
+  if (!KLIC.test(k)) return false;
+  const [ulozeny] = await rest('bot_klic?select=hash&id=eq.panel');
+  return Boolean(ulozeny?.hash) && stejne(await sha256(k), ulozeny.hash);
+}
+
+// Typ obrázku podle prvních bajtů (na příponě ani hlavičce od bota nezáleží).
+function typObrazku(b: Uint8Array): [string, string] | null {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return ['image/png', 'png'];
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ['image/jpeg', 'jpg'];
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return ['image/webp', 'webp'];
+  return null;
+}
+
+const vPraze = (d: Date) => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+}).format(d).replace(' ', '-').replace(/:/g, '');
+
+async function prijmi(req: Request) {
+  const form = await req.formData().catch(() => null);
+  if (!form) return chyba('Čekám multipart/form-data s obrázkem (pole „obrazek“).');
+  const soubory = [...form.values()].filter((v): v is File => v instanceof File && v.size > 0);
+  if (!soubory.length) return chyba('Chybí obrázek (pole „obrazek“).');
+  if (soubory.length > 4) return chyba('Nejvýš 4 obrázky najednou.');
+  if (soubory.some((f) => f.size > MAX_VELIKOST)) return chyba('Obrázek je větší než 8 MB.', 413);
+  const ted = new Date();
+  let cas = ted;
+  const casText = String(form.get('cas') || '').trim();
+  if (casText) {
+    const t = new Date(casText);
+    if (Number.isNaN(t.getTime()) || Math.abs(t.getTime() - ted.getTime()) > 3 * 864e5) return chyba('Čas „cas“ musí být platný a nejvýš 3 dny od teď (ISO 8601).');
+    cas = t;
+  }
+  // Nejdřív všechny obrázky zkontrolovat, ať se nic neuloží napůl.
+  const obrazky: [Uint8Array, [string, string]][] = [];
+  for (let i = 0; i < soubory.length; i += 1) {
+    const data = new Uint8Array(await soubory[i].arrayBuffer());
+    const typ = typObrazku(data);
+    if (!typ) return chyba(`Soubor ${i + 1} není obrázek PNG, JPEG ani WebP.`);
+    obrazky.push([data, typ]);
+  }
+  const ceka = await rest('panel_bot?select=id&stav=eq.ceka');
+  if (ceka.length >= MAX_CEKA) return chyba('Ve schránce čeká moc nepřečtených obrázků. Zkus to později.', 429);
+  const dnes = await rest(`panel_bot?select=id&prijato=gte.${new Date(ted.getTime() - 864e5).toISOString()}`);
+  if (dnes.length >= MAX_ZA_DEN) return chyba('Za posledních 24 hodin už přišlo moc obrázků.', 429);
+
+  const zaklad = `spravce/panel/bot/${vPraze(ted)}-${crypto.randomUUID().slice(0, 6)}`;
+  const cesty: string[] = [];
+  try {
+    for (const [i, [data, typ]] of obrazky.entries()) {
+      const cesta = `${zaklad}-${i + 1}.${typ[1]}`;
+      const r = await fetch(`${URL_}/storage/v1/object/fotky/${cesta}`, {
+        method: 'POST', headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': typ[0], 'x-upsert': 'false' }, body: data,
+      });
+      if (!r.ok) throw new Error(`Obrázek se nepodařilo uložit (${r.status}).`);
+      cesty.push(cesta);
+    }
+    const [radek] = await rest('panel_bot', 'POST', { cas: cas.toISOString(), obrazky: cesty });
+    await rest('bot_klic?id=eq.panel', 'PATCH', { naposledy: ted.toISOString() });
+    return odpoved({ ok: true, id: radek.id, stav: 'ceka', zprava: 'Přijato. Skript obrázek přečte a zapíše do Počítadel.' });
+  } catch (e) {
+    if (cesty.length) {
+      await fetch(`${URL_}/storage/v1/object/fotky`, {
+        method: 'DELETE', headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefixes: cesty }),
+      }).catch(() => {});
+    }
+    throw e;
+  }
+}
+
+async function keCteni() {
+  const radky = await rest('panel_bot?select=id,cas,obrazky&stav=eq.ceka&order=prijato&limit=10');
+  const polozky = [];
+  for (const r of radky) {
+    const obrazky = [];
+    for (const cesta of r.obrazky) {
+      const s = await fetch(`${URL_}/storage/v1/object/sign/fotky/${cesta}`, {
+        method: 'POST', headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expiresIn: 3600 }),
+      }).then((x) => x.json()).catch(() => null);
+      if (s?.signedURL) obrazky.push(`${URL_}/storage/v1${s.signedURL}`);
+    }
+    polozky.push({ id: r.id, cas: r.cas, obrazky });
+  }
+  return odpoved({ polozky });
+}
+
+// Čísla od skriptu: jen celé koruny u známých počítadel (nic jiného se do databáze nedostane).
+function cistaCisla(hodnoty: unknown) {
+  const out: Record<string, Record<string, number>> = {};
+  if (!hodnoty || typeof hodnoty !== 'object') return out;
+  for (const p of PLATBY) {
+    const x = (hodnoty as Record<string, Record<string, unknown>>)[p];
+    if (!x || typeof x !== 'object') continue;
+    const y: Record<string, number> = {};
+    for (const o of OBDOBI) {
+      const n = x[o];
+      if (Number.isInteger(n) && (n as number) >= 0 && (n as number) < 1e10) y[o] = n as number;
+    }
+    if (Object.keys(y).length) out[p] = y;
+  }
+  return out;
+}
+
+async function vysledek(telo: Record<string, unknown>) {
+  const id = String(telo.id || '');
+  if (!UUID.test(id)) return chyba('Neznámá položka.');
+  const [r] = await rest(`panel_bot?select=*&id=eq.${id}`);
+  if (!r) return chyba('Položka už není.', 404);
+  if (r.stav !== 'ceka') return odpoved({ ok: true, stav: r.stav, odecet_id: r.odecet_id }); // už vyřízená (skript běžel dvakrát)
+  const hodnoty = cistaCisla(telo.hodnoty);
+  const resetT = telo.reset ? new Date(String(telo.reset)) : null;
+  const reset = resetT && !Number.isNaN(resetT.getTime()) ? resetT.toISOString() : null;
+  const nejiste = (Array.isArray(telo.nejiste) ? telo.nejiste : []).map(String).filter((x) => /^(cash|karta)\.(h24|tyden|mesic|rok|celkem)$/.test(x));
+  const zpravy = (Array.isArray(telo.zpravy) ? telo.zpravy : []).map((x) => String(x).slice(0, 200)).slice(0, 8);
+  const ted = new Date().toISOString();
+  const vysl = { hodnoty, reset, nejiste, zpravy };
+  const uplne = PLATBY.every((p) => hodnoty[p] && OBDOBI.every((o) => hodnoty[p][o] != null));
+  if (telo.jiste === true && uplne && !nejiste.length) {
+    const [odecet] = await rest('panel_odecet', 'POST', {
+      cas: r.cas, hodnoty, reset, poznamka: '🤖 Obrazovka panelu od bota', fotky: r.obrazky,
+    });
+    await rest(`panel_bot?id=eq.${id}`, 'PATCH', { stav: 'precteno', vysledek: vysl, odecet_id: odecet.id, vyrizeno: ted, pokusu: r.pokusu + 1 });
+    return odpoved({ ok: true, stav: 'precteno', odecet_id: odecet.id });
+  }
+  const stav = Object.keys(hodnoty).length ? 'zkontrolovat' : 'chyba';
+  await rest(`panel_bot?id=eq.${id}`, 'PATCH', {
+    stav, vysledek: vysl, pokusu: r.pokusu + 1,
+    zprava: zpravy.join(' ') || (stav === 'chyba' ? 'Čísla se z obrázku přečíst nepodařilo.' : 'Některá čísla je potřeba zkontrolovat.'),
+  });
+  return odpoved({ ok: true, stav });
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return chyba('Čekám POST.', 405);
+  try {
+    if (!await overKlic(req)) return chyba('Neplatný klíč bota.', 401);
+    const typ = req.headers.get('content-type') || '';
+    if (typ.startsWith('multipart/form-data')) return await prijmi(req);
+    const telo = await req.json().catch(() => null);
+    if (!telo || typeof telo !== 'object') return chyba('Čekám obrázek (multipart/form-data) nebo JSON s akcí.');
+    if (telo.akce === 'test') return odpoved({ ok: true });
+    if (telo.akce === 'pocet') return odpoved({ ceka: (await rest('panel_bot?select=id&stav=eq.ceka')).length });
+    if (telo.akce === 'ke_cteni') return await keCteni();
+    if (telo.akce === 'vysledek') return await vysledek(telo);
+    return chyba('Neznámá akce.');
+  } catch (e) {
+    return chyba(String((e as Error).message || e), 500);
+  }
+});

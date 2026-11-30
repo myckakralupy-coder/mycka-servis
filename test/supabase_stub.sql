@@ -6,7 +6,8 @@ create role service_role nologin bypassrls;
 create schema auth;
 create table auth.users (id uuid primary key, email text unique);
 create function auth.uid() returns uuid language sql stable as $$
-  select nullif(current_setting('request.jwt.claims', true)::jsonb ->> 'sub', '')::uuid
+  -- jako v Supabase: prázdné nastavení (po skončené transakci s přihlášením) = nikdo nepřihlášený
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub', '')::uuid
 $$;
 grant usage on schema auth to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated, service_role;

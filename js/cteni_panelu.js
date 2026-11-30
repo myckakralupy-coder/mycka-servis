@@ -490,3 +490,71 @@ function casZTiff(v, t) {
   const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/.exec(text(zaznam.hodnota, Math.min(zaznam.pocet, 20)));
   return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}` : null;
 }
+
+/**
+ * Výsledky čtení několika obrázků panelu (záložky CASH CZK a CREDIT CARD) → jeden zápis do Počítadel.
+ * Stejná pravidla jako ve formuláři v telefonu: záložka podle zelené barvy, nepoznaná do volného sloupce (ke kontrole).
+ * Vrací { hodnoty: { cash, karta }, reset, nejiste: ['cash.mesic', …], zpravy: [text], jiste }.
+ * jiste = obě záložky, všech pět čísel u každé, nic nejistého a nic nesedí s průměry – zápis může vzniknout sám.
+ */
+export function spojPanely(vysledky) {
+  const hodnoty = {};
+  const nejiste = [];
+  const zpravy = [];
+  let reset = null;
+  let uhodnuto = false;
+  const obdobi = ['h24', 'tyden', 'mesic', 'rok', 'celkem'];
+  (vysledky || []).forEach((r, i) => {
+    const obr = `Obrázek ${i + 1}`;
+    if (!r || r.chyba) { zpravy.push(`${obr}: ${r?.chyba || 'nejde přečíst'}`); return; }
+    if (!r.nalezeno) { zpravy.push(`${obr}: tabulku Ekonomika → TOTAL jsem na něm nenašla.`); return; }
+    if (r.platba === 'jine') { zpravy.push(`${obr}: záložka JETONS nebo CARWASH KEY – ty se nezapisují.`); return; }
+    let klic = r.platba === 'cash' || r.platba === 'karta' ? r.platba : null;
+    if (!klic || hodnoty[klic]) {
+      const volny = ['cash', 'karta'].find((k) => !hodnoty[k]);
+      if (!volny) { zpravy.push(`${obr}: hotovost i karty už jsou přečtené z jiných obrázků – tenhle vynechávám.`); return; }
+      zpravy.push(`${obr}: nepoznala jsem záložku (CASH CZK / CREDIT CARD), dala jsem ji do ${volny === 'cash' ? 'hotovosti' : 'karet'}.`);
+      klic = volny;
+      uhodnuto = true;
+    }
+    const x = {};
+    for (const o of obdobi) {
+      if (r.hodnoty?.[o] != null) x[o] = r.hodnoty[o];
+      if ((r.nejiste || []).includes(o) || r.kontrola?.[o] === 'nesedi') nejiste.push(`${klic}.${o}`);
+    }
+    hodnoty[klic] = x;
+    if (r.reset && r.resetSedi !== false && !reset) reset = r.reset;
+  });
+  for (const k of ['cash', 'karta']) if (!hodnoty[k]) zpravy.push(`Chybí ${k === 'cash' ? 'hotovost (CASH CZK)' : 'karty (CREDIT CARD)'}.`);
+  const uplne = ['cash', 'karta'].every((k) => hodnoty[k] && obdobi.every((o) => hodnoty[k][o] != null));
+  return { hodnoty, reset, nejiste, zpravy, jiste: uplne && !uhodnuto && nejiste.length === 0 };
+}
+
+/**
+ * Dvě čtení téhož obrázku (v různé velikosti) → jedno. Číslo je jisté, jen když se obě shodnou, aspoň jedno
+ * je jisté a žádné nehlásí nesoulad s průměrem za den. Jinak se vezme jistější čtení a číslo se označí ke kontrole.
+ */
+export function spojCteni(a, b) {
+  if (!b || b.chyba || !b.nalezeno) return a;
+  if (!a || a.chyba || !a.nalezeno) return b;
+  const hodnoty = {};
+  const nejiste = [];
+  const kontrola = {};
+  for (const k of ['h24', 'tyden', 'mesic', 'rok', 'celkem']) {
+    const va = a.hodnoty[k];
+    const vb = b.hodnoty[k];
+    const jisteA = va != null && !a.nejiste.includes(k);
+    const jisteB = vb != null && !b.nejiste.includes(k);
+    hodnoty[k] = va != null && (jisteA || vb == null) ? va : vb ?? va;
+    const nesedi = a.kontrola?.[k] === 'nesedi' || b.kontrola?.[k] === 'nesedi';
+    if (hodnoty[k] != null && (va !== vb || !(jisteA || jisteB) || nesedi)) nejiste.push(k);
+    kontrola[k] = nesedi ? 'nesedi' : a.kontrola?.[k] ?? b.kontrola?.[k] ?? null;
+  }
+  return {
+    ...a, hodnoty, nejiste, kontrola,
+    platba: a.platba === b.platba ? a.platba : null,   // záložku nepoznal stejně → ke kontrole
+    reset: a.reset === b.reset ? a.reset : (a.resetSedi ? a.reset : b.resetSedi ? b.reset : null),
+    resetSedi: a.reset === b.reset ? a.resetSedi : (a.resetSedi || b.resetSedi ? true : null),
+    nalezeno: Math.max(a.nalezeno, b.nalezeno),
+  };
+}

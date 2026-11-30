@@ -1,0 +1,55 @@
+# Bot tržeb: každých 20 minut se podívá do schránky funkce panel-bot. Když tam bot poslal screenshot obrazovky panelu,
+# skript scripts/panel_bot.mjs ho přečte (Tesseract, stejně jako appka v telefonu) a čísla zapíše do Počítadel.
+# Potřebuje tajný údaj repozitáře PANEL_BOT_KLIC (klíč bota ze Správy → Nastavení → 🤖 Bot tržeb). Bez něj nic nedělá.
+# Repozitář je veřejný: výpis neobsahuje žádná čísla ani odkazy na obrázky.
+name: Bot tržeb – čtení panelu
+
+on:
+  schedule:
+    - cron: '4,24,44 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-bot
+  cancel-in-progress: false
+
+env:
+  PANEL_BOT_ADRESA: https://mylyuujwzcvfsenkhmal.supabase.co/functions/v1/panel-bot
+  PANEL_BOT_KLIC: ${{ secrets.PANEL_BOT_KLIC }}
+
+jobs:
+  cteni:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Je co číst?
+        id: schranka
+        run: |
+          if [ -z "$PANEL_BOT_KLIC" ]; then
+            echo "Klíč bota (tajný údaj PANEL_BOT_KLIC) není nastavený – nic nedělám."
+            echo "cist=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          n=$(curl -s -m 30 -X POST "$PANEL_BOT_ADRESA" -H "Authorization: Bearer $PANEL_BOT_KLIC" \
+                -H 'Content-Type: application/json' -d '{"akce":"pocet"}' | jq -r '.ceka // 0' 2>/dev/null || echo 0)
+          case "$n" in ''|*[!0-9]*) n=0 ;; esac
+          echo "Čeká na přečtení: $n"
+          echo "cist=$([ "$n" -gt 0 ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.schranka.outputs.cist == '1'
+
+      - uses: actions/setup-node@v4
+        if: steps.schranka.outputs.cist == '1'
+        with:
+          node-version: '22'
+
+      - name: Knihovny na čtení (Tesseract, obrázky)
+        if: steps.schranka.outputs.cist == '1'
+        run: npm install --no-save --no-package-lock --no-audit --no-fund tesseract.js@7.0.0 sharp@0.34 @tesseract.js-data/eng@1.0.0
+
+      - name: Přečíst a zapsat
+        if: steps.schranka.outputs.cist == '1'
+        run: node scripts/panel_bot.mjs
