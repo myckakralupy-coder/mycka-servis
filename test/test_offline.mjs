@@ -23,6 +23,7 @@ const tabulky = {
   ukol: [{ id: 'u1', nazev: 'Stará závada', stav: 'otevreno', urgentni: false, zalozeno: '2026-11-01T10:00:00Z', mista: [] }],
   dochazka: [],
   rutina_zapis: [],
+  upozorneni: [{ id: 'up1', druh: 'firma', nazev: 'Nový firemní účet: Test s.r.o.', popis: 'Kontakt: Petr', vytvoreno: '2026-11-30T20:00:00Z' }],
 };
 const prijato = [];
 globalThis.fetch = async (adresa, moznosti = {}) => {
@@ -156,6 +157,16 @@ try { await d.hlaseniWebu('u1', 'bez_zavady'); } catch (e) { e9 = e.name; }
 over('bez signálu Nebyla to závada nejde (úkol se nezavře)', e9, 'ChybaSite');
 signal = true;
 globalThis.fetch = puvodniFetch;
+
+// Upozornění z webu: seznam z databáze, vlastní nastavení, bez signálu null (zkusí se příště).
+over('upozornění z webu', (await d.upozorneni({ dni: 3 })).map((u) => u.id), ['up1']);
+over('dotaz na upozornění za poslední dny', prijato.some((x) => x.startsWith('GET /rest/v1/upozorneni')), true);
+over('nastavení upozornění: co si zapnu, to mám', await d.nastavUpozorneni(['firma']), ['firma']);
+over('nastavení je hned u přihlášeného', d.ja.upozorneni, ['firma']);
+over('nastavení jde funkcí v databázi', prijato.includes('POST /rest/v1/rpc/nastav_moje_upozorneni'), true);
+signal = false;
+over('upozornění bez signálu → null (zkusí se příště)', await d.upozorneni(), null);
+signal = true;
 
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

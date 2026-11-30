@@ -49,6 +49,13 @@ export async function obrazovkaVice(ctx) {
       : ['#/sprava', '⚙️', 'Správa', 'Lidé, sazby a nastavení', 'seda']);
   }
   if (ctx.spravce) dlazdice.push([SPRAVA_KLUBU, '🎁', 'Myčka Klub a web', 'Členové, kupóny, dárky a web ↗', 'modra']);
+  // Upozornění z webu (30. 11.): nové firmy a členové Klubu, každý si zapíná sám
+  if (!ctx.nahled && !ctx.brigada) {
+    const moje = ctx.ja?.upozorneni || [];
+    dlazdice.push(['#/upozorneni', '🔔', 'Upozornění z webu',
+      moje.length ? `Chodí mi: ${moje.map((k) => (k === 'firma' ? 'nové firmy' : 'noví členové Klubu')).join(' a ')}` : 'Nové firmy a členové Klubu (vypnuté)',
+      moje.length ? 'zelena' : 'seda']);
+  }
 
   return h('div', null,
     hlavicka(ctx, 'Více'),

@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -548,6 +548,37 @@ over(r.rows?.[0]?.druh === 'posyp', 'posyp bez druhu je posyp (staré verze appk
 r = await jako(A, "insert into public.posyp (druh) values ('jine')");
 over(r.chyba, 'jiný druh než posyp nebo odhrnutí nejde');
 over(await pocet(B, "select * from public.posyp where druh = 'odhrnuti'") >= 1, 'odhrnutí vidí celá směna');
+
+// ---------- Upozornění z webu (nové firmy, členové Klubu, zkouška) ----------
+await db.exec(sql('db/011_upozorneni.sql'));
+r = await jako(null, "select public.upozornit('firma', 'Nový firemní účet: Test s.r.o.', 'Kontakt: Petr, 777 123 456', 'https://api.myckakralupy.cz/admin#firmy', 'firma-1') as v");
+over(r.rows?.[0]?.v?.ok === true, 'web (veřejný klíč) pošle upozornění na novou firmu', r.chyba);
+const prvniUpoz = r.rows?.[0]?.v?.id;
+r = await jako(null, "select public.upozornit('firma', 'Nový firemní účet: Test s.r.o.', 'znovu', null, 'firma-1') as v");
+over(r.rows?.[0]?.v?.id === prvniUpoz && r.rows[0].v['sloučeno'] === true, 'stejné externi_id se uloží jen jednou', JSON.stringify(r));
+r = await jako(null, "select public.upozornit('klub', 'Nový člen Klubu: Jana', 'E-mail: jana@test', null, 'klub-1') as v");
+over(r.rows?.[0]?.v?.ok === true, 'web pošle upozornění na nového člena Klubu', r.chyba);
+await jako(null, "select public.upozornit('test', 'Zkouška upozornění z webu', null, null, 'test-1')");
+r = await jako(null, "select public.upozornit('spam', 'x')");
+over(r.chyba, 'jiný druh upozornění nejde');
+r = await jako(null, 'select * from public.upozorneni');
+over(r.chyba, 'veřejný klíč upozornění nečte', JSON.stringify(r));
+r = await jako(A, "insert into public.upozorneni (druh, nazev) values ('firma', 'podvrh')");
+over(r.chyba, 'z appky se upozornění zapsat nedá');
+over(await pocet(A, 'select * from public.upozorneni') === 0, 'bez zapnutých upozornění zaměstnanec nic nevidí');
+over(await pocet(S, 'select * from public.upozorneni') === 3, 'správce má výchozí firmy i Klub a vidí i zkoušku');
+r = await jako(A, "select public.nastav_moje_upozorneni(array['firma', 'klub', 'firma', 'nesmysl']) as v");
+over(JSON.stringify(r.rows?.[0]?.v) === JSON.stringify(['firma', 'klub']), 'zaměstnanec si zapne firmy a Klub (bez nesmyslů a dvojic)', JSON.stringify(r));
+over(await pocet(A, 'select * from public.upozorneni') === 2, 'pak vidí nové firmy a členy Klubu, ne zkoušku');
+await jako(A, "select public.nastav_moje_upozorneni(array['firma'])");
+over(await pocet(A, "select * from public.upozorneni where druh = 'klub'") === 0, 'po vypnutí Klubu ho nevidí');
+over(await pocet(B, 'select * from public.upozorneni') === 0, 'kolega má vlastní nastavení');
+r = await jako(X, "select public.nastav_moje_upozorneni(array['firma'])");
+over(r.chyba, 'vypnutý člověk si upozornění nenastaví');
+r = await jako(null, "select public.nastav_moje_upozorneni(array['firma'])");
+over(r.chyba, 'veřejný klíč nastavení nemění');
+await db.exec(sql('db/011_upozorneni.sql'));
+over((await db.query('select upozorneni from public.osoba where id = $1', [A])).rows[0].upozorneni.join() === 'firma', 'druhé spuštění skriptu nastavení nepřepíše');
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

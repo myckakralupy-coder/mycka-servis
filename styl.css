@@ -1305,3 +1305,10 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   background: var(--antracit); color: #fff; box-shadow: var(--stin-vyrazny); font-weight: 700; font-size: .92rem; white-space: nowrap;
 }
 .nova-verze .tl { min-height: 36px; padding: 0 16px; background: var(--zelena); color: #fff; border-radius: 999px; }
+
+/* Upozornění z webu (nové firmy, členové Klubu) */
+.upozorneni-okno .hlaseni-text, .upozorneni-polozka .hlaseni-text { white-space: pre-wrap; }
+.upozorneni-polozka summary { list-style: none; cursor: pointer; padding: 10px 0; }
+.upozorneni-polozka summary::-webkit-details-marker { display: none; }
+.upozorneni-polozka[open] summary .nazev { color: var(--cervena, #c8102e); }
+.upozorneni-polozka .tl { margin: 4px 0 10px; }
