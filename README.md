@@ -15,7 +15,7 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
   dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
-- `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – každých 20 minut přečte nové screenshoty od bota
+- `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – koncem měsíce (28.–31. večer) a jednou denně ráno přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).

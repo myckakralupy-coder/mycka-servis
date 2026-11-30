@@ -1,4 +1,5 @@
-# Bot tržeb: každých 20 minut se podívá do schránky funkce panel-bot. Když tam bot poslal screenshot obrazovky panelu,
+# Bot tržeb: koncem měsíce (dny 28.–31. po 22:30 a 23:30 našeho času) a jednou denně ráno se podívá do schránky
+# funkce panel-bot (Michal 30. 11.: častěji je zbytečné zatížení). Když tam bot poslal screenshot obrazovky panelu,
 # skript scripts/panel_bot.mjs ho přečte (Tesseract, stejně jako appka v telefonu) a čísla zapíše do Počítadel.
 # Potřebuje tajný údaj repozitáře PANEL_BOT_KLIC (klíč bota ze Správy → Nastavení → 🤖 Bot tržeb). Bez něj nic nedělá.
 # Repozitář je veřejný: výpis neobsahuje žádná čísla ani odkazy na obrázky.
@@ -6,7 +7,10 @@ name: Bot tržeb – čtení panelu
 
 on:
   schedule:
-    - cron: '4,24,44 * * * *'
+    # Časy jsou v UTC: 21:50, 22:50 a 23:50 UTC = po půl dvanácté večer v zimě i v létě (bot posílá kolem 23:30).
+    - cron: '50 21,22,23 28-31 * *'
+    # Ráno pro jistotu jednou denně, kdyby bot poslal jindy (prázdná schránka = hotovo za pár sekund).
+    - cron: '17 5 * * *'
   workflow_dispatch:
 
 permissions:

@@ -92,7 +92,7 @@ export async function obrazovkaPocitadel(ctx) {
 
 // ---------- Od bota (Michal 30. 11.): screenshoty obrazovky panelu, které přečetl skript na GitHubu ----------
 const STAV_BOTA = {
-  ceka: ['⏳', 'Čeká na přečtení – skript ho přečte sám (do půl hodiny).'],
+  ceka: ['⏳', 'Čeká na přečtení – skript ho přečte sám (koncem měsíce do hodiny, jinak ráno). Hned jde přečíst v telefonu.'],
   zkontrolovat: ['⚠️', 'Skript přečetl, ale něco je potřeba zkontrolovat.'],
   chyba: ['❌', 'Skript čísla nepřečetl.'],
   precteno: ['✅', 'Přečteno a zapsáno samo.'],
