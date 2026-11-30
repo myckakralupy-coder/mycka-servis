@@ -1,5 +1,6 @@
 // Přihlášení e-mailem (podpis všech zápisů) a nastavení vlastního hesla při prvním přihlášení.
 import { h } from '../ui.js';
+import { nabidkaPrihlaseni } from '../instalace.js';
 
 export async function obrazovkaPrihlaseni(ctx, hotovo) {
   const chyba = h('div', { class: 'chyba-text', role: 'alert' });
@@ -15,7 +16,8 @@ export async function obrazovkaPrihlaseni(ctx, hotovo) {
         onclick: async () => { await ctx.data.prihlasit(o.id); hotovo(); },
       }, lide.length === 1 ? `Vyzkoušet jako ${o.jmeno}` : o.jmeno, o.role === 'spravce' ? ' – správce' : '')),
       h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem', marginTop: '18px' } },
-        'V ostrém provozu se každý přihlásí svým e-mailem a heslem. Jeho jméno pak podepisuje každý zápis.'));
+        'V ostrém provozu se každý přihlásí svým e-mailem a heslem. Jeho jméno pak podepisuje každý zápis.'),
+      nabidkaPrihlaseni());
   }
 
   const email = h('input', { class: 'vstup', type: 'email', id: 'email', autocomplete: 'username', inputmode: 'email', required: true });
@@ -42,7 +44,8 @@ export async function obrazovkaPrihlaseni(ctx, hotovo) {
     h('div', { class: 'pole' }, h('label', { for: 'heslo' }, 'Heslo'), heslo),
     chyba, h('div', { class: 'mezera' }), tlacitko),
     h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem', marginTop: '22px' } },
-      'Zapomenuté heslo ti nastaví Michal.'));
+      'Zapomenuté heslo ti nastaví Michal.'),
+    nabidkaPrihlaseni());
 }
 
 export async function obrazovkaHeslo(ctx, hotovo) {

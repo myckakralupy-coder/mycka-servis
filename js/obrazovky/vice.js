@@ -4,6 +4,7 @@ import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zasobaDilu, formatTeplota, formatRozsah, pridejDny, okamzikVPraze } from '../logika.js';
 import { nactiSud, kratkyRecept } from './rim_sud.js';
 import { kdyDen } from './kalendar.js';
+import { nabizetInstalaci, instalovat } from '../instalace.js';
 
 const litru = (x) => `${String(x).replace('.', ',')} l`;
 
@@ -48,5 +49,10 @@ export async function obrazovkaVice(ctx) {
         dlazdice.map(([odkaz, ikona, nazev, popis, barva]) => h('a', { class: `vice-dlazdice ${barva}`, href: odkaz },
           h('span', { class: 'vice-ikona', 'aria-hidden': 'true' }, ikona),
           h('span', { class: 'vice-text' }, h('b', null, nazev), h('span', null, popis)),
-          h('span', { class: 'vice-sipka', 'aria-hidden': 'true' }, '›'))))));
+          h('span', { class: 'vice-sipka', 'aria-hidden': 'true' }, '›'))),
+        // V prohlížeči na telefonu: appka na plochu (i když ji někdo na úvodu schoval).
+        nabizetInstalaci() ? h('button', { class: 'vice-dlazdice seda instalace', type: 'button', onclick: instalovat },
+          h('span', { class: 'vice-ikona', 'aria-hidden': 'true' }, '📲'),
+          h('span', { class: 'vice-text' }, h('b', null, 'Appka na plochu'), h('span', null, 'Nainstalovat do telefonu')),
+          h('span', { class: 'vice-sipka', 'aria-hidden': 'true' }, '›')) : null)));
 }

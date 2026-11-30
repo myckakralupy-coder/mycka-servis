@@ -14,6 +14,7 @@ import { pridatDoNakupu } from './sklad.js';
 import { kartaKalendare } from './kalendar.js';
 import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
 import { zimaDnes, zimaPodlePocasi } from '../zima.js';
+import { kartaInstalace } from '../instalace.js';
 
 export async function nactiStavy(ctx) {
   const [posledni, odecty] = await Promise.all([ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) })]);
@@ -120,6 +121,7 @@ export async function obrazovkaDnes(ctx) {
       kartaHlaseni(ctx, ukoly),
       kartaMimoProvoz(ctx, odstavky),
       posypani.misto,
+      kartaInstalace(),
       kartaDochazky,
       kartaKalendare(ctx),
       kartaMth,

@@ -567,6 +567,11 @@ body { background: linear-gradient(180deg, #eef0f4 0, var(--bg) 320px); backgrou
 .vice-dlazdice.zelena .vice-ikona { background: var(--zelena-bg); }
 .vice-dlazdice.fialova .vice-ikona { background: var(--fialova-bg); }
 .vice-dlazdice.seda .vice-ikona { background: #eef0f3; }
+button.vice-dlazdice { width: 100%; text-align: left; }
+
+/* ---------- Appka na plochu ---------- */
+.instalace-kroky { margin: 0 0 12px; padding-left: 1.5em; display: grid; gap: 10px; font-size: 1.02rem; }
+.instalace-poznamka { font-size: .9rem; margin: 0 0 16px; }
 
 /* ---------- Návody ---------- */
 .navody-seznam { display: grid; gap: 10px; }
