@@ -488,7 +488,8 @@ function kartaBota(ctx) {
       h('pre', { class: 'bot-priklad' }, `curl -X POST ${ADRESA_BOTA} \
   -H "Authorization: Bearer KLÍČ" \
   -F obrazek=@cash.png -F obrazek=@karta.png`),
-      h('p', null, 'Ať posílá ', h('b', null, 'poslední den v měsíci večer'), ' (třeba ve 23:30) – po půlnoci se počítadlo MONTH vynuluje. '
+      h('p', null, 'Ať posílá ', h('b', null, 'každý den v 18:00'), ' a navíc ', h('b', null, 'poslední den v měsíci ve 23:30'),
+        ' – po půlnoci se počítadlo MONTH vynuluje. Skript schránku čte denně po 18. hodině a koncem měsíce po 23:30. '
         + 'Každá záložka zvlášť, celá tabulka i s datem resetu.')));
 }
 

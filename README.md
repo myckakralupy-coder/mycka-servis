@@ -15,7 +15,7 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
   dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
-- `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – koncem měsíce (28.–31. večer) a jednou denně ráno přečte nové screenshoty od bota
+- `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
@@ -42,7 +42,7 @@ ověří. Délka se při schválení předvyplní podle žádosti a jde změnit;
 
 ## Bot tržeb
 
-Bot poslední den v měsíci večer pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD)
+Bot každý den v 18:00 a poslední den v měsíci ve 23:30 pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD)
 na `https://mylyuujwzcvfsenkhmal.supabase.co/functions/v1/panel-bot` (POST multipart/form-data, pole `obrazek`,
 nepovinně `cas`, hlavička `Authorization: Bearer <klíč>`). Klíč vytvoří správce ve Správě → Nastavení → 🤖 Bot tržeb
 (ukáže se jen jednou, v databázi je jen otisk) a vloží ho do bota i do GitHubu jako `PANEL_BOT_KLIC`.
