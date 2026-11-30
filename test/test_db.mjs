@@ -17,11 +17,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -311,6 +311,119 @@ r = await jako(A, "select public.stav_propojeni_webu() v");
 over(Boolean(r.chyba), 'stav propojení zaměstnanec nevidí');
 r = await jako(A, "select * from vault.decrypted_secrets");
 over(Boolean(r.chyba) || !r.rows?.length, 'klíč z trezoru zaměstnanec nepřečte', JSON.stringify(r.rows));
+
+// ---------- Nahlížecí a dočasné přístupy (žádost → schválení s oblastmi a platností) ----------
+const N = '00000000-0000-4000-8000-000000000011'; // nahlíží jen servis, platí ještě den
+const T = '00000000-0000-4000-8000-000000000012'; // nahlíží tržby a návody, bez omezení
+const E = '00000000-0000-4000-8000-000000000013'; // nahlížel servis, přístup vypršel
+const D = '00000000-0000-4000-8000-000000000014'; // brigádník (zaměstnanec), přístup vypršel
+const Z = '00000000-0000-4000-8000-000000000015'; // požádal, čeká na schválení
+for (const [id, jmeno, role, oblasti, platnost] of [
+  [N, 'Nora', 'nahled', ['servis'], "now() + interval '1 day'"], [T, 'Tea', 'nahled', ['trzby', 'navody'], 'null'],
+  [E, 'Eda', 'nahled', ['servis'], "now() - interval '1 hour'"], [D, 'Dan', 'zamestnanec', [], "now() - interval '1 hour'"]]) {
+  await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${jmeno}@test`]);
+  await db.query(`insert into public.osoba (id, jmeno, email, role, oblasti, platnost_do) values ($1, $2, $3, $4, $5, ${platnost})`,
+    [id, jmeno, `${jmeno}@test`, role, oblasti]);
+}
+await db.query('insert into auth.users (id, email) values ($1, $2)', [Z, 'zadatel@test']);
+await db.query("insert into public.zadost (id, jmeno, email, poznamka) values ($1, 'Zdeněk', 'zadatel@test', 'technik')", [Z]);
+await jako(S, "insert into public.kontakt (nazev, kategorie) values ('Jarda z obsluhy', 'lide'), ('Dodavatel chemie', 'dodavatele')");
+const pocet = async (uid, dotaz) => { const x = await jako(uid, `select count(*)::int n from (${dotaz}) q`); return x.chyba ? `chyba: ${x.chyba}` : x.rows[0].n; };
+
+// Nahlížející se servisem: servis vidí jako zaměstnanec, základ appky ano, ostatní oblasti ne
+for (const t of ['public.ukol', 'public.zaznam', 'public.odecet', 'public.plan_posledni', 'public.odstavka']) {
+  const [n, a] = [await pocet(N, `select * from ${t}`), await pocet(A, `select * from ${t}`)];
+  over(n === a && a > 0, `nahlížející se servisem vidí ${t} jako zaměstnanec`, `${n} vs ${a}`);
+}
+for (const t of ['public.misto', 'public.plan', 'public.rutina_polozka']) over(await pocet(N, `select * from ${t}`) > 0, `nahlížející čte základ appky (${t})`);
+over(await pocet(N, "select * from public.nastaveni where klic like 'spravce\\_%'") === 0 && await pocet(N, 'select * from public.nastaveni') > 0,
+  'nahlížející čte nastavení bez správcovských');
+over(await pocet(N, 'select * from public.lide()') > 0, 'nahlížející vidí jména (podpisy)');
+for (const t of ['public.smena', 'public.akce', 'public.rutina_zapis', 'public.rutina_den', 'public.posyp', 'public.nakup', 'public.dil',
+  'public.navod', 'public.kontakt', 'public.trzba', 'public.naklad', 'public.dochazka', 'public.hlaseni', 'public.zadost', 'public.osoba_sazba',
+  'public.rim_kalibrace']) {
+  over(await pocet(N, `select * from ${t}`) === 0, `nahlížející se servisem nevidí ${t}`);
+}
+over(await pocet(N, 'select * from public.osoba') === 1, 'nahlížející vidí z lidí jen sebe');
+
+// Nahlížející nezapíše nic – ani přímo, ani přes funkce databáze
+for (const [dotaz, popis] of [
+  ["insert into public.odecet (misto_id, datum, mth) values ('box2', current_date, 9999)", 'motohodiny'],
+  ["insert into public.zaznam (plan_id, mista, datum) values ('olej', '{box1}', current_date)", 'servisní záznam'],
+  ["insert into public.ukol (nazev) values ('Podvrh od nahlížejícího')", 'úkol'],
+  ["insert into public.nakup (nazev) values ('Podvrh')", 'nákup'],
+  ["insert into public.odstavka (zarizeni, duvod) values ('box4', 'podvrh')", 'odstávku'],
+  ['insert into public.rutina_zapis (den, polozka_id, misto_id, vysledek) values (current_date, \'qr\', \'mycka\', \'ok\')', 'rutinu'],
+  ["select public.dochazka_akce('prichod')", 'docházku'],
+  ["select public.sklad_pohyb(gen_random_uuid(), 1, 'podvrh', null)", 'pohyb skladu'],
+  ["insert into storage.objects (bucket_id, name) values ('fotky', 'zavady/podvrh.jpg')", 'fotku'],
+]) {
+  r = await jako(N, dotaz);
+  over(Boolean(r.chyba), `nahlížející nezapíše ${popis}`, JSON.stringify(r));
+}
+r = await jako(N, "update public.ukol set stav = 'hotovo'");
+over(r.pocet === 0, 'nahlížející nezmění úkol', JSON.stringify(r));
+r = await jako(N, "update public.osoba set role = 'spravce', oblasti = '{servis,trzby}', platnost_do = null where id = $1", [N]);
+over(r.pocet === 0 || r.chyba, 'nahlížející si práva ani platnost nezmění', JSON.stringify(r));
+
+// Nahlížející s tržbami (třeba spolumajitel): peníze čte, nezapíše; fotky panelu vidí; kontakty bez lidí
+const trzbySpravce = await pocet(S, 'select * from public.trzba');
+over(trzbySpravce > 0 && await pocet(T, 'select * from public.trzba') === trzbySpravce, 'nahlížející s tržbami vidí tržby');
+over(await pocet(T, 'select * from public.naklad') === await pocet(S, 'select * from public.naklad'), 'nahlížející s tržbami vidí náklady');
+r = await jako(T, "insert into public.trzba (rok, mesic, vstup) values (2026, 10, '{}')");
+over(Boolean(r.chyba), 'nahlížející tržbu nezapíše', JSON.stringify(r));
+r = await jako(T, "update public.trzba set vstup = '{}'");
+over(r.pocet === 0, 'nahlížející tržbu nezmění', JSON.stringify(r));
+over(await pocet(T, "select * from storage.objects where name like 'spravce/%'") === 1, 'nahlížející s tržbami vidí fotky panelu');
+over(await pocet(N, "select * from storage.objects where name like 'spravce/%'") === 0, 'nahlížející bez tržeb fotky panelu nevidí');
+over(await pocet(T, 'select * from public.kontakt') === await pocet(A, 'select * from public.kontakt') && await pocet(T, 'select * from public.kontakt') > 0
+  && await pocet(T, "select * from public.kontakt where kategorie = 'lide'") === 0 && await pocet(S, "select * from public.kontakt where kategorie = 'lide'") > 0,
+  'nahlížející s návody vidí kontakty, ale ne telefony lidí z myčky');
+over(await pocet(T, 'select * from public.ukol') === 0, 'nahlížející bez servisu úkoly nevidí');
+
+// Prošlý přístup: nahlížející ani brigádník nevidí nic a nic nezapíše
+for (const [uid, kdo] of [[E, 'nahlížející'], [D, 'brigádník']]) {
+  for (const t of ['public.ukol', 'public.misto', 'public.lide()']) over(await pocet(uid, `select * from ${t}`) === 0, `${kdo} po konci platnosti nevidí ${t}`);
+  r = await jako(uid, "select public.dochazka_akce('prichod')");
+  over(Boolean(r.chyba), `${kdo} po konci platnosti nezapíše docházku`);
+}
+r = await jako(D, "insert into public.odecet (misto_id, datum, mth) values ('box2', current_date, 9999)");
+over(Boolean(r.chyba), 'brigádník po konci platnosti nezapíše motohodiny');
+
+// Žádost o přístup: žadatel vidí jen svou žádost a nic jiného; žádosti vyřizuje jen správce
+over(await pocet(Z, 'select * from public.zadost') === 1, 'žadatel vidí svou žádost');
+over(await pocet(Z, 'select * from public.misto') === 0 && await pocet(Z, 'select * from public.ukol') === 0, 'žadatel před schválením nevidí nic');
+over(await pocet(A, 'select * from public.zadost') === 0, 'žádosti zaměstnanec nevidí');
+over(await pocet(S, 'select * from public.zadost') === 1, 'žádosti vidí správce');
+r = await jako(Z, "update public.zadost set jmeno = 'Jiný'");
+over(r.pocet === 0, 'žadatel svou žádost nezmění');
+
+// Pojistka: kdyby někdo pustil starší skript (je_clen jen „aktivní“), nahlížející a prošlý brigádník stejně nezapíšou
+await db.exec(`create or replace function public.je_clen() returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.osoba o where o.id = auth.uid() and o.aktivni) $$;`);
+for (const [uid, kdo] of [[N, 'nahlížející'], [D, 'brigádník po konci platnosti']]) {
+  r = await jako(uid, "insert into public.odecet (misto_id, datum, mth) values ('box3', current_date, 9999)");
+  over(r.chyba?.includes('nahlížecí'), `se starou je_clen() ${kdo} nezapíše motohodiny`, JSON.stringify(r));
+  r = await jako(uid, "select public.dochazka_akce('prichod')");
+  over(r.chyba?.includes('nahlížecí'), `se starou je_clen() ${kdo} nezapíše docházku`, JSON.stringify(r));
+  r = await jako(uid, "update public.ukol set stav = stav");
+  over(Boolean(r.chyba) || r.pocet === 0, `se starou je_clen() ${kdo} nezmění úkol`, JSON.stringify(r));
+}
+r = await jako(A, "insert into public.odecet (misto_id, datum, mth) values ('box3', current_date, 3000) returning mth");
+over(r.rows?.[0]?.mth == 3000, 'pojistka zaměstnanci nevadí', r.chyba);
+r = await jako(B, "select public.heslo_nastaveno()");
+over(!r.chyba, 'nastavení hesla pojistka nehlídá', r.chyba);
+await db.exec(sql('db/006_pristupy.sql'));
+
+// Správce: oblasti má jen nahlížející, platnost nikdy správce; neznámá oblast neprojde
+r = await jako(S, "update public.osoba set role = 'zamestnanec' where id = $1 returning oblasti, platnost_do", [N]);
+over(r.rows?.[0]?.oblasti?.length === 0 && r.rows[0].platnost_do, 'ze zaměstnance se oblasti smažou, platnost zůstane', JSON.stringify(r));
+r = await jako(S, "update public.osoba set role = 'spravce' where id = $1 returning platnost_do", [N]);
+over(r.rows?.[0]?.platnost_do === null, 'správce nemá omezenou platnost', JSON.stringify(r));
+r = await jako(S, "update public.osoba set role = 'nahled', oblasti = '{servis,kasa}' where id = $1", [N]);
+over(r.chyba?.includes('osoba_oblasti_check'), 'neznámá oblast neprojde', JSON.stringify(r));
+r = await jako(S, "update public.osoba set role = 'nahled', oblasti = '{kalendar}', platnost_do = now() + interval '2 days' where id = $1 returning oblasti", [N]);
+over(r.rows?.[0]?.oblasti?.[0] === 'kalendar' && await pocet(N, 'select * from public.ukol') === 0, 'změna oblastí platí hned', JSON.stringify(r));
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

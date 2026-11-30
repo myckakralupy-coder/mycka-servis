@@ -7,6 +7,7 @@ import { ulozFotku, fotkaZFronty, smazFotku } from './fotky-fronta.js';
 import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
+  skoncilPristup, datumPristupu, smiOblast,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -19,6 +20,26 @@ const uloz = (klic, hodnota) => { try { localStorage.setItem(klic, JSON.stringif
 const nacti = (klic, vychozi = null) => { try { return JSON.parse(localStorage.getItem(klic)) ?? vychozi; } catch { return vychozi; } };
 
 export { ChybaSite, ChybaApi };
+
+// Nahlížecí a dočasné přístupy: co říct na přihlášení, proč appka nepustí dál.
+const ZPRAVA_CEKA = 'Tvoje žádost o přístup ještě čeká na schválení. Jakmile ji Michal schválí, přihlásíš se tady svým e-mailem a heslem.';
+const zpravaKonec = (o) => `Tvůj přístup skončil ${datumPristupu(o.platnost_do)}. Jestli ho potřebuješ znovu, napiš Michalovi.`;
+export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůžeš.';
+// Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
+const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozRimMichani', 'smazRimKalibraci', 'smazRimMichani',
+  'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
+  'smazNakup', 'ulozSmenu', 'smazSmenu', 'ulozAkci', 'smazAkci', 'ulozTrzbu', 'oznacGoogle', 'ulozNaklad', 'smazNaklad', 'ulozOdvoz',
+  'smazOdvoz', 'ulozOdecty', 'ulozZaznam', 'pridejNakup', 'ulozUkol', 'zmenUkol', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny',
+  'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
+  'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost'];
+function hlidejZapisy(d) {
+  for (const k of ZAPISY) {
+    const f = d[k];
+    if (typeof f !== 'function') continue;
+    d[k] = (...a) => (d.ja?.role === 'nahled' ? Promise.reject(new ChybaApi(JEN_CTENI, 403)) : f(...a));
+  }
+  return d;
+}
 
 // Předpověď ČHMÚ leží vedle aplikace (pocasi.json, každou hodinu ji obnoví GitHub Actions). Bez signálu poslední uložená.
 async function nactiPocasi() {
@@ -380,13 +401,18 @@ function supabaseData({ url, klic }) {
   d.priZmene = (f) => { posluchaci.add(f); return () => posluchaci.delete(f); };
 
   // ---------- Přihlášení ----------
+  // d.zprava: proč přihlášený do appky nesmí (žádost čeká, přístup skončil) – ukáže se na přihlášení.
   d.obnovit = async () => {
     const r = sb.relace();
     if (!r) { d.ja = null; return null; }
     try {
-      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni&id=eq.${r.user.id}`);
-      d.ja = ja && ja.aktivni ? ja : null;
+      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni,oblasti,platnost_do&id=eq.${r.user.id}`);
+      d.zprava = null;
+      if (ja?.aktivni && skoncilPristup(ja)) d.zprava = zpravaKonec(ja);
+      else if (!ja && (await sb.select('zadost', `select=id&id=eq.${r.user.id}`)).length) d.zprava = ZPRAVA_CEKA;
+      d.ja = ja && ja.aktivni && !skoncilPristup(ja) ? ja : null;
       uloz('mycka.ja', d.ja);
+      if (!d.ja) await sb.odhlasit();
     } catch (e) {
       if (e instanceof ChybaSite) d.offline = true;
       else d.ja = null;
@@ -396,9 +422,11 @@ function supabaseData({ url, klic }) {
   d.prihlasit = async (email, heslo) => {
     await sb.prihlasit(email, heslo);
     const ja = await d.obnovit();
-    if (!ja) { await sb.odhlasit(); throw new ChybaApi('Tenhle účet v aplikaci není. Ozvi se Michalovi.'); }
+    if (!ja) { await sb.odhlasit(); throw new ChybaApi(d.zprava || 'Tenhle účet v aplikaci není. Ozvi se Michalovi.'); }
     return ja;
   };
+  // Žádost o přístup (bez přihlášení): účet s vlastním heslem vznikne hned, do appky pustí až správce.
+  d.poslatZadost = (z) => sb.funkce('sprava-lidi', { akce: 'zadost', ...z });
   d.odhlasit = async () => { await sb.odhlasit(); d.ja = null; uloz('mycka.ja', null); };
   d.nastavitHeslo = async (heslo) => {
     await sb.zmenitHeslo(heslo);
@@ -425,7 +453,7 @@ function supabaseData({ url, klic }) {
       sb.select('rutina_polozka', 'select=*&order=poradi'),
       sb.select('nastaveni', 'select=*'),
       // Zaměstnanec dostane jen jména (podpisy), e-maily ostatních databáze vydá jen správci.
-      d.ja?.role === 'spravce' ? sb.select('osoba', 'select=id,jmeno,role,aktivni,email,opravneni&order=jmeno') : sb.rpc('lide'),
+      d.ja?.role === 'spravce' ? sb.select('osoba', 'select=id,jmeno,role,aktivni,email,opravneni,oblasti,platnost_do&order=jmeno') : sb.rpc('lide'),
     ]);
     return { mista, plany, rutina, nastaveni: Object.fromEntries(nastaveni.map((n) => [n.klic, n.hodnota])), osoby };
   });
@@ -602,6 +630,9 @@ function supabaseData({ url, klic }) {
   d.upravOsobu = (id, zmeny) => sb.update('osoba', `id=eq.${id}`, zmeny);
   d.pridatOsobu = (o) => sb.funkce('sprava-lidi', { akce: 'pridat', ...o });
   d.resetHesla = (osoba_id) => sb.funkce('sprava-lidi', { akce: 'reset', osoba_id });
+  d.zadosti = () => sb.select('zadost', 'select=*&order=vytvoreno');
+  d.schvalitZadost = (zadost_id, prava) => sb.funkce('sprava-lidi', { akce: 'schvalit', zadost_id, ...prava });
+  d.zamitnoutZadost = (zadost_id) => sb.funkce('sprava-lidi', { akce: 'zamitnout', zadost_id });
   // Bez signálu se fotka uloží v telefonu a nahraje se při synchronizaci pod stejnou cestou (zápis ji má hned).
   d.nahrajFotky = async (bloby, slozka) => {
     const cesty = [];
@@ -787,6 +818,7 @@ function ukazkaData(config) {
   st.rimMichani ??= [];
   st.panelOdecty ??= structuredClone(zdroj?.panelOdecty || []);
   st.akce ??= ukazkoveAkce(st.osoby);
+  st.zadosti ??= [];
   // Ukázka založená před 29. 11.: doplnit náročnost a návod k plánům a oprávnění lidem (jako v databázi).
   for (const p of st.plany) {
     const vychozi = PLANY.find((x) => x.id === p.id);
@@ -813,7 +845,7 @@ function ukazkaData(config) {
 
   d.fronta = { pocet: () => 0, chyby: () => [], zahodChyby() {}, async odesli() {} };
   d.priZmene = () => () => {};
-  d.osobyKVyberu = () => st.osoby.filter((o) => smiSe(o.id));
+  d.osobyKVyberu = () => st.osoby.filter((o) => smiSe(o.id) && !skoncilPristup(o));
   d.obnovit = async () => d.ja;
   d.prihlasit = async (id) => {
     if (!smiSe(id)) chyba('V tomhle náhledu se za tohohle člověka přihlásit nejde.');
@@ -830,6 +862,28 @@ function ukazkaData(config) {
   };
 
   d.zaklad = async () => ({ mista: MISTA, plany: st.plany, rutina: RUTINA, nastaveni: { ...NASTAVENI, ...st.nastaveni }, osoby: st.osoby });
+  // Žádosti o přístup (v ukázce bez účtů a hesel – schválený se objeví mezi lidmi k výběru).
+  d.poslatZadost = async ({ jmeno, email, heslo, poznamka }) => {
+    if (!String(jmeno || '').trim() || !/^\S+@\S+\.\S+$/.test(String(email || '').trim())) chyba('Vyplň jméno a platný e-mail.');
+    if (String(heslo || '').length < 8) chyba('Heslo musí mít aspoň 8 znaků.');
+    const e = email.trim().toLowerCase();
+    if (st.osoby.some((o) => o.email === e) || st.zadosti.some((z) => z.email === e)) chyba('S tímhle e-mailem už účet nebo žádost je. Zkus se přihlásit, nebo napiš Michalovi.');
+    st.zadosti.push({ id: uuid(), jmeno: jmeno.trim().slice(0, 60), email: e, poznamka: String(poznamka || '').trim() || null, vytvoreno: ted() });
+    ulozit();
+    return { ok: true };
+  };
+  d.zadosti = async () => (d.ja?.role === 'spravce' ? [...st.zadosti] : []);
+  d.schvalitZadost = async (id, { role, oblasti = [], platnost_do = null, opravneni = 'zelena' }) => {
+    const z = st.zadosti.find((x) => x.id === id);
+    if (!z) chyba('Žádost už není – možná ji mezitím někdo vyřídil.');
+    if (role === 'nahled' && !oblasti.length) chyba('Vyber aspoň jednu oblast, kterou uvidí.');
+    st.osoby.push({ id, jmeno: z.jmeno, email: z.email, role, aktivni: true, opravneni: role === 'zamestnanec' ? opravneni : 'zelena',
+      oblasti: role === 'nahled' ? oblasti : [], platnost_do });
+    st.zadosti = st.zadosti.filter((x) => x.id !== id);
+    ulozit();
+    return { ok: true };
+  };
+  d.zamitnoutZadost = async (id) => { st.zadosti = st.zadosti.filter((x) => x.id !== id); ulozit(); return { ok: true }; };
   d.odecty = async ({ od } = {}) => st.odecty.filter((o) => !od || o.datum >= od);
   d.posledni = async () => {
     const out = new Map();
@@ -1070,6 +1124,8 @@ function ukazkaData(config) {
 
   // ---------- Posyp ----------
   const jenSpravce = () => { if (d.ja?.role !== 'spravce') chyba('Tohle může jen správce.'); };
+  // Číst peníze smí i nahlížející s oblastí tržby (jako pravidla v databázi), zapisovat jen správce.
+  const cteTrzby = () => { if (!smiOblast(d.ja, 'trzby')) chyba('Tohle může jen správce.'); };
   d.posypy = async (od) => st.posypy.filter((p) => p.kdy >= od).sort((a, b) => (a.kdy < b.kdy ? 1 : -1));
   d.zapisPosyp = async (p) => {
     const s = { id: uuid(), ...p, kdy: ted(), zapsal: kdo(), zapsano: ted() };
@@ -1184,7 +1240,7 @@ function ukazkaData(config) {
     ulozit();
   };
   // Tržby: jen správce; každá změna nechá předchozí verzi v historii (jako trigger v databázi).
-  d.trzby = async (rok) => { jenSpravce(); return st.trzby.filter((t) => t.rok === rok).sort((a, b) => a.mesic - b.mesic); };
+  d.trzby = async (rok) => { cteTrzby(); return st.trzby.filter((t) => t.rok === rok).sort((a, b) => a.mesic - b.mesic); };
   d.ulozTrzbu = async ({ rok, mesic, vstup }) => {
     jenSpravce();
     const puvodni = st.trzby.find((t) => t.rok === rok && t.mesic === mesic);
@@ -1202,7 +1258,7 @@ function ukazkaData(config) {
     if (t) { t.google_odeslano = kdy; ulozit(); }
   };
   d.historieTrzby = async (rok, mesic) => {
-    jenSpravce();
+    cteTrzby();
     return st.trzbyHistorie.filter((x) => x.rok === rok && x.mesic === mesic).sort((a, b) => (a.nahrazeno < b.nahrazeno ? 1 : -1));
   };
   // Náklady a odvozy: stejná pravidla jako databáze (jen správce, kontrola částky, historie, měsíc znovu do Google).
@@ -1211,8 +1267,8 @@ function ukazkaData(config) {
     const t = st.trzby.find((x) => x.rok === rok && x.mesic === mesic);
     if (t) t.google_odeslano = null;
   };
-  d.naklady = async (rok) => { jenSpravce(); return st.naklady.filter((n) => n.rok === rok).sort(poradiNakladu); };
-  d.nakladyKProplaceni = async () => { jenSpravce(); return st.naklady.filter((n) => n.ze_svych && !n.proplaceno); };
+  d.naklady = async (rok) => { cteTrzby(); return st.naklady.filter((n) => n.rok === rok).sort(poradiNakladu); };
+  d.nakladyKProplaceni = async () => { cteTrzby(); return st.naklady.filter((n) => n.ze_svych && !n.proplaceno); };
   d.ulozNaklad = async (n) => {
     jenSpravce();
     if (!/^[0-9]{1,9}(\+[0-9]{1,9}){0,29}$/.test(String(n.castka ?? ''))) chyba('Částka jen jako celá čísla, třeba 1150+1100.');
@@ -1239,7 +1295,7 @@ function ukazkaData(config) {
     ulozit();
   };
   d.odvozy = async (rok) => {
-    jenSpravce();
+    cteTrzby();
     return st.odvozy.filter((o) => o.datum.startsWith(`${rok}-`)).sort((a, b) => a.datum.localeCompare(b.datum));
   };
   d.ulozOdvoz = async (o) => {
@@ -1251,7 +1307,7 @@ function ukazkaData(config) {
     return [novy];
   };
   d.smazOdvoz = async (id) => { jenSpravce(); st.odvozy = st.odvozy.filter((x) => x.id !== id); ulozit(); };
-  d.panelOdecty = async () => { jenSpravce(); return [...st.panelOdecty].sort((a, b) => (a.cas < b.cas ? 1 : -1)); };
+  d.panelOdecty = async () => { cteTrzby(); return [...st.panelOdecty].sort((a, b) => (a.cas < b.cas ? 1 : -1)); };
   d.ulozPanelOdecet = async (o) => {
     jenSpravce();
     if (!o.hodnoty || typeof o.hodnoty !== 'object' || Array.isArray(o.hodnoty)) chyba('Chybí čísla z panelu.');
@@ -1340,7 +1396,7 @@ function ukazkovyProvoz(ted, { snezi = false } = {}) {
 }
 
 export function vytvorData(config) {
-  return config?.supabaseUrl && config?.supabaseKlic
+  return hlidejZapisy(config?.supabaseUrl && config?.supabaseKlic
     ? supabaseData({ url: config.supabaseUrl, klic: config.supabaseKlic })
-    : ukazkaData(config);
+    : ukazkaData(config));
 }

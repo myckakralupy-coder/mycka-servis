@@ -1,22 +1,33 @@
-// Přihlášení e-mailem (podpis všech zápisů) a nastavení vlastního hesla při prvním přihlášení.
+// Přihlášení e-mailem (podpis všech zápisů), žádost o přístup a nastavení vlastního hesla při prvním přihlášení.
 import { h } from '../ui.js';
 import { nabidkaPrihlaseni } from '../instalace.js';
 
+const logoMycky = () => h('div', { class: 'logo' }, h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, 'MK'));
+// Univerzální tlačítko: kdo účet nemá (zaměstnanec, technik, spolumajitel…), požádá; Michal schválí s právy a platností.
+const tlacitkoZadosti = (ctx) => h('div', { class: 'zadost-odkaz' },
+  h('span', { class: 'tlumene' }, 'Nemáš účet?'),
+  h('button', { class: 'tl svetle plne velke', type: 'button', onclick: () => ctx.prejdi('/zadost') }, '🙋 Požádat o přístup'));
+// Proč appka přihlášeného nepustí dál (žádost čeká na schválení, přístup skončil).
+const pruhZpravy = (ctx) => (ctx.data.zprava ? h('div', { class: 'pruh varovani' }, ctx.data.zprava) : null);
+
 export async function obrazovkaPrihlaseni(ctx, hotovo) {
+  if (location.hash.startsWith('#/zadost')) return obrazovkaZadosti(ctx);
   const chyba = h('div', { class: 'chyba-text', role: 'alert' });
-  const logo = h('div', { class: 'logo' }, h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, 'MK'));
+  const logo = logoMycky();
 
   if (ctx.data.rezim === 'ukazka') {
     const lide = ctx.data.osobyKVyberu();
     return h('main', { class: 'prihlaseni' }, logo,
       h('h1', null, 'Myčka Kralupy'),
       h('p', { class: 'podtitulek' }, lide.length === 1 ? 'Ukázka aplikace pro zaměstnance myčky.' : 'Ukázka aplikace. Vyber, za koho se chceš podívat.'),
+      pruhZpravy(ctx),
       ...lide.filter((o) => o.aktivni).map((o) => h('button', {
         class: `tl plne velke ${o.role === 'spravce' ? '' : 'svetle'}`, style: { marginBottom: '10px' },
         onclick: async () => { await ctx.data.prihlasit(o.id); hotovo(); },
       }, lide.length === 1 ? `Vyzkoušet jako ${o.jmeno}` : o.jmeno, o.role === 'spravce' ? ' – správce' : '')),
       h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem', marginTop: '18px' } },
         'V ostrém provozu se každý přihlásí svým e-mailem a heslem. Jeho jméno pak podepisuje každý zápis.'),
+      tlacitkoZadosti(ctx),
       nabidkaPrihlaseni());
   }
 
@@ -26,6 +37,7 @@ export async function obrazovkaPrihlaseni(ctx, hotovo) {
   return h('main', { class: 'prihlaseni' }, logo,
     h('h1', null, 'Myčka Kralupy'),
     h('p', { class: 'podtitulek' }, 'Přihlas se svým e-mailem. Tvoje jméno pak podepisuje každý zápis.'),
+    pruhZpravy(ctx),
     h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
@@ -45,7 +57,53 @@ export async function obrazovkaPrihlaseni(ctx, hotovo) {
     chyba, h('div', { class: 'mezera' }), tlacitko),
     h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem', marginTop: '22px' } },
       'Zapomenuté heslo ti nastaví Michal.'),
+    tlacitkoZadosti(ctx),
     nabidkaPrihlaseni());
+}
+
+/** Žádost o přístup (i přímý odkaz …/#/zadost): jméno, e-mail, vlastní heslo a k čemu přístup potřebuje. */
+function obrazovkaZadosti(ctx) {
+  const jmeno = h('input', { class: 'vstup', type: 'text', id: 'z-jmeno', autocomplete: 'name', maxlength: 60 });
+  const email = h('input', { class: 'vstup', type: 'email', id: 'z-email', autocomplete: 'username', inputmode: 'email' });
+  const heslo = h('input', { class: 'vstup', type: 'password', id: 'z-heslo', autocomplete: 'new-password', minlength: 8 });
+  const heslo2 = h('input', { class: 'vstup', type: 'password', id: 'z-heslo2', autocomplete: 'new-password', minlength: 8 });
+  const poznamka = h('textarea', { class: 'vstup', id: 'z-poznamka', maxlength: 300, rows: 2,
+    placeholder: 'Třeba „technik Wash Technology, servis boxů“' });
+  const chyba = h('div', { class: 'chyba-text', role: 'alert' });
+  const tlacitko = h('button', { class: 'tl plne velke', type: 'submit' }, 'Odeslat žádost');
+  const zpet = h('button', { class: 'tl text plne', type: 'button', onclick: () => { ctx.prejdi('/'); } }, '← Zpět na přihlášení');
+  const obrazovka = h('main', { class: 'prihlaseni' }, logoMycky(),
+    h('h1', null, 'Požádat o přístup'),
+    h('p', { class: 'podtitulek' }, 'Vyplň údaje a zvol si heslo. Michal žádost schválí a nastaví, co v appce uvidíš.'),
+    h('form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        chyba.textContent = '';
+        if (!jmeno.value.trim() || !/^\S+@\S+\.\S+$/.test(email.value.trim())) { chyba.textContent = 'Vyplň jméno a platný e-mail.'; return; }
+        if (heslo.value.length < 8) { chyba.textContent = 'Heslo musí mít aspoň 8 znaků.'; return; }
+        if (heslo.value !== heslo2.value) { chyba.textContent = 'Hesla se neshodují.'; return; }
+        tlacitko.disabled = true;
+        try {
+          await ctx.data.poslatZadost({ jmeno: jmeno.value.trim(), email: email.value.trim(), heslo: heslo.value, poznamka: poznamka.value.trim() });
+          obrazovka.replaceChildren(logoMycky(),
+            h('h1', null, '✅ Žádost je odeslaná'),
+            h('p', { class: 'podtitulek' }, 'Jakmile ji Michal schválí, přihlásíš se svým e-mailem a heslem, které sis teď zvolil(a).'),
+            h('button', { class: 'tl plne velke', type: 'button', onclick: () => ctx.prejdi('/') }, 'Na přihlášení'),
+            nabidkaPrihlaseni());
+        } catch (err) {
+          chyba.textContent = err.message;
+          tlacitko.disabled = false;
+        }
+      },
+    },
+    h('div', { class: 'pole' }, h('label', { for: 'z-jmeno' }, 'Jméno a příjmení'), jmeno),
+    h('div', { class: 'pole' }, h('label', { for: 'z-email' }, 'E-mail (bude to tvoje přihlášení)'), email),
+    h('div', { class: 'pole' }, h('label', { for: 'z-heslo' }, 'Heslo'), heslo, h('div', { class: 'napoveda' }, 'Aspoň 8 znaků. Znát ho budeš jen ty.')),
+    h('div', { class: 'pole' }, h('label', { for: 'z-heslo2' }, 'Heslo ještě jednou'), heslo2),
+    h('div', { class: 'pole' }, h('label', { for: 'z-poznamka' }, 'Kdo jsi a k čemu přístup potřebuješ (nepovinné)'), poznamka),
+    chyba, h('div', { class: 'mezera' }), tlacitko),
+    h('div', { class: 'mezera' }), zpet);
+  return obrazovka;
 }
 
 export async function obrazovkaHeslo(ctx, hotovo) {

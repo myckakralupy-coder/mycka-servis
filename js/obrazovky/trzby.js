@@ -51,7 +51,8 @@ function nastavCestu(obj, p, hodnota) {
 }
 
 export async function obrazovkaTrzby(ctx, parametr) {
-  if (!ctx.spravce) return h('div', null, hlavicka(ctx, 'Tržby'), obrazovka(h('div', { class: 'pruh chyba' }, 'Tržby vidí jen správce.')));
+  // Tržby vidí správce a nahlížející s oblastí „trzby“ (jen čte – zápisy odmítne data.js i databáze).
+  if (!ctx.smi('trzby')) return h('div', null, hlavicka(ctx, 'Tržby'), obrazovka(h('div', { class: 'pruh chyba' }, 'Tržby vidí jen správce.')));
   const m = /^(\d{4})-(\d{1,2})$/.exec(parametr || '');
   if (m) return mesicTrzeb(ctx, Number(m[1]), Number(m[2]));
   if (parametr === 'naklady') return obrazovkaNakladu(ctx);

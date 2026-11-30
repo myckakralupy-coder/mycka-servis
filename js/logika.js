@@ -1613,3 +1613,35 @@ export function rozplanujServis({ stavy, smeny = [], osoby = [], akce = [], posl
   for (const n of vysledek) n.mista.sort((a, b) => n.plan.mista.indexOf(a) - n.plan.mista.indexOf(b));
   return { navrhy: vysledek, cekaNaSmeny };
 }
+
+// ---------- Nahlížecí a dočasné přístupy (Michal 30. 11.) ----------
+// Oblasti, které správce nahlížejícímu při schválení vybírá. Stejné názvy hlídá databáze (osoba.oblasti, nahled_smi).
+export const OBLASTI = [
+  ['servis', '🔧 Servis a motohodiny'], ['provoz', '📹 Provoz a počasí'], ['rutina', '✅ Rutina, posyp a RIM'],
+  ['kalendar', '📅 Kalendář a směny'], ['sklad', '🛒 Sklad a nákup'], ['navody', '📖 Návody a kontakty'], ['trzby', '💰 Tržby'],
+];
+export const PLATNOSTI = [['dnes', 'Jen dnes'], ['tyden', 'Týden'], ['mesic', 'Měsíc'], ['datum', 'Do data…'], ['bez', 'Bez omezení']];
+
+/** Smí člověk vidět oblast appky? Správce vše, zaměstnanec vše kromě tržeb, nahlížející jen vybrané. */
+export function smiOblast(o, oblast) {
+  if (!o) return false;
+  if (o.role === 'spravce') return true;
+  if (o.role === 'nahled') return (o.oblasti || []).includes(oblast);
+  return oblast !== 'trzby';
+}
+
+/** Skončil člověku přístup (platnost_do v minulosti)? Správci časem nekončí. */
+export function skoncilPristup(o, ted = Date.now()) {
+  return Boolean(o?.platnost_do) && o.role !== 'spravce' && Date.parse(o.platnost_do) <= ted;
+}
+
+/** Datum konce přístupu v Praze, např. „7. 12. 2026“. */
+export function datumPristupu(ts) {
+  return ts ? new Date(ts).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'Europe/Prague' }) : '';
+}
+
+/** Konec platnosti z volby ve Správě (vždy do konce dne v Praze); 'bez' = bez omezení (null). */
+export function platnostDo(volba, datum = null, dnes = dnesISO()) {
+  const den = { dnes, tyden: pridejDny(dnes, 7), mesic: pridejDny(dnes, 30), datum }[volba];
+  return volba === 'bez' || !den ? null : okamzikVPraze(den, '23:59');
+}

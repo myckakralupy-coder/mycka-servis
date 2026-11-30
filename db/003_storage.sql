@@ -10,9 +10,10 @@ drop policy if exists fotky_cte on storage.objects;
 drop policy if exists fotky_vklada on storage.objects;
 drop policy if exists fotky_maze on storage.objects;
 
+-- Nahlížející vidí fotky jako zaměstnanec (závady, servis, návody); fotky panelu jen s oblastí „trzby“.
 create policy fotky_cte on storage.objects for select to authenticated using (
-  bucket_id = 'fotky' and public.je_clen()
-  and (coalesce((storage.foldername(name))[1], '') <> 'spravce' or public.je_spravce()));
+  bucket_id = 'fotky' and public.je_ctenar()
+  and (coalesce((storage.foldername(name))[1], '') <> 'spravce' or public.je_spravce() or public.nahled_smi('trzby')));
 
 create policy fotky_vklada on storage.objects for insert to authenticated with check (
   bucket_id = 'fotky' and public.je_clen()

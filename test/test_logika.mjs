@@ -1,5 +1,5 @@
 // Testy výpočtů appky bez prohlížeče: náročnost úkonů a rozplánování servisu do směn.
-import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne } from '../js/logika.js';
+import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, terminMth, odDne, zimaVRutine, zimaUzDnes, polozkyDne, namerenoCerstve, formatTeplotaPresne, smiOblast, skoncilPristup, datumPristupu, platnostDo } from '../js/logika.js';
 import { RUTINA } from '../js/vychozi.js';
 
 let chyb = 0;
@@ -130,6 +130,26 @@ over('teplota na desetiny s pravým minusem', [formatTeplotaPresne(-0.44), forma
 const klice = (zima) => polozkyDne({ polozky: RUTINA, dnes: '2026-11-30', zimniProvoz: zima }).map((p) => p.polozka.id).filter((id) => /posyp|topeni/.test(id));
 over('v zimě: topení a oba posypy', klice(true), ['topeni', 'posyp_box5', 'posyp_boxy']);
 over('bez mrazu: nic zimního', klice(false), []);
+
+// ---------- Nahlížecí a dočasné přístupy ----------
+const nahled = { role: 'nahled', oblasti: ['servis', 'trzby'] };
+over('nahlížející vidí vybranou oblast', smiOblast(nahled, 'servis'), true);
+over('nahlížející nevidí nevybranou oblast', smiOblast(nahled, 'kalendar'), false);
+over('zaměstnanec tržby nevidí', smiOblast(zeleny, 'trzby'), false);
+over('zaměstnanec vidí servis', smiOblast(zeleny, 'servis'), true);
+over('správce vidí tržby', smiOblast(spravce, 'trzby'), true);
+over('nikdo nepřihlášený nevidí nic', smiOblast(null, 'servis'), false);
+over('platnost v minulosti = konec', skoncilPristup({ role: 'nahled', platnost_do: '2026-11-01T10:00:00Z' }, Date.parse('2026-11-30T10:00:00Z')), true);
+over('platnost v budoucnu = přístup platí', skoncilPristup({ role: 'nahled', platnost_do: '2026-12-07T22:59:00Z' }, Date.parse('2026-11-30T10:00:00Z')), false);
+over('bez platnosti přístup neskončí', skoncilPristup({ role: 'zamestnanec', platnost_do: null }), false);
+over('správci přístup časem nekončí', skoncilPristup({ role: 'spravce', platnost_do: '2020-01-01T00:00:00Z' }), false);
+over('konec dne v Praze se ukáže jako ten den', datumPristupu('2026-12-07T22:59:00.000Z'), '7. 12. 2026');
+over('jen dnes = do 23:59 dnešního dne v Praze', platnostDo('dnes', null, '2026-11-30'), '2026-11-30T22:59:00.000Z');
+over('týden = do konce dne za 7 dní', platnostDo('tyden', null, '2026-11-30'), '2026-12-07T22:59:00.000Z');
+over('měsíc = 30 dní, v létě letní čas', platnostDo('mesic', null, '2026-07-01'), '2026-07-31T21:59:00.000Z');
+over('do data = konec toho dne', platnostDo('datum', '2027-01-15', '2026-11-30'), '2027-01-15T22:59:00.000Z');
+over('do data bez data = bez omezení', platnostDo('datum', null, '2026-11-30'), null);
+over('bez omezení = null', platnostDo('bez', null, '2026-11-30'), null);
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

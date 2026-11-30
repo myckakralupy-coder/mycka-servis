@@ -1,7 +1,7 @@
 // Kostra aplikace: přihlášení, navigace, přepínání obrazovek.
 import { vytvorData, ChybaSite } from './data.js';
 import { h, ikona, toast } from './ui.js';
-import { dnesISO } from './logika.js';
+import { dnesISO, smiOblast, skoncilPristup, datumPristupu } from './logika.js';
 import { obrazovkaPrihlaseni, obrazovkaHeslo } from './obrazovky/prihlaseni.js';
 import { obrazovkaDnes } from './obrazovky/dnes.js';
 import { obrazovkaRutina, obrazovkaHistorieRutiny } from './obrazovky/rutina.js';
@@ -45,19 +45,26 @@ const TRASY = [
 ];
 
 // Pátá záložka „Více“: návody, nákup a sklad, kontakty, RIM a (pro správce) správa.
+// Poslední prvek: kdo záložku vidí (nahlížející jen oblasti, které mu správce vybral; tržby jen správce).
 const NAV = [
-  ['/', 'Dnes', 'domu'],
-  ['/rutina', 'Rutina', 'rutina'],
-  ['/servis', 'Servis', 'servis'],
-  ['/dochazka', 'Docházka', 'dochazka'],
-  ['/trzby', 'Tržby', 'trzby', true],   // jen správce
-  ['/vice', 'Více', 'vice'],
+  ['/', 'Dnes', 'domu', () => true],
+  ['/rutina', 'Rutina', 'rutina', () => ctx.smi('rutina')],
+  ['/servis', 'Servis', 'servis', () => ctx.smi('servis')],
+  ['/dochazka', 'Docházka', 'dochazka', () => !ctx.nahled],
+  ['/trzby', 'Tržby', 'trzby', () => ctx.smi('trzby')],
+  ['/vice', 'Více', 'vice', () => true],
 ];
 const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava'];
 // Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
 const NAV_PC = [
-  ['/kalendar', '📅 Kalendář'], ['/navody', '📖 Návody'], ['/sklad', '🛒 Nákup a sklad'], ['/kontakty', '📇 Kontakty'],
-  ['/rim', '🧪 Ředění RIMu'], ['/sprava', '⚙️ Správa', true],
+  ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
+  ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
+  ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/sprava', '⚙️ Správa', () => ctx.spravce],
+];
+// Kam nahlížející smí (podle oblasti); docházka a správa nikdy.
+const OBLAST_CESTY = [
+  ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null],
+  ['/navody', 'navody'], ['/kontakty', 'navody'], ['/rim', 'rutina'], ['/sklad', 'sklad'], ['/kalendar', 'kalendar'], ['/trzby', 'trzby'],
 ];
 
 const ctx = {
@@ -65,6 +72,9 @@ const ctx = {
   zaklad: null,
   get ja() { return data.ja; },
   get spravce() { return data.ja?.role === 'spravce'; },
+  // Nahlížecí přístup: jen čte oblasti, které mu správce vybral (zápisy odmítne už data.js a hlavně databáze).
+  get nahled() { return data.ja?.role === 'nahled'; },
+  smi(oblast) { return smiOblast(data.ja, oblast); },
   dnes: dnesISO(),
   prejdi(cesta) { location.hash = `#${cesta}`; },
   obnov: () => vykresli(),
@@ -107,17 +117,24 @@ function navigace() {
     h('div', { class: 'nav-vnitrek' },
       h('a', { class: 'nav-logo', href: '#/', 'aria-hidden': 'true', tabindex: '-1' },
         h('span', { class: 'logo-znak' }, 'MK'), h('span', null, 'Myčka Kralupy')),
-      NAV.filter(([, , , jenSpravce]) => !jenSpravce || ctx.spravce).map(([c, text, ik]) => {
+      NAV.filter(([, , , vidi]) => vidi()).map(([c, text, ik]) => {
         const aktivni = c === '/' ? akt === '/' : c === '/vice' ? POD_VICE.some((x) => akt.startsWith(x)) : akt.startsWith(c);
         const odznak = ik === 'servis' && pocetHlaseni
           ? h('span', { class: 'odznak', 'aria-label': `${pocetHlaseni} hlášení od zákazníků` }, String(pocetHlaseni)) : null;
         return h('a', { href: `#${c}`, class: `${aktivni ? 'aktivni' : ''}${c === '/vice' ? ' nav-vice' : ''}`, 'aria-current': aktivni ? 'page' : null },
           ikona(ik), text, odznak);
       }),
-      NAV_PC.filter(([, , jenSpravce]) => !jenSpravce || ctx.spravce).map(([c, text]) => {
+      NAV_PC.filter(([, , vidi]) => vidi()).map(([c, text]) => {
         const aktivni = akt.startsWith(c);
         return h('a', { href: `#${c}`, class: `nav-pod${aktivni ? ' aktivni' : ''}`, 'aria-current': aktivni ? 'page' : null }, text);
       })));
+}
+
+// Nahlížející vidí nahoře, že jen čte a do kdy přístup platí.
+function pruhNahledu() {
+  if (!ctx.nahled) return null;
+  return h('div', { class: 'nahled-pruh' }, '👀 Jen nahlížení',
+    data.ja.platnost_do ? ` · přístup do ${datumPristupu(data.ja.platnost_do)}` : '');
 }
 
 function offlinePruh() {
@@ -140,14 +157,26 @@ async function vykresli() {
     koren.replaceChildren(await obrazovkaHeslo(ctx, () => vykresli()));
     return;
   }
-  const c = cesta();
+  // Dočasný přístup skončil během používání: odhlásit a na přihlášení říct proč.
+  if (skoncilPristup(data.ja)) {
+    const konec = datumPristupu(data.ja.platnost_do);
+    await data.odhlasit();
+    data.zprava = `Tvůj přístup skončil ${konec}. Jestli ho potřebuješ znovu, napiš Michalovi.`;
+    ctx.zaklad = null;
+    return vykresli();
+  }
+  let c = cesta();
+  if (ctx.nahled) {
+    const oblast = OBLAST_CESTY.find(([zac]) => c.startsWith(zac));
+    if (oblast && !(oblast[1] && ctx.smi(oblast[1]))) c = '/';
+  }
   const trasa = TRASY.find(([re]) => re.test(c)) || TRASY[0];
   const shoda = c.match(trasa[0]) || [];
   try {
     if (!ctx.zaklad) await nactiZaklad();
     const obsah = await trasa[1](ctx, shoda[1]);
     if (moje !== vykreslovani) return;
-    koren.replaceChildren(offlinePruh() || '', obsah, navigace());
+    koren.replaceChildren(offlinePruh() || '', pruhNahledu() || '', obsah, navigace());
     zkontrolujHlaseni(ctx);
   } catch (e) {
     if (moje !== vykreslovani) return;

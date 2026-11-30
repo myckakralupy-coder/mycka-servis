@@ -7,8 +7,10 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `index.html`, `js/`, `styl.css` – appka bez sestavování (čisté ES moduly).
 - `config.js` – adresa Supabase a veřejný klíč. Prázdné = ukázkový režim (vše jen v telefonu).
 - `db/` – databáze: `001_schema.sql` (tabulky, pravidla přístupu, výpočty), `002_data.sql`
-  (výchozí místa, plány a rutina, generuje `npm run sql` z `js/vychozi.js`), `003_storage.sql` (fotky).
-- `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce).
+  (výchozí místa, plány a rutina, generuje `npm run sql` z `js/vychozi.js`), `003_storage.sql` (fotky),
+  `006_pristupy.sql` (nahlížecí a dočasné přístupy, žádosti o přístup – doplní je do běžící databáze).
+- `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
+  (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
 - `vendor/tesseract` – čtení čísel z fotek panelu přímo v telefonu (Apache 2.0).
 - `sw.js` – appka se otevře i bez signálu. Po každé změně appky přegenerovat: `npm run sw`.
@@ -19,6 +21,11 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 Každý se přihlašuje vlastním e-mailem a heslem. Co kdo smí vidět a měnit, hlídá databáze
 (Row Level Security), ne appka – zaměstnanec se k tržbám, sazbám ani docházce ostatních nedostane
 ani přímým dotazem. Podpisy (kdo a kdy) doplňuje databáze sama.
+
+Kdo účet nemá, požádá o přístup (tlačítko na přihlášení nebo odkaz ze Správy) a zvolí si vlastní heslo.
+Správce žádost schválí jako zaměstnance, nebo jako „jen nahlížení“ s vybranými oblastmi (servis, provoz, rutina,
+kalendář, sklad, návody, tržby) a platností. Nahlížející jen čte a po konci platnosti nevidí nic; zápisy mu databáze
+odmítne pravidly i pojistkou na všech tabulkách (trigger `jen_cteni`), takže to platí i kdyby appku někdo obešel.
 
 ## Testy
 

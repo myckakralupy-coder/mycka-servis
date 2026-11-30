@@ -1237,3 +1237,16 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .pocasi-namereno-text b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .pocasi-namereno-text b.mraz { color: #1d4ed8; }
 .pocasi-namereno-kde { font-size: .82rem; color: #334e8a; }
+
+/* ---------- Nahlížecí přístup a žádosti o přístup (Michal 30. 11.) ---------- */
+.nahled-pruh {
+  position: sticky; top: 0; z-index: 40; background: var(--modra-bg); color: #1e3a8a; text-align: center; font-size: .85rem;
+  font-weight: 700; padding: 6px 12px;
+}
+.zadost-odkaz { margin-top: 26px; display: grid; gap: 8px; text-align: center; }
+.odkaz-zadosti {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .84rem; background: var(--bg);
+  border-radius: 10px; padding: 8px 10px; word-break: break-all; user-select: all;
+}
+.karta.zadosti { box-shadow: inset 0 0 0 2px var(--cervena), var(--stin); }
+.karta.zadosti h2 .stitek { margin-left: auto; }

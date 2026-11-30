@@ -1,6 +1,8 @@
 // Správa (jen správce): lidé a jejich účty, sazby, nastavení.
 import { h, panel, toast, vyber, potvrd } from '../ui.js';
-import { formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum } from '../logika.js';
+import {
+  formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum, OBLASTI, PLATNOSTI, platnostDo, skoncilPristup, datumPristupu, dnesISO,
+} from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
 import { zkontrolujHlaseni } from './hlaseni.js';
 import { zapomenHlaskyPosypu } from './posyp.js';
@@ -25,26 +27,151 @@ export function tlacitkoSpravyKlubu() {
     '🎁 Správa Myčka Klubu a webu ↗');
 }
 
+const nazevOblasti = (id) => OBLASTI.find(([o]) => o === id)?.[1].replace(/^\S+\s/, '').toLowerCase() || id;
+
 async function lide(ctx) {
-  const sazby = await ctx.data.sazby();
+  const [sazby, zadosti] = await Promise.all([ctx.data.sazby(), ctx.data.zadosti().catch(() => [])]);
   const radekSazby = (id) => sazby.find((s) => s.osoba_id === id) || null;
   const sazba = (id) => radekSazby(id)?.sazba_kc_h ?? null;
   return h('div', null,
+    kartaZadosti(ctx, zadosti),
     h('section', { class: 'karta' }, h('ul', { class: 'seznam' }, ctx.zaklad.osoby.map((o) => h('li', null,
       h('button', { class: 'radek radek-tl', onclick: () => upravit(ctx, o, radekSazby(o.id)) },
         h('div', { class: 'hlavni' },
           h('div', { class: 'nazev' }, o.jmeno),
-          h('div', { class: 'vedlejsi' }, o.email)),
+          h('div', { class: 'vedlejsi' }, o.email),
+          o.role === 'nahled' ? h('div', { class: 'vedlejsi' }, `Vidí: ${(o.oblasti || []).map(nazevOblasti).join(', ') || 'nic'}`) : null),
         h('div', { class: 'stitky', style: { justifyContent: 'flex-end' } },
           !o.aktivni ? h('span', { class: 'stitek' }, 'neaktivní') : null,
+          skoncilPristup(o) ? h('span', { class: 'stitek cerveny' }, 'přístup skončil')
+            : o.platnost_do && o.role !== 'spravce' ? h('span', { class: 'stitek' }, `do ${datumPristupu(o.platnost_do)}`) : null,
           o.role === 'spravce' ? h('span', { class: 'stitek modry' }, 'správce')
+            : o.role === 'nahled' ? h('span', { class: 'stitek' }, '👀 nahlížení')
             : h('span', { class: 'stitek stitek-narocnost', title: 'Jaké servisní úkony smí dělat' },
               teckaNarocnosti(narocnost(o.opravneni).id), narocnost(o.opravneni).opravneni.toLowerCase()),
           sazba(o.id) != null ? h('span', { class: 'stitek' }, `${formatKc(sazba(o.id))}/h`) : null,
           sazba(o.id) != null ? h('span', { class: 'stitek' }, radekSazby(o.id).vyplata === 'mesic' ? 'měsíčně' : 'týdně') : null)))))),
     h('button', { class: 'tl plne velke', onclick: () => pridat(ctx) }, '+ Přidat člověka'),
     h('p', { class: 'tlumene', style: { fontSize: '.9rem', textAlign: 'center' } },
-      'Nový člověk dostane dočasné heslo. Při prvním přihlášení si nastaví vlastní, takže za něj nikdo jiný zapisovat nemůže.'));
+      'Nový člověk dostane dočasné heslo. Při prvním přihlášení si nastaví vlastní, takže za něj nikdo jiný zapisovat nemůže.'),
+    kartaOdkazu());
+}
+
+// ---------- Žádosti o přístup (univerzální tlačítko „Požádat o přístup“, Michal 30. 11.) ----------
+function kartaZadosti(ctx, zadosti) {
+  if (!zadosti.length) return null;
+  const kdy = (ts) => `${formatDatum(dnesISO(new Date(ts)))} v ${formatCas(ts)}`;
+  return h('section', { class: 'karta zadosti' },
+    h('h2', null, '🙋 Žádosti o přístup', h('span', { class: 'stitek cerveny' }, String(zadosti.length))),
+    h('ul', { class: 'seznam' }, zadosti.map((z) => h('li', null,
+      h('div', { class: 'hlavni' },
+        h('div', { class: 'nazev' }, z.jmeno),
+        h('div', { class: 'vedlejsi' }, `${z.email} · ${kdy(z.vytvoreno)}`),
+        z.poznamka ? h('div', { class: 'vedlejsi' }, `„${z.poznamka}“`) : null),
+      h('div', { class: 'tlacitka', style: { marginTop: '8px' } },
+        h('button', { class: 'tl svetle', type: 'button', onclick: () => zamitnout(ctx, z) }, 'Zamítnout'),
+        h('button', { class: 'tl', type: 'button', onclick: () => schvalit(ctx, z) }, 'Schválit…'))))));
+}
+
+async function schvalit(ctx, z) {
+  const prava = formularPrav({ role: 'nahled', vychoziPlatnost: 'tyden' }, [['nahled', '👀 Jen nahlížení'], ['zamestnanec', 'Zaměstnanec']]);
+  const chyba = h('div', { class: 'chyba-text', role: 'alert' });
+  const vysledek = await panel({
+    titulek: `Schválit: ${z.jmeno}`,
+    podtitulek: z.email,
+    obsah: (zavrit) => h('div', null,
+      z.poznamka ? h('div', { class: 'pruh info' }, `„${z.poznamka}“`) : null,
+      prava.uzel,
+      h('div', { class: 'pruh varovani' }, 'E-mail appka neověřuje – schval jen žádost, o které víš, od koho je.'),
+      chyba,
+      h('button', {
+        class: 'tl plne velke', type: 'button',
+        onclick: () => { const p = prava.hodnoty(); if (p.chyba) { chyba.textContent = p.chyba; return; } zavrit(p); },
+      }, 'Schválit přístup')),
+  });
+  if (!vysledek) return;
+  try {
+    await ctx.data.schvalitZadost(z.id, vysledek);
+    toast(`${z.jmeno} má přístup`);
+    ctx.zaklad = null;
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+async function zamitnout(ctx, z) {
+  if (!await potvrd('Zamítnout žádost?', `${z.jmeno} (${z.email}) se do appky nedostane a žádost zmizí.`, { ano: 'Zamítnout', nebezpecne: true })) return;
+  try {
+    await ctx.data.zamitnoutZadost(z.id);
+    toast('Žádost je zamítnutá');
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+// Univerzální odkaz: kdo ho dostane, vyplní jméno, e-mail a heslo a žádost se ukáže nahoře v Lidech.
+function kartaOdkazu() {
+  const odkaz = `${location.href.split('#')[0]}#/zadost`;
+  return h('section', { class: 'karta', style: { marginTop: '14px' } },
+    h('h2', null, '🔗 Odkaz pro nové lidi'),
+    h('p', { class: 'popis' }, 'Pošli ho komukoli, kdo má dostat přístup – zaměstnanci, technikovi, spolumajiteli. '
+      + 'Požádá si sám a ty mu při schválení vybereš, co uvidí a do kdy.'),
+    h('div', { class: 'odkaz-zadosti' }, odkaz),
+    h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+      navigator.share ? h('button', {
+        class: 'tl svetle', type: 'button',
+        onclick: () => navigator.share({ title: 'Myčka Kralupy', text: 'Požádej o přístup do appky myčky:', url: odkaz }).catch(() => {}),
+      }, '📤 Poslat') : null,
+      h('button', {
+        class: 'tl svetle', type: 'button',
+        onclick: async () => {
+          try { await navigator.clipboard.writeText(odkaz); toast('Odkaz je zkopírovaný'); } catch { toast('Odkaz zkopíruj ručně.', 'chyba'); }
+        },
+      }, '📋 Kopírovat')));
+}
+
+/**
+ * Role, oblasti (nahlížející), oprávnění na servis (zaměstnanec) a platnost – při schválení žádosti i při úpravě člověka.
+ * hodnoty() vrací { role, oblasti, opravneni, platnost_do } nebo { chyba }.
+ */
+function formularPrav({ role = 'nahled', oblasti = [], opravneni = 'zelena', platnost_do = null, vychoziPlatnost = 'bez' }, moznostiRole) {
+  const volbaRole = vyber(moznostiRole, { vybrane: [role], jednaJedina: true });
+  const volbaOblasti = vyber(OBLASTI, { vybrane: oblasti });
+  const volbaOpravneni = vyber(NAROCNOSTI.map((n) => [n.id, `${n.emoji} ${n.opravneni}`]), { vybrane: [narocnost(opravneni).id], jednaJedina: true });
+  const volbaPlatnosti = vyber(PLATNOSTI, { vybrane: [platnost_do ? 'datum' : vychoziPlatnost], jednaJedina: true });
+  const datum = h('input', {
+    class: 'vstup', type: 'date', min: dnesISO(), value: platnost_do ? dnesISO(new Date(platnost_do)) : '',
+    'aria-label': 'Přístup platí do', style: { marginTop: '8px' },
+  });
+  const poleOblasti = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Co uvidí (jen čte, nic nezapíše)'), volbaOblasti.uzel);
+  const poleOpravneni = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Servisní úkony – co smí dělat'), volbaOpravneni.uzel,
+    h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+      '🟢 zvládne každý · 🟠 po zaškolení · 🔴 jen správce nebo technik. Správce smí vždy všechno.'));
+  const polePlatnosti = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Přístup platí'), volbaPlatnosti.uzel, datum,
+    h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } }, 'Do konce vybraného dne. Pak ho appka sama odhlásí.'));
+  const prepni = () => {
+    const r = volbaRole.hodnoty()[0];
+    poleOblasti.hidden = r !== 'nahled';
+    poleOpravneni.hidden = r !== 'zamestnanec';
+    polePlatnosti.hidden = r === 'spravce';
+    datum.hidden = volbaPlatnosti.hodnoty()[0] !== 'datum';
+  };
+  volbaRole.uzel.addEventListener('change', prepni);
+  volbaPlatnosti.uzel.addEventListener('change', prepni);
+  prepni();
+  return {
+    uzel: h('div', null, h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Role'), volbaRole.uzel), poleOblasti, poleOpravneni, polePlatnosti),
+    poZmeneRole: (f) => volbaRole.uzel.addEventListener('change', () => f(volbaRole.hodnoty()[0])),
+    hodnoty() {
+      const r = volbaRole.hodnoty()[0];
+      if (!r) return { chyba: 'Vyber roli.' };
+      const obl = r === 'nahled' ? volbaOblasti.hodnoty() : [];
+      if (r === 'nahled' && !obl.length) return { chyba: 'Vyber aspoň jednu oblast, kterou uvidí.' };
+      const v = volbaPlatnosti.hodnoty()[0] || 'bez';
+      if (r !== 'spravce' && v === 'datum' && (!datum.value || datum.value < dnesISO())) {
+        return { chyba: 'Vyber den, do kdy přístup platí (dnes nebo později).' };
+      }
+      return { role: r, oblasti: obl, opravneni: volbaOpravneni.hodnoty()[0] || 'zelena', platnost_do: r === 'spravce' ? null : platnostDo(v, datum.value || null) };
+    },
+  };
 }
 
 async function pridat(ctx) {
@@ -97,47 +224,52 @@ async function upravit(ctx, o, sazbaRadek) {
   const sazbaTed = sazbaRadek?.sazba_kc_h ?? null;
   const vyplataTed = sazbaRadek?.vyplata || 'tyden';
   const jmeno = h('input', { class: 'vstup', type: 'text', value: o.jmeno });
-  const role = vyber([['zamestnanec', 'Zaměstnanec'], ['spravce', 'Správce']], { vybrane: [o.role], jednaJedina: true });
   const aktivni = h('input', { type: 'checkbox', role: 'switch', checked: o.aktivni });
-  const opravneni = vyber(NAROCNOSTI.map((n) => [n.id, `${n.emoji} ${n.opravneni}`]),
-    { vybrane: [narocnost(o.opravneni).id], jednaJedina: true });
-  const poleOpravneni = h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Servisní úkony – co smí dělat'), opravneni.uzel,
-    h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
-      '🟢 zvládne každý · 🟠 po zaškolení · 🔴 jen správce nebo technik. Správce smí vždy všechno.'));
-  const prepniOpravneni = () => { poleOpravneni.hidden = role.hodnoty()[0] === 'spravce'; };
-  role.uzel.addEventListener('change', prepniOpravneni);
-  prepniOpravneni();
+  const prava = formularPrav({ role: o.role, oblasti: o.oblasti || [], opravneni: o.opravneni, platnost_do: o.platnost_do || null },
+    [['nahled', '👀 Jen nahlížení'], ['zamestnanec', 'Zaměstnanec'], ['spravce', 'Správce']]);
   const sazba = h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', value: sazbaTed ?? '', placeholder: 'Kč za hodinu' });
   const vyplata = vyber([['tyden', 'Týdně'], ['mesic', 'Měsíčně']], { vybrane: [vyplataTed], jednaJedina: true });
+  // Sazba a výplata jen u těch, kdo pracují (nahlížející nemá docházku ani výplatu).
+  const poleVyplaty = h('div', null,
+    h('div', { class: 'pole' }, h('label', null, 'Hodinová sazba (vidí ji jen správce)'), sazba),
+    h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Výplata'), vyplata.uzel,
+      h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+        'Týdně = týden končí výplatním dnem z Nastavení. Měsíčně = kalendářní měsíc.')));
+  poleVyplaty.hidden = o.role === 'nahled';
+  prava.poZmeneRole((r) => { poleVyplaty.hidden = r === 'nahled'; });
+  const chyba = h('div', { class: 'chyba-text', role: 'alert' });
+  let zmeny = null;
   const akce = await panel({
     titulek: o.jmeno,
     podtitulek: o.email,
     obsah: (zavrit) => h('div', null,
       h('div', { class: 'pole' }, h('label', null, 'Jméno'), jmeno),
-      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Role'), role.uzel),
-      poleOpravneni,
-      h('div', { class: 'pole' }, h('label', null, 'Hodinová sazba (vidí ji jen správce)'), sazba),
-      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Výplata'), vyplata.uzel,
-        h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
-          'Týdně = týden končí výplatním dnem z Nastavení. Měsíčně = kalendářní měsíc.')),
+      prava.uzel,
+      poleVyplaty,
       h('label', { class: 'prepinac pole' }, h('span', null, h('b', null, 'Aktivní'), h('br'), h('span', { class: 'tlumene' }, 'Neaktivní se nepřihlásí')), aktivni),
-      h('button', { class: 'tl plne velke', onclick: () => zavrit('ulozit') }, 'Uložit'),
+      chyba,
+      h('button', {
+        class: 'tl plne velke',
+        onclick: () => { zmeny = prava.hodnoty(); if (zmeny.chyba) { chyba.textContent = zmeny.chyba; return; } zavrit('ulozit'); },
+      }, 'Uložit'),
       h('div', { class: 'mezera' }),
       o.id !== ctx.ja.id ? h('button', { class: 'tl svetle plne', onclick: () => zavrit('heslo') }, 'Nastavit nové dočasné heslo') : null),
   });
   try {
     if (akce === 'ulozit') {
-      if (o.id === ctx.ja.id && (role.hodnoty()[0] !== 'spravce' || !aktivni.checked)) {
+      if (o.id === ctx.ja.id && (zmeny.role !== 'spravce' || !aktivni.checked)) {
         toast('Sám sobě nemůžeš vzít správce ani účet vypnout.', 'chyba');
         return;
       }
       await ctx.data.upravOsobu(o.id, {
-        jmeno: jmeno.value.trim() || o.jmeno, role: role.hodnoty()[0], aktivni: aktivni.checked,
-        opravneni: opravneni.hodnoty()[0] || 'zelena',
+        jmeno: jmeno.value.trim() || o.jmeno, role: zmeny.role, aktivni: aktivni.checked, opravneni: zmeny.opravneni,
+        oblasti: zmeny.oblasti, platnost_do: zmeny.platnost_do,
       });
       const s = sazba.value.replace(/\D/g, '');
       const v = vyplata.hodnoty()[0];
-      if (s && (Number(s) !== Number(sazbaTed) || v !== vyplataTed)) await ctx.data.ulozSazbu(o.id, { sazba_kc_h: Number(s), vyplata: v });
+      if (zmeny.role !== 'nahled' && s && (Number(s) !== Number(sazbaTed) || v !== vyplataTed)) {
+        await ctx.data.ulozSazbu(o.id, { sazba_kc_h: Number(s), vyplata: v });
+      }
       toast('Uloženo');
       ctx.zaklad = null;
       ctx.obnov();

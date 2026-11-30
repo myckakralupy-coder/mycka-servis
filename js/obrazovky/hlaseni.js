@@ -51,7 +51,7 @@ export function kartaHlaseni(ctx, ukoly) {
  * Volá se po každém přepnutí obrazovky, každou minutu a při návratu do aplikace.
  */
 export async function zkontrolujHlaseni(ctx, { hned = false } = {}) {
-  if (bezi || !ctx.ja) return;
+  if (bezi || !ctx.ja || ctx.nahled) return;   // nahlížející hlášení nevyřizuje
   if (!hned && posledniKdo === ctx.ja.id && Date.now() - posledni < ROZESTUP_MS) return;   // po přihlášení hned
   bezi = true;
   posledni = Date.now();

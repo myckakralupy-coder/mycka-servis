@@ -150,9 +150,10 @@ export function klient(url, klic) {
     },
     async funkce(nazev, telo) {
       const t = await token();
+      // Bez přihlášení (žádost o přístup) jde veřejný klíč – funkce si sama hlídá, co smí kdo.
       const res = await fetchSit(`${url}/functions/v1/${nazev}`, {
         method: 'POST',
-        headers: { apikey: klic, Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+        headers: { apikey: klic, Authorization: `Bearer ${t || klic}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(telo),
       });
       return vysledek(res);

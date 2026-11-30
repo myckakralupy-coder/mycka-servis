@@ -53,7 +53,7 @@ export async function obrazovkaDnes(ctx) {
       tlacitkaDochazky(ctx, dnesni, (nove) => { dnesni = nove; vykresliDochazku(); }),
       limitDochazky(ctx, { vPraci: () => Boolean(probihajiciUsek(dnesni, { dnes: ctx.dnes })) }));
   };
-  vykresliDochazku();
+  if (!ctx.nahled) vykresliDochazku();   // nahlížející docházku nemá
 
   // Denní rutina
   const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: ctx.dnes, zimniProvoz: zima.zima });
@@ -67,18 +67,18 @@ export async function obrazovkaDnes(ctx) {
           postup.problemy ? h('span', { class: 'stitek cerveny', style: { marginLeft: '8px' } }, `${postup.problemy} problém`) : null)),
       ikona('sipka')),
     h('div', { class: 'postup', style: { marginTop: '12px' } }, h('div', { style: { width: `${(100 * postup.hotovo) / postup.celkem}%` } })),
-    hotovaRutina ? null : h('div', { class: 'tl plne', style: { marginTop: '14px' } }, postup.hotovo ? 'Pokračovat' : 'Začít rutinu'));
+    hotovaRutina || ctx.nahled ? null : h('div', { class: 'tl plne', style: { marginTop: '14px' } }, postup.hotovo ? 'Pokračovat' : 'Začít rutinu'));
 
   // Motohodiny – od dne odečtu (pondělí, čtvrtek), dokud nejsou zapsané
   const dny = dnyOdectu(ctx);
   const denOdectu = posledniDenOdectu(ctx.dnes, dny);
   const chybi = chybejiciOdecty(radyOdectu(odecty), ctx.dnes, dny);
   // V den odečtu vyskočí připomínka (jednou za den v telefonu), dokud motohodiny nejsou zapsané.
-  if (chybi.length && denOdectu === ctx.dnes && !zapamatovano(`mycka.hlaskaMth.${ctx.dnes}`)) {
+  if (!ctx.nahled && chybi.length && denOdectu === ctx.dnes && !zapamatovano(`mycka.hlaskaMth.${ctx.dnes}`)) {
     zapamatuj(`mycka.hlaskaMth.${ctx.dnes}`);
     setTimeout(() => hlaskaMotohodin(ctx), 300);
   }
-  const kartaMth = chybi.length ? h('a', { class: 'karta karta-odkaz', href: '#/motohodiny', style: { boxShadow: 'inset 0 0 0 2px var(--oranzova), var(--stin)' } },
+  const kartaMth = chybi.length && !ctx.nahled ? h('a', { class: 'karta karta-odkaz', href: '#/motohodiny', style: { boxShadow: 'inset 0 0 0 2px var(--oranzova), var(--stin)' } },
     h('div', { class: 'radek' },
       h('div', { class: 'hlavni' },
         h('h2', null, '⏱️ Zapsat motohodiny'),
@@ -101,7 +101,8 @@ export async function obrazovkaDnes(ctx) {
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, u.nazev),
           h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes))].filter(Boolean).join(' · '))),
         h('span', { class: 'stitek cerveny' }, 'urgentní')))),
-      skupiny.map((g) => h('li', null, h('a', { class: 'radek karta-odkaz', href: `#/servis/zapsat?plan=${g.plan.id}&mista=${g.polozky.map((s) => s.misto_id).join(',')}` },
+      skupiny.map((g) => h('li', null, h('a', { class: 'radek karta-odkaz', href: ctx.nahled ? '#/servis'
+        : `#/servis/zapsat?plan=${g.plan.id}&mista=${g.polozky.map((s) => s.misto_id).join(',')}` },
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, teckaNarocnosti(g.plan.narocnost), g.plan.nazev),
           h('div', { class: 'vedlejsi' }, [ctx.mistaText(g.polozky.map((s) => s.misto_id)),
             terminMth(g.polozky[0]) ? `${g.polozky.length > 1 ? `${ctx.misto(g.polozky[0].misto_id)} ` : ''}${terminMth(g.polozky[0])}` : '']
@@ -112,32 +113,46 @@ export async function obrazovkaDnes(ctx) {
 
   // Sněží / nesněží a mráz v hlavičce; když sněží nebo mrzne, karta a upozornění „Je potřeba posypat“.
   const hlava = hlavickaDomu(ctx);
-  const posypani = hlidaniPosypu(ctx, hlava.querySelector('.snih-hlava'));
+  // Nahlížející posyp nehlídá (je to výzva pro směnu) – vidí jen počasí a provoz, pokud je má.
+  const posypani = ctx.nahled ? { misto: null } : hlidaniPosypu(ctx, hlava.querySelector('.snih-hlava'));
+  const vidi = (oblast) => ctx.smi(oblast);
 
   return h('div', null,
     hlava,
     obrazovkaKaret(
       pruhUkazky(ctx, true),
-      kartaHlaseni(ctx, ukoly),
-      kartaMimoProvoz(ctx, odstavky),
+      ctx.nahled ? null : kartaHlaseni(ctx, ukoly),
+      vidi('servis') || vidi('provoz') ? kartaMimoProvoz(ctx, odstavky) : null,
       posypani.misto,
       kartaInstalace(),
-      kartaDochazky,
-      kartaKalendare(ctx),
+      ctx.nahled ? null : kartaDochazky,
+      vidi('kalendar') ? kartaKalendare(ctx) : null,
       kartaMth,
-      kartaRutiny,
-      kartaServisu,
-      kartaProvozu(ctx, { priStavu: posypani.priKamerach }),
-      kartaPocasi(ctx, { priPocasi: posypani.priPocasi }),
-      h('div', { class: 'tlacitka' },
+      vidi('rutina') ? kartaRutiny : null,
+      vidi('servis') ? kartaServisu : null,
+      vidi('provoz') ? kartaProvozu(ctx, { priStavu: posypani.priKamerach }) : null,
+      vidi('provoz') ? kartaPocasi(ctx, { priPocasi: posypani.priPocasi }) : null,
+      ctx.nahled ? kartaNahledu(ctx) : null,
+      ctx.nahled ? null : h('div', { class: 'tlacitka' },
         h('a', { class: 'tl svetle velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
         h('a', { class: 'tl svetle velke', href: '#/servis/zavada' }, '⚠️ Závada')),
-      h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke', type: 'button', onclick: () => pridatDoNakupu(ctx) }, '🛒 Co chybí'),
         h('a', { class: 'tl svetle velke', href: '#/navody' }, '📖 Návody')),
       // Zástupce pro rychlé vypnutí celé myčky, jen boxů nebo jednotlivých zařízení (Michal 30. 11.)
-      h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke vypnout-provoz', type: 'button', onclick: () => panelVypnuti(ctx) }, '🚦 Vypnout provoz'))));
+}
+
+/** Úvod nahlížejícího: co smí vidět (rozcestník na jeho oblasti) a že nic nezapisuje. */
+function kartaNahledu(ctx) {
+  const odkazy = [['servis', '#/servis', '🔧 Servis'], ['rutina', '#/rutina', '✅ Rutina'], ['kalendar', '#/kalendar', '📅 Kalendář'],
+    ['sklad', '#/sklad', '🛒 Sklad'], ['navody', '#/navody', '📖 Návody'], ['trzby', '#/trzby', '💰 Tržby']].filter(([o]) => ctx.smi(o));
+  return h('section', { class: 'karta' },
+    h('h2', null, '👀 Nahlížecí přístup'),
+    h('p', { class: 'popis' }, 'Můžeš si prohlížet vybrané části appky. Zapisovat a měnit nic nejde.'),
+    odkazy.length ? h('div', { class: 'tlacitka', style: { marginTop: '12px' } },
+      odkazy.map(([, href, text]) => h('a', { class: 'tl svetle', href }, text))) : null);
 }
 
 /** Vyskakovací připomínka v den odečtu motohodin (pondělí, čtvrtek). */
