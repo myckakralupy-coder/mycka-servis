@@ -402,5 +402,13 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('platba sloučené firmy', s.firmy.find((x) => x.klic === 'kredaz').mesice.map((m) => m.stav), ['zaplaceno', 'zaplaceno']);
 }
 
+// Výčetka bez 5, 2 a 1 Kč (Michal 1. 12.), starší uložené výčetky s nimi se pořád spočítají celé
+{
+  const { vypocetVycetky, VYCETKA_NOMINALY } = await import('../js/logika.js');
+  over('výčetka nemá 5, 2 ani 1 Kč', VYCETKA_NOMINALY.includes(5) || VYCETKA_NOMINALY.includes(2) || VYCETKA_NOMINALY.includes(1), false);
+  over('výčetka: bankovky a mince od 10 Kč', vypocetVycetky({ 1000: '2', 10: '3+2' }).celkem, 2050);
+  over('stará výčetka s pětikorunami se spočítá celá', vypocetVycetky({ 100: '1', 5: '4', 1: '' }).celkem, 120);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

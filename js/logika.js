@@ -1103,10 +1103,13 @@ export function souhrnRozdeleni(mesice, nastaveni = VYCHOZI_ROZDELENI) {
 }
 
 // ---------- Výčetka do banky: kusy × nominál (jako Michalova tabulka „Výčetka“) ----------
-export const VYCETKA_NOMINALY = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+// Mince 5, 2 a 1 Kč se do banky nevozí (Michal 1. 12.); ve starších uložených výčetkách se ještě započítají.
+export const VYCETKA_NOMINALY = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10];
+const VYCETKA_DRIVE = [5, 2, 1];
 export function vypocetVycetky(kusy = {}) {
   const chyby = [];
-  const radky = VYCETKA_NOMINALY.map((n) => {
+  const nominaly = [...VYCETKA_NOMINALY, ...VYCETKA_DRIVE.filter((n) => String(kusy?.[n] ?? '').trim())];
+  const radky = nominaly.map((n) => {
     const r = cteniCisla(kusy?.[n]);
     if (r.chyba) chyby.push({ pole: `vycetka.${n}`, text: r.chyba });
     return { nominal: n, kusu: r.hodnota, casti: r.casti, soucet: n * r.hodnota };

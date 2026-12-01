@@ -16,6 +16,8 @@ export async function obrazovkaBanky(ctx) {
   const odvozy = await ctx.data.odvozy(rok);
   const soucet = odvozy.reduce((a, o) => a + o.castka, 0);
   const kusy = nactiVycetku();
+  // 5, 2 a 1 Kč z výčetky zmizely (Michal 1. 12.) – rozpočítané kusy z dřívějška by jinak tiše zvedaly součet
+  for (const n of [5, 2, 1]) delete kusy[n];
   const vysledky = new Map();
   const souhrn = h('div', { class: 'trzby-vycetka-souhrn' });
   const odvezt = h('button', { class: 'tl zelene velke plne', type: 'button' }, '🏦 Odvážím do banky');
@@ -75,7 +77,7 @@ export async function obrazovkaBanky(ctx) {
       navigaceTrzeb('vycetka', rok, `do banky ${kc(soucet)}`),
       h('section', { class: 'karta trzby-vycetka' },
         h('h2', null, '🧮 Výčetka do banky'),
-        h('p', { class: 'popis' }, 'Kusy bankovek a mincí, které vezeš do banky. Víc hromádek piš jako 47+4+44. Rozpočítané zůstane v telefonu.'),
+        h('p', { class: 'popis' }, 'Kusy bankovek a mincí, které vezeš do banky. Víc hromádek piš jako 47+4+44. Rozpočítané se samo ukládá v tomhle telefonu a zůstane, dokud nedáš Odvážím do banky nebo Vynulovat.'),
         h('div', { class: 'trzby-tabulka' }, VYCETKA_NOMINALY.map(radek)),
         souhrn,
         h('div', { class: 'tlacitka' },
