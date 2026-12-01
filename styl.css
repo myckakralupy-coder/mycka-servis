@@ -60,6 +60,8 @@ a { color: var(--modra); }
 .hlava.domu { background: var(--znacka); color: #fff; border-radius: 0 0 18px 18px; padding-bottom: 12px;
   backdrop-filter: none; -webkit-backdrop-filter: none; }
 .hlava.domu .tlumene { color: rgba(255, 255, 255, .86); }
+.hlava.domu .logo-znak { background: #fff; color: var(--znacka); }
+.hlava.domu .logo-znak::after { background: var(--antracit); border-color: var(--znacka); }
 .hlava.domu .zpet { background: rgba(255, 255, 255, .2); color: #fff; box-shadow: none; }
 /* Servisní aplikace vs. Myčka Klub (Michal 1. 12.): žlutá značka s klíčem v červeném pruhu, ať se appky nepletou. */
 .znacka-servis {
@@ -80,11 +82,7 @@ a { color: var(--modra); }
   width: 32px; height: 32px; border-radius: 9px; background: var(--znacka);
   display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; position: relative; flex: none;
 }
-/* Znak myčky (Michal 1. 12.): žlutá ikona servisní appky místo písmen MK */
-.logo-znak { overflow: hidden; background: none; }
-.logo-znak img { width: 100%; height: 100%; display: block; object-fit: cover; }
-.logo-znak::after { display: none; }
-.logo-znak-puvodni::after {
+.logo-znak::after {
   content: ""; position: absolute; right: -3px; top: -3px; width: 12px; height: 12px;
   border-radius: 4px; background: var(--antracit); border: 2px solid var(--bg);
 }

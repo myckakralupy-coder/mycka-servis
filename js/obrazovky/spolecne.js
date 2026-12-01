@@ -37,7 +37,7 @@ export function hlavickaDomu(ctx) {
   return h('header', { class: 'hlava domu' },
     h('div', { class: 'hlava-vnitrek' },
       h('div', { class: 'logo', style: { flex: 1 } },
-        h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, h('img', { src: 'ikony/ikona-192.png', alt: '' })),
+        h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, 'MK'),
         h('div', null,
           h('div', { style: { fontWeight: 800, fontSize: '1.15rem', lineHeight: 1.1 } }, 'Myčka Kralupy',
             // žlutá značka: servisní aplikace, ne Myčka Klub (Michal 1. 12.: „ať se to lehce rozliší“)

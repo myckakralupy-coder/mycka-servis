@@ -123,7 +123,7 @@ function navigace() {
   return h('nav', { class: 'nav', 'aria-label': 'Hlavní nabídka' },
     h('div', { class: 'nav-vnitrek' },
       h('a', { class: 'nav-logo', href: '#/', 'aria-hidden': 'true', tabindex: '-1' },
-        h('span', { class: 'logo-znak' }, h('img', { src: 'ikony/ikona-192.png', alt: '' })), h('span', null, 'Myčka Kralupy')),
+        h('span', { class: 'logo-znak' }, 'MK'), h('span', null, 'Myčka Kralupy')),
       NAV.filter(([, , , vidi]) => vidi()).map(([c, text, ik]) => {
         const aktivni = c === '/' ? akt === '/' : c === '/vice' ? POD_VICE.some((x) => akt.startsWith(x)) : akt.startsWith(c);
         const odznak = ik === 'servis' && pocetHlaseni

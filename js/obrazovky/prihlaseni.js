@@ -3,7 +3,7 @@ import { h, potvrd, vyber } from '../ui.js';
 import { datumPristupu, PLATNOSTI_BRIGADY, denKonce, konecPristupu, okamzikVPraze, dnesISO } from '../logika.js';
 import { nabidkaPrihlaseni } from '../instalace.js';
 
-const logoMycky = () => h('div', { class: 'logo' }, h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, h('img', { src: 'ikony/ikona-192.png', alt: '' })));
+const logoMycky = () => h('div', { class: 'logo' }, h('div', { class: 'logo-znak', 'aria-hidden': 'true' }, 'MK'));
 // Univerzální tlačítko: kdo účet nemá (zaměstnanec, technik, spolumajitel…), požádá; Michal schválí s právy a platností.
 const tlacitkoZadosti = (ctx) => h('div', { class: 'zadost-odkaz' },
   h('span', { class: 'tlumene' }, 'Nemáš účet?'),
