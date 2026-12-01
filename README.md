@@ -10,7 +10,8 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   (výchozí místa, plány a rutina, generuje `npm run sql` z `js/vychozi.js`), `003_storage.sql` (fotky),
   `006_pristupy.sql` (nahlížecí a dočasné přístupy, žádosti o přístup), `007_brigada.sql` (brigáda bez hesla, kódy žádostí),
   `008_delka_brigady.sql` (do kdy chce brigádník být), `009_bot_panelu.sql` (schránka a klíč bota tržeb),
-  `014_zaloha.sql` (záloha všech dat) – 006 a novější doplní změny do běžící databáze.
+  `014_zaloha.sql` (záloha všech dat),
+  `015_flotily.sql` (flotily: útrata z A5, platby z Fio, kdo dluží) – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `supabase/functions/zaloha` – noční záloha celé databáze a fotek na Google Disk a na server webu (viz Záloha a obnova).
@@ -51,6 +52,19 @@ nepovinně `cas`, hlavička `Authorization: Bearer <klíč>`). Klíč vytvoří 
 (ukáže se jen jednou, v databázi je jen otisk) a vloží ho do bota i do GitHubu jako `PANEL_BOT_KLIC`.
 Jistý výsledek se zapíše do Tržeb → Počítadla sám i s obrázkem; nejistá čísla čekají v Počítadlech na kontrolu
 vedle obrázku a co skript nepřečte, přečte telefon jedním klepnutím.
+
+## Flotily (kdo zaplatil a kdo dluží)
+
+Tržby → Flotily ukazuje firmy z A5 (firma = jméno osoby, auto = příjmení), jejich útratu po měsících a platby z účtu Fio.
+Každý den ve 20:00 si databáze (pg_cron, `db/015_flotily.sql`) řekne serveru webu o útratu firemních karet z A5 a zároveň
+stáhne platby z Fio. Server pozná, že ho volá opravdu tahle databáze, podle jednorázové výzvy (`flotily_vyzva`), a data
+zapíše funkcí `flotily_z_a5` – žádný další klíč se nikam nekopíruje. Platby se k firmě přiřadí samy (účet, ze kterého firma
+už platila, název plátce, u zkráceného názvu první slovo); co nejde poznat, přiřadí správce v appce a příště to pozná sama.
+Měsíc je zaplacený, když přišla platba s variabilním symbolem faktury za ten měsíc (1 + rok + měsíc + pořadí, 120261005 =
+říjen 2026); platby bez takového VS pokryjí nejstarší měsíce, stačí útrata po slevě (nastavení, 15 %). Nezaplacený měsíc
+je po splatnosti (21 dní po konci měsíce) dluh. Firmy mimo fakturovanou skupinu (kredit, vouchery) se nefakturují, jde to
+přepnout; překlepy v názvu firmy v A5 jdou sloučit. Když A5 nedovolí serveru číst osoby, firmy jsou z exportu karet
+z A5Web (`flotily_import`).
 
 ## Bankovní účet Fio
 

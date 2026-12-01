@@ -22,7 +22,7 @@ export function rokZAdresy(ctx) {
 
 export const SEKCE_TRZEB = [
   ['', 'Měsíce'], ['naklady', 'Náklady'], ['pocitadla', 'Počítadla'], ['rozdeleni', 'Rozdělení'], ['vycetka', 'Výčetka'], ['banka', 'Banka'],
-  ['srovnani', 'Srovnání'],
+  ['flotily', 'Flotily'], ['srovnani', 'Srovnání'],
 ];
 /** Přepínač sekcí a roku nahoře v Tržbách. */
 export function navigaceTrzeb(aktivni, rok, popisRoku) {

@@ -1,5 +1,6 @@
 // Tržby – jen pro správce (databáze je nikomu jinému nevydá). Sekce: Měsíce (výčetka jako Michalův Excel),
-// Náklady, Rozdělení financí, Výčetka (výčetka do banky a odvozy), Banka (bankovní účet Fio) a Srovnání let.
+// Náklady, Rozdělení financí, Výčetka (výčetka do banky a odvozy), Banka (bankovní účet Fio), Flotily (kdo zaplatil)
+// a Srovnání let.
 // Počítá se v celých korunách; uložené se propíše do Michalových Google tabulek (ty počítají svými vzorci
 // a vrátí, jestli jim vyšlo totéž). Rozpracované počítání se průběžně drží v telefonu, nic se neztratí.
 import { h, panel, potvrd, toast, nahrad } from '../ui.js';
@@ -18,6 +19,7 @@ import { obrazovkaBanky } from './trzby_banka.js';
 import { obrazovkaPocitadel } from './trzby_pocitadla.js';
 import { obrazovkaSrovnani } from './trzby_srovnani.js';
 import { obrazovkaUctu } from './trzby_ucet.js';
+import { obrazovkaFlotil } from './trzby_flotily.js';
 
 export function prazdnyVstup() {
   return {
@@ -61,6 +63,8 @@ export async function obrazovkaTrzby(ctx, parametr) {
   // Michal 1. 12.: záložka Banka je bankovní účet Fio, výčetka a odvozy jsou ve Výčetce (stará adresa „ucet“ vede na Banku).
   if (parametr === 'vycetka') return obrazovkaBanky(ctx);
   if (parametr === 'banka' || parametr === 'ucet') return obrazovkaUctu(ctx);
+  // Michal 1. 12.: flotily – kdo zaplatil a kdo dluží (útrata z A5, platby z Fio)
+  if (parametr === 'flotily') return obrazovkaFlotil(ctx);
   if (parametr === 'pocitadla') return obrazovkaPocitadel(ctx);
   if (parametr === 'srovnani') return obrazovkaSrovnani(ctx);
   return rokTrzeb(ctx);

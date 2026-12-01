@@ -1939,3 +1939,139 @@ export function platnostDo(volba, datum = null, dnes = dnesISO()) {
   const den = volba === 'datum' ? datum : volba in DNY_PLATNOSTI ? pridejDny(dnes, DNY_PLATNOSTI[volba]) : null;
   return volba === 'bez' || !den ? null : okamzikVPraze(den, '23:59');
 }
+
+// ---------- Flotily (Tržby → Flotily, Michal 1. 12.) ----------
+// Útrata firemních karet z A5 po měsících a platby z Fio přiřazené k firmám (db/015_flotily.sql). Firma = jméno osoby
+// v A5, fakturuje se firmám ve fakturované skupině (nebo ručně). Měsíc je zaplacený, když přišla platba s variabilním
+// symbolem faktury za ten měsíc (1 + rok + měsíc + pořadí: 120261005 = říjen 2026). Platby bez takového VS pokryjí
+// nejstarší nezaplacené měsíce, stačí (100 − tolerance) % útraty (faktura bývá po slevě až 15 %). Nezaplacený měsíc
+// je po splatnosti `splatnost_dni` dní po konci měsíce → dluh. Běžící měsíc se ještě nefakturuje.
+/** Měsíc faktury z variabilního symbolu („120261005“ → „2026-10“), jinak null. */
+export function mesicZVs(vs) {
+  const m = /^1(20\d\d)(0[1-9]|1[0-2])\d{2,3}$/.exec(String(vs ?? '').trim());
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+const ymPlus = (ym, n) => {
+  const [r, m] = ym.split('-').map(Number);
+  const d = new Date(Date.UTC(r, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+/** Poslední den splatnosti faktury za měsíc (konec měsíce + dní). */
+export function splatnostFlotily(ym, dni) {
+  return pridejDny(`${ymPlus(ym, 1)}-01`, Number(dni || 0) - 1);
+}
+const NAZEV_VOUCHERY = 'Vouchery';
+/**
+ * Přehled flotil z flotily_data: firmy s měsíci (útrata, platby, stav), dlužníci, nepřiřazené platby.
+ * stav měsíce: zaplaceno | rucne (zaplaceno ručně) | ceka (do splatnosti) | dluzi | nefakturovat | bezi (tento měsíc)
+ */
+export function stavFlotil(data, dnes) {
+  const stav = data?.stav || {};
+  const od = String(stav.od || '').slice(0, 7);
+  const ted = String(dnes).slice(0, 7);
+  const tol = Math.min(50, Math.max(0, Number(stav.tolerance_pct ?? 15))) / 100;
+  const alias = data?.alias || {};
+  const fakturovane = new Set(data?.fakturovane || []);
+  const nastaveni = new Map((data?.firmy || []).map((f) => [f.klic, f]));
+  const kartyPodleOsoby = new Map((data?.karty || []).map((k) => [String(k.osobni).toUpperCase(), k]));
+  const firmy = new Map();
+  const firma = (klic) => {
+    if (!firmy.has(klic)) {
+      firmy.set(klic, { klic, jmena: new Map(), auta: new Set(), skupiny: new Set(), mesice: new Map(), platby: [],
+        fakturovat: fakturovane.has(klic), rucneFakturovat: nastaveni.get(klic)?.fakturovat ?? null, ucty: nastaveni.get(klic)?.ucty || [] });
+    }
+    return firmy.get(klic);
+  };
+  const mesic = (f, ym) => {
+    if (!f.mesice.has(ym)) f.mesice.set(ym, { mesic: ym, utrata: 0, pocet: 0, auta: new Set(), platby: [], stav: null, zaplaceno: 0 });
+    return f.mesice.get(ym);
+  };
+  const nezname = { osob: new Set(), utrata: 0 };
+  for (const u of data?.utrata || []) {
+    const ym = String(u.mesic).slice(0, 7);
+    const k = kartyPodleOsoby.get(String(u.osobni).toUpperCase());
+    if (!k?.klic) { if (ym < ted) { nezname.osob.add(u.osobni); nezname.utrata += Number(u.castka) || 0; } continue; }
+    const f = firma(k.klic);
+    f.jmena.set(k.firma, (f.jmena.get(k.firma) || 0) + 1);
+    if (k.skupina) f.skupiny.add(k.skupina);
+    const m = mesic(f, ym);
+    m.utrata += Number(u.castka) || 0;
+    m.pocet += Number(u.pocet) || 0;
+    m.auta.add(k.spz || k.osobni);
+    f.auta.add(k.osobni);
+  }
+  const neprirazene = [];
+  for (const p of data?.platby || []) {
+    const castka = Number(p.castka) || 0;
+    const platba = { ...p, castka, mesicVs: mesicZVs(p.vs) };
+    if (!p.prirazeno) { neprirazene.push(platba); continue; }
+    if (!p.firma) continue; // ručně „není od flotily“
+    const klic = alias[p.firma] || p.firma;
+    firma(klic).platby.push(platba);
+  }
+  const rucne = new Map((data?.mesice || []).map((m) => [`${alias[m.firma] || m.firma}|${String(m.mesic).slice(0, 7)}`, m]));
+
+  const vysledek = [];
+  for (const f of firmy.values()) {
+    // platby s VS faktury jdou rovnou k měsíci, ostatní do společné hromádky
+    let hromadka = 0;
+    for (const p of [...f.platby].sort((a, b) => String(a.datum).localeCompare(String(b.datum)))) {
+      if (p.mesicVs && p.mesicVs >= od && p.mesicVs < ted) {
+        const m = mesic(f, p.mesicVs);
+        m.platby.push(p);
+        m.zaplaceno += p.castka;
+      } else if (!p.mesicVs || p.mesicVs >= ted) hromadka += p.castka;
+    }
+    const mesice = [...f.mesice.values()].filter((m) => m.mesic >= od).sort((a, b) => a.mesic.localeCompare(b.mesic));
+    let dluh = 0;
+    let ceka = 0;
+    for (const m of mesice) {
+      const r = rucne.get(`${f.klic}|${m.mesic}`);
+      m.splatnost = splatnostFlotily(m.mesic, stav.splatnost_dni ?? 21);
+      m.poznamka = r?.poznamka || null;
+      if (m.mesic >= ted) m.stav = 'bezi';
+      else if (r?.stav === 'nefakturovat') m.stav = 'nefakturovat';
+      else if (r?.stav === 'zaplaceno') m.stav = 'rucne';
+      else if (m.platby.length) m.stav = 'zaplaceno';
+      else if (m.utrata <= 0) m.stav = 'nefakturovat';
+      else {
+        const treba = Math.round(m.utrata * (1 - tol));
+        if (hromadka >= treba - 1) {
+          hromadka -= treba;
+          m.stav = 'zaplaceno';
+          m.zHromadky = true;
+        } else m.stav = String(dnes) > m.splatnost ? 'dluzi' : 'ceka';
+      }
+      if (m.stav === 'dluzi') dluh += m.utrata;
+      if (m.stav === 'ceka') ceka += m.utrata;
+      m.auta = m.auta.size;
+    }
+    const jmeno = f.klic === 'vouchery' ? NAZEV_VOUCHERY
+      : [...f.jmena.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || f.platby[0]?.nazev || f.klic;
+    const posledni = [...f.platby].sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0] || null;
+    vysledek.push({
+      klic: f.klic, jmeno, aut: f.auta.size, skupiny: [...f.skupiny], fakturovat: f.fakturovat, rucneFakturovat: f.rucneFakturovat,
+      ucty: f.ucty, mesice, platby: f.platby, posledniPlatba: posledni,
+      dluh: Math.round(dluh * 100) / 100, ceka: Math.round(ceka * 100) / 100,
+      mesicuDluh: mesice.filter((m) => m.stav === 'dluzi').length,
+      stav: !f.fakturovat ? 'nefakturuje' : dluh > 0 ? 'dluzi' : ceka > 0 ? 'ceka' : 'ok',
+      utrataCelkem: mesice.reduce((a, m) => a + (m.stav === 'bezi' ? 0 : m.utrata), 0),
+    });
+  }
+  const poradi = { dluzi: 0, ceka: 1, ok: 2, nefakturuje: 3 };
+  vysledek.sort((a, b) => poradi[a.stav] - poradi[b.stav] || b.dluh - a.dluh || b.ceka - a.ceka || b.utrataCelkem - a.utrataCelkem || a.jmeno.localeCompare(b.jmeno, 'cs'));
+  const fakt = vysledek.filter((f) => f.fakturovat);
+  return {
+    firmy: vysledek,
+    dluznici: fakt.filter((f) => f.stav === 'dluzi'),
+    dluh: fakt.reduce((a, f) => a + f.dluh, 0),
+    cekaji: fakt.filter((f) => f.stav === 'ceka'),
+    ceka: fakt.reduce((a, f) => a + f.ceka, 0),
+    cekajicich: fakt.filter((f) => f.ceka > 0).length,
+    zaplatili: fakt.filter((f) => f.stav === 'ok' && f.mesice.some((m) => m.stav === 'zaplaceno' || m.stav === 'rucne')),
+    // nepřiřazené platby: nejdřív ty s VS faktury flotile (skoro jistě od firmy), pak ostatní
+    neprirazene: neprirazene.sort((a, b) => (b.mesicVs ? 1 : 0) - (a.mesicVs ? 1 : 0) || String(b.datum).localeCompare(String(a.datum))),
+    nezname: { osob: nezname.osob.size, utrata: Math.round(nezname.utrata) },
+    od, ted,
+  };
+}

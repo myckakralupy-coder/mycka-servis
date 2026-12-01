@@ -5,6 +5,7 @@ import { spojPanely, spojCteni } from '../js/cteni_panelu.js';
 import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H, jeNocniKlid } from '../js/logika.js';
 import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny, rysyPocasiDne, jeSvatek, jeVolno, velikonoce } from '../js/logika.js';
 import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
+import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -333,6 +334,73 @@ over('zůstatek k dni', [zustatekKDni(zustatkyUctu, '2026-11-30'), zustatekKDni(
 over('popis pohybu: protiúčet, typ, zpráva, VS', popisPohybu({ nazev_protiuctu: 'ČEZ', typ: 'Bezhotovostní platba', zprava: 'Záloha elektřina', protiucet: '123/0800', vs: '77' }),
   { nazev: 'ČEZ', podrobnosti: 'Záloha elektřina · Bezhotovostní platba · účet 123/0800 · VS 77' });
 over('popis pohybu bez protiúčtu: typ a zpráva', popisPohybu({ typ: 'Platba kartou', zprava: 'Nákup: MAKRO', komentar: 'Nákup: MAKRO' }), { nazev: 'Platba kartou', podrobnosti: 'Nákup: MAKRO' });
+
+
+// ---------- Flotily: kdo zaplatil a kdo dluží ----------
+over('VS faktury → měsíc', mesicZVs('120261005'), '2026-10');
+over('VS faktury s mezerou', mesicZVs(' 120260814 '), '2026-08');
+over('jiný VS není faktura', [mesicZVs('17757100'), mesicZVs(null), mesicZVs('120261305')], [null, null, null]);
+over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2026-11-21');
+{
+  const data = {
+    stav: { od: '2026-09-01', splatnost_dni: 21, tolerance_pct: 15 },
+    karty: [
+      { osobni: 'A1', firma: 'Synthos Kralupy a.s.', spz: '4SE 65-33', skupina: 'Firemní flotily fakturované no limit', klic: 'synthos kralupy' },
+      { osobni: 'A2', firma: 'Synthos Kralupy a.s.', spz: '3SN 43-35', skupina: 'Firemní flotily fakturované no limit', klic: 'synthos kralupy' },
+      { osobni: 'B1', firma: 'KREDAZ s.r.o.', spz: '1', skupina: 'Firemní flotily fakturované no limit', klic: 'kredaz' },
+      { osobni: 'C1', firma: 'VEN s.r.o.', spz: '5SH 6946', skupina: 'Firemní flotily fakturované no limit', klic: 'ven' },
+      { osobni: 'V1', firma: 'Voucher 11', spz: '11', skupina: 'Firemní flotily fakturované no limit', klic: 'vouchery' },
+    ],
+    utrata: [
+      { osobni: 'A1', mesic: '2026-09-01', castka: 1500, pocet: 10 }, { osobni: 'A2', mesic: '2026-09-01', castka: 500, pocet: 3 },
+      { osobni: 'A1', mesic: '2026-10-01', castka: 2000, pocet: 12 }, { osobni: 'A1', mesic: '2026-11-01', castka: 900, pocet: 6 },
+      { osobni: 'A1', mesic: '2026-12-01', castka: 100, pocet: 1 },
+      { osobni: 'B1', mesic: '2026-09-01', castka: 140, pocet: 1 }, { osobni: 'B1', mesic: '2026-10-01', castka: 140, pocet: 1 },
+      { osobni: 'C1', mesic: '2026-10-01', castka: 1000, pocet: 7 },
+      { osobni: 'V1', mesic: '2026-10-01', castka: 220, pocet: 1 },
+      { osobni: 'X9', mesic: '2026-10-01', castka: 300, pocet: 2 },
+    ],
+    fakturovane: ['synthos kralupy', 'kredaz', 'ven'],
+    firmy: [{ klic: 'vouchery', fakturovat: false, ucty: [] }],
+    alias: {},
+    platby: [
+      { id: 1, datum: '2026-10-16', castka: 1746, vs: '120260917', firma: 'synthos kralupy', prirazeno: true },
+      { id: 2, datum: '2026-11-18', castka: 2016, vs: '120261017', firma: 'synthos kralupy', prirazeno: true },
+      { id: 3, datum: '2026-10-05', castka: 126, vs: '120260910', firma: 'kredaz', prirazeno: true },
+      { id: 4, datum: '2026-09-15', castka: 2079, vs: '120260814', firma: 'synthos kralupy', prirazeno: true },
+      { id: 5, datum: '2026-11-20', castka: 860, vs: null, firma: 'ven', prirazeno: true },
+      { id: 6, datum: '2026-11-15', castka: 135, vs: '120261001', firma: null, prirazeno: false },
+      { id: 7, datum: '2026-11-16', castka: 999, vs: '17757100', firma: null, prirazeno: false },
+      { id: 8, datum: '2026-11-17', castka: 50, vs: null, firma: null, prirazeno: true, rucne: true },
+    ],
+    mesice: [],
+  };
+  let s = stavFlotil(data, '2026-12-01');
+  const f = (k) => s.firmy.find((x) => x.klic === k);
+  const st = (k) => f(k).mesice.map((m) => `${m.mesic}:${m.stav}`);
+  over('Synthos: září a říjen zaplacené podle VS, listopad čeká, prosinec běží', st('synthos kralupy'), ['2026-09:zaplaceno', '2026-10:zaplaceno', '2026-11:ceka', '2026-12:bezi']);
+  over('Synthos: 2 auta, jméno z A5', [f('synthos kralupy').aut, f('synthos kralupy').jmeno, f('synthos kralupy').stav], [2, 'Synthos Kralupy a.s.', 'ceka']);
+  over('starší faktura (srpen) se nepočítá', f('synthos kralupy').mesice.some((m) => m.mesic === '2026-08'), false);
+  over('KREDAZ: září zaplacené, říjen po splatnosti', st('kredaz'), ['2026-09:zaplaceno', '2026-10:dluzi']);
+  over('KREDAZ dluží 140 Kč', [f('kredaz').stav, f('kredaz').dluh, f('kredaz').mesicuDluh], ['dluzi', 140, 1]);
+  over('VEN: platba bez VS pokryje říjen (po slevě)', st('ven'), ['2026-10:zaplaceno']);
+  over('vouchery se nefakturují', [f('vouchery').stav, f('vouchery').jmeno], ['nefakturuje', 'Vouchery']);
+  over('dlužníci a součty', [s.dluznici.map((x) => x.klic), s.dluh, s.cekaji.map((x) => x.klic), s.ceka], [['kredaz'], 140, ['synthos kralupy'], 900]);
+  over('neznámé osoby', s.nezname, { osob: 1, utrata: 300 });
+  over('nepřiřazené: nejdřív s VS faktury, „není od flotily“ ne', s.neprirazene.map((p) => p.id), [6, 7]);
+  over('pořadí: dlužník první', s.firmy.map((x) => x.klic), ['kredaz', 'synthos kralupy', 'ven', 'vouchery']);
+  // ručně zaplaceno a po splatnosti
+  s = stavFlotil({ ...data, mesice: [{ firma: 'kredaz', mesic: '2026-10-01', stav: 'zaplaceno', poznamka: 'hotově' }] }, '2026-12-01');
+  over('ručně zaplacený měsíc', s.firmy.find((x) => x.klic === 'kredaz').mesice.map((m) => m.stav), ['zaplaceno', 'rucne']);
+  s = stavFlotil(data, '2026-12-22');
+  over('po 21. prosinci je listopad dluh', s.firmy.find((x) => x.klic === 'synthos kralupy').mesice.map((m) => m.stav), ['zaplaceno', 'zaplaceno', 'dluzi', 'bezi']);
+  // VEN zaplatil málo (bez VS): měsíc dál dluží
+  s = stavFlotil({ ...data, platby: data.platby.map((p) => (p.id === 5 ? { ...p, castka: 500 } : p)) }, '2026-12-01');
+  over('platba pod 85 % útraty nestačí', s.firmy.find((x) => x.klic === 'ven').mesice.map((m) => m.stav), ['dluzi']);
+  // sloučená firma: platba na překlep jde k hlavní
+  s = stavFlotil({ ...data, alias: { 'kredaz sro': 'kredaz' }, platby: [...data.platby, { id: 9, datum: '2026-11-20', castka: 126, vs: '120261009', firma: 'kredaz sro', prirazeno: true }] }, '2026-12-01');
+  over('platba sloučené firmy', s.firmy.find((x) => x.klic === 'kredaz').mesice.map((m) => m.stav), ['zaplaceno', 'zaplaceno']);
+}
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

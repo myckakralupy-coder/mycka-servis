@@ -111,6 +111,39 @@ async function nactiProvoz() {
 // =====================================================================
 // Ostrý provoz – Supabase
 // =====================================================================
+/** Vymyšlené flotily pro ukázku (Tržby → Flotily). */
+function ukazkaFlotil(dnes) {
+  const ym = (n) => { const d = new Date(Date.UTC(+dnes.slice(0, 4), +dnes.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 10); };
+  const vs = (n, i) => `1${ym(n).slice(0, 4)}${ym(n).slice(5, 7)}${String(i).padStart(2, '0')}`;
+  const skupina = 'Firemní flotily fakturované no limit';
+  const karty = [
+    { osobni: 'U1', karta: '1001', firma: 'Doprava Vltava s.r.o.', spz: '1AB 2345', skupina, klic: 'doprava vltava' },
+    { osobni: 'U2', karta: '1002', firma: 'Doprava Vltava s.r.o.', spz: '2CD 6789', skupina, klic: 'doprava vltava' },
+    { osobni: 'U3', karta: '1003', firma: 'Stavby Kralupy a.s.', spz: '3EF 1111', skupina, klic: 'stavby kralupy' },
+    { osobni: 'U4', karta: '1004', firma: 'Pekárna U Mostu', spz: '4GH 2222', skupina, klic: 'pekarna u mostu' },
+  ];
+  const utrata = [];
+  for (const n of [-3, -2, -1, 0]) {
+    utrata.push({ osobni: 'U1', mesic: ym(n), castka: 2400 + n * 100, pocet: 16 }, { osobni: 'U2', mesic: ym(n), castka: 900, pocet: 6 },
+      { osobni: 'U3', mesic: ym(n), castka: 1200, pocet: 8 }, { osobni: 'U4', mesic: ym(n), castka: 360, pocet: 3 });
+  }
+  const den = (n, d) => `${ym(n).slice(0, 8)}${String(d).padStart(2, '0')}`;
+  const platby = [
+    { id: 1, datum: den(-2, 16), castka: 2790, vs: vs(-3, 1), nazev: 'DOPRAVA VLTAVA S.R.', firma: 'doprava vltava', prirazeno: true },
+    { id: 2, datum: den(-1, 16), castka: 2880, vs: vs(-2, 1), nazev: 'DOPRAVA VLTAVA S.R.', firma: 'doprava vltava', prirazeno: true },
+    { id: 3, datum: den(-2, 15), castka: 1080, vs: vs(-3, 2), nazev: 'STAVBY KRALUPY A.S.', firma: 'stavby kralupy', prirazeno: true },
+    { id: 4, datum: den(-1, 18), castka: 324, vs: vs(-3, 3), nazev: 'Pekárna U Mostu', firma: 'pekarna u mostu', prirazeno: true },
+    { id: 5, datum: den(-1, 18), castka: 324, vs: vs(-2, 3), nazev: 'Pekárna U Mostu', firma: 'pekarna u mostu', prirazeno: true },
+    { id: 6, datum: den(0, 1), castka: 324, vs: vs(-1, 3), nazev: 'Pekárna U Mostu', firma: 'pekarna u mostu', prirazeno: true },
+    { id: 7, datum: den(-1, 20), castka: 135, vs: vs(-2, 9), nazev: 'NOVAK JAN', firma: null, prirazeno: false },
+  ];
+  const ted = new Date().toISOString();
+  return {
+    stav: { od: ym(-3), splatnost_dni: 21, tolerance_pct: 15, a5_stazeno: ted, fio_stazeno: ted, osoby: 'ok', fio_pripojeno: true },
+    karty, utrata, platby, fakturovane: ['doprava vltava', 'stavby kralupy', 'pekarna u mostu'], firmy: [], alias: {}, mesice: [],
+  };
+}
+
 function supabaseData({ url, klic }) {
   const sb = klient(url, klic);
   const d = { rezim: 'supabase', ja: nacti('mycka.ja') };
@@ -702,6 +735,16 @@ function supabaseData({ url, klic }) {
   d.zalohujTed = () => sb.funkce('zaloha', { akce: 'zalohuj' });
   d.pripojDiskZalohy = (url) => sb.funkce('zaloha', { akce: 'pripojit_disk', url });
   d.odpojDiskZalohy = () => sb.funkce('zaloha', { akce: 'odpojit_disk' });
+  // Flotily (Michal 1. 12.): útrata firemních karet z A5 (posílá server webu ve 20:00) a platby z Fio přiřazené k firmám.
+  // Databáze vydá všechno najednou (správce a náhled tržeb), kdo zaplatil, spočítá logika.js (stavFlotil).
+  d.flotily = () => cti('flotily', () => sb.rpc('flotily_data'));
+  d.flotilyStahni = () => sb.rpc('flotily_stahni');
+  d.flotilyPriradPlatbu = (pohyb, firma, auto = false) => sb.rpc('flotily_prirad_platbu', { p_pohyb: pohyb, p_firma: firma, p_auto: auto });
+  d.flotilyMesic = (firma, mesic, stav, poznamka = null) => sb.rpc('flotily_mesic', { p_firma: firma, p_mesic: mesic, p_stav: stav, p_poznamka: poznamka });
+  d.flotilyFakturovat = (firma, ano) => sb.rpc('flotily_fakturovat', { p_firma: firma, p_ano: ano });
+  d.flotilySloucit = (klic, hlavni) => sb.rpc('flotily_sloucit', { p_klic: klic, p_hlavni: hlavni });
+  d.flotilyNastav = ({ od = null, splatnost_dni = null, tolerance_pct = null } = {}) =>
+    sb.rpc('flotily_nastav', { p_od: od, p_splatnost_dni: splatnost_dni, p_tolerance_pct: tolerance_pct });
 
   // ---------- Zápisy ----------
   d.ulozOdecty = (radky) => zapis('ulozOdecty', radky);
@@ -1649,6 +1692,12 @@ function ukazkaData(config) {
   d.zalohujTed = async () => { jenSpravce(); return { ok: true, ukazka: true }; };
   d.pripojDiskZalohy = async () => { jenSpravce(); chyba('V ukázce se Google Disk nepřipojuje – v ostré appce ano.'); };
   d.odpojDiskZalohy = async () => { jenSpravce(); chyba('V ukázce se Disk neodpojuje.'); };
+  // Flotily v ukázce: tři vymyšlené firmy za poslední tři měsíce (jedna dluží, jedna čeká, jedna zaplatila).
+  d.flotily = async () => { cteTrzby(); return ukazkaFlotil(dnesISO()); };
+  d.flotilyStahni = async () => { jenSpravce(); return { ok: true, ukazka: true }; };
+  for (const k of ['flotilyPriradPlatbu', 'flotilyMesic', 'flotilyFakturovat', 'flotilySloucit', 'flotilyNastav']) {
+    d[k] = async () => { jenSpravce(); chyba('V ukázce se flotily nemění – ukazuji vymyšlené firmy.'); };
+  }
   d.panelOdecty = async () => { cteTrzby(); return [...st.panelOdecty].sort((a, b) => (a.cas < b.cas ? 1 : -1)); };
   d.ulozPanelOdecet = async (o) => {
     jenSpravce();
