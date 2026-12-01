@@ -9,10 +9,11 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `db/` – databáze: `001_schema.sql` (tabulky, pravidla přístupu, výpočty), `002_data.sql`
   (výchozí místa, plány a rutina, generuje `npm run sql` z `js/vychozi.js`), `003_storage.sql` (fotky),
   `006_pristupy.sql` (nahlížecí a dočasné přístupy, žádosti o přístup), `007_brigada.sql` (brigáda bez hesla, kódy žádostí),
-  `008_delka_brigady.sql` (do kdy chce brigádník být), `009_bot_panelu.sql` (schránka a klíč bota tržeb)
-  – 006 až 009 doplní změny do běžící databáze.
+  `008_delka_brigady.sql` (do kdy chce brigádník být), `009_bot_panelu.sql` (schránka a klíč bota tržeb),
+  `014_zaloha.sql` (záloha všech dat) – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
+- `supabase/functions/zaloha` – noční záloha celé databáze a fotek na Google Disk a na server webu (viz Záloha a obnova).
 - `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
   dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
 - `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
@@ -60,6 +61,37 @@ prodlužováním) a vloží v appce. Funkce ho ověří u Fio a uloží do Supab
 Stahuje se při otevření Účtu (je-li poslední stažení starší než hodinu) a dvakrát denně samo (pg_cron, `db/013_ucet_fio.sql`).
 Ukládá se zůstatek na konci každého staženého dne, takže zůstatek k dni je přesný a chybějící dny jsou poznat.
 Fio pustí bez odemčení jen 90 dní zpět; starší historie jde stáhnout 10 minut po odemčení zámku u tokenu.
+
+## Záloha a obnova
+
+Supabase na bezplatném tarifu nezálohuje, proto se zálohuje sama appka (`db/014_zaloha.sql`, funkce `zaloha`).
+Každou noc (pg_cron, 2:17 UTC) a tlačítkem ve Správě → Nastavení → 💾 Záloha dat vezme celou databázi
+(všechny tabulky, účty přihlášení bez hesel, seznam souborů v úložišti) jako jeden soubor
+`mycka-zaloha-RRRR-MM-DD-HHMM.json.gz` a pošle ho:
+
+- na **Google Disk** účtu myckakralupy@gmail.com: skript `google/zaloha.gs.txt` nasazený jako webová aplikace
+  (Spustit jako: já, Přístup: kdokoli). Adresu vloží správce v appce, funkce si od skriptu jednou vyzvedne klíč
+  (vyrobí ho skript, pak ho už nikomu nevydá) a uloží adresu i klíč do Supabase Vault. Na Disku ve složce
+  „Myčka – zálohy“ drží 30 dní dokola (starší jdou do koše, nejnovějších 5 zůstane vždycky), fotky ve stejných
+  složkách jako v appce (posílají se jen nové a změněné). Když záloha 48 hodin nepřijde, skript pošle e-mail.
+- na **server webu** (Cloudflare), pokud ho nová verze serveru přijímá.
+
+Hesla, tokeny a obsah trezoru (token Fio, klíč webu, klíč Disku) v záloze nejsou. Stav poslední zálohy vidí
+správce v appce.
+
+Obnova do čisté databáze (třeba nový projekt Supabase):
+
+1. Pustit migrace `db/001_schema.sql` … `db/014_zaloha.sql` (a novější) v pořadí.
+2. `node scripts/obnova_zalohy.mjs mycka-zaloha-….json.gz` → složka `obnova-…` s `1_tabulky.sql`,
+   `2_uzivatele.sql` a `souhrn.txt`.
+3. V Supabase (SQL Editor, vlastník databáze) pustit `1_tabulky.sql` (bloky jdou pustit i po částech), pak
+   `2_uzivatele.sql` (účty bez hesel).
+4. Fotky: složku `fotky` ze zálohy na Disku nahrát do úložiště (bucket `fotky`) se stejnými cestami.
+5. Správci nastavit heslo (Authentication → Users), ostatním dá nové heslo správce v appce (Správa → Lidé).
+6. Znovu vložit klíče: token Fio, připojit Google Disk, klíč webu, klíč bota tržeb; nasadit funkce
+   `supabase/functions/*` a upravit `config.js`.
+
+Obnovu testuje `test/test_db.mjs`: záloha se nahraje do čisté databáze po migracích a porovná se obsah všech tabulek.
 
 ## Odhad provozu podle počasí
 

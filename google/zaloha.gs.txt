@@ -1,0 +1,257 @@
+/**
+ * Záloha servisní aplikace Myčka Kralupy na Google Disk.
+ *
+ * Vlož celý tenhle kód do nového projektu na script.google.com (v účtu, na jehož Disk se má zálohovat)
+ * a nasaď ho jako webovou aplikaci (Spustit jako: já, Přístup: kdokoli). Adresu webové aplikace vlož v appce:
+ * Správa → Záloha dat → Připojit Google Disk. Appka si od skriptu jednou vyzvedne tajný klíč. Klíč vyrobí skript
+ * sám a nikomu dalšímu ho už nevydá. Pak sem každou noc posílá:
+ *  - zálohu celé databáze (soubor mycka-zaloha-RRRR-MM-DD-HHMM.json.gz) do složky „Myčka – zálohy“,
+ *  - nové fotky z úložiště appky do podsložek se stejnými názvy jako v appce (fotky/zavady/…).
+ * Dokola drží zálohy posledních 30 dní (Michal: „udržovat měsíc a starší mazat“). Starší dá do koše na Disku,
+ * Google je z koše smaže po dalších 30 dnech. Fotky, které z appky zmizely, dá do koše po 30 dnech taky.
+ * Když záloha 48 hodin nepřijde, pošle e-mail majiteli účtu (kontroluje každých 6 hodin).
+ * Odpojení: v editoru nahoře vyber funkci „odpojit“ a dej Spustit; pak jde Disk v appce připojit znovu.
+ */
+const SLOZKA = 'Myčka – zálohy';
+const DNI = 30;
+const HLIDAT_HODIN = 48;
+const NAZEV = /^mycka-zaloha-(\d{4}-\d{2}-\d{2})-(\d{4})\.json\.gz$/;
+const PRIPOJIT_ZNOVU_MIN = 15; // klíč jde vyzvednout znovu jen chvíli po prvním připojení (kdyby se odpověď ztratila)
+
+const vlastnosti = () => PropertiesService.getScriptProperties();
+const vystup = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+
+function doGet() {
+  return vystup({ ok: true, aplikace: 'mycka-zaloha', pripojeno: !!vlastnosti().getProperty('KLIC') });
+}
+
+function doPost(e) {
+  let b;
+  try {
+    b = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return vystup({ ok: false, chyba: 'Čekám JSON.' });
+  }
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(60000)) return vystup({ ok: false, chyba: 'Skript je zrovna zaneprázdněný, zkus to za chvíli.' });
+  try {
+    if (b.akce === 'pripojit') return vystup(pripojit());
+    const klic = vlastnosti().getProperty('KLIC');
+    if (!klic || typeof b.klic !== 'string' || b.klic !== klic) return vystup({ ok: false, chyba: 'Neplatný klíč.' });
+    if (b.akce === 'zaloha') return vystup(ulozZalohu(b));
+    if (b.akce === 'chybi') return vystup(chybiFotky(b));
+    if (b.akce === 'fotky') return vystup(ulozFotky(b));
+    if (b.akce === 'stav') return vystup(stav());
+    return vystup({ ok: false, chyba: 'Neznámá akce.' });
+  } catch (err) {
+    return vystup({ ok: false, chyba: String((err && err.message) || err) });
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+// Připojení: vyrobí tajný klíč a vydá ho (jen poprvé, nebo do 15 minut po prvním vydání), zapne hlídání.
+function pripojit() {
+  const p = vlastnosti();
+  let klic = p.getProperty('KLIC');
+  const vydan = Number(p.getProperty('KLIC_VYDAN') || 0);
+  if (klic && Date.now() - vydan > PRIPOJIT_ZNOVU_MIN * 60000) {
+    return { ok: false, chyba: 'Skript už je k appce připojený. Pro nové připojení spusť v editoru skriptu funkci „odpojit“.' };
+  }
+  if (!klic) {
+    klic = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    p.setProperties({ KLIC: klic, KLIC_VYDAN: String(Date.now()) });
+  }
+  nastavHlidani();
+  return { ok: true, klic, slozka: slozkaZaloh().getUrl(), ucet: Session.getEffectiveUser().getEmail() };
+}
+
+// Spustit ručně v editoru: zapomene klíč, appka se pak musí připojit znovu.
+function odpojit() {
+  const p = vlastnosti();
+  p.deleteProperty('KLIC');
+  p.deleteProperty('KLIC_VYDAN');
+}
+
+function slozkaZaloh() {
+  const p = vlastnosti();
+  const id = p.getProperty('SLOZKA_ID');
+  if (id) {
+    try {
+      const f = DriveApp.getFolderById(id);
+      if (!f.isTrashed()) return f;
+    } catch (err) {
+      // složka zmizela, založí se znovu
+    }
+  }
+  let f = null;
+  const it = DriveApp.getFoldersByName(SLOZKA);
+  while (!f && it.hasNext()) {
+    const x = it.next();
+    if (!x.isTrashed()) f = x;
+  }
+  if (!f) f = DriveApp.createFolder(SLOZKA);
+  p.setProperty('SLOZKA_ID', f.getId());
+  return f;
+}
+
+const hex = (bajty) => bajty.map((x) => ((x + 256) % 256).toString(16).padStart(2, '0')).join('');
+
+function ulozZalohu(b) {
+  const nazev = String(b.nazev || '');
+  if (!NAZEV.test(nazev)) throw new Error('Špatný název zálohy.');
+  const bajty = Utilities.base64Decode(String(b.data || ''));
+  if (!bajty.length) throw new Error('Záloha je prázdná.');
+  if (b.velikost && bajty.length !== Number(b.velikost)) throw new Error('Záloha nedorazila celá.');
+  if (b.sha256 && hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bajty)) !== String(b.sha256)) {
+    throw new Error('Záloha dorazila poškozená (nesedí kontrolní součet).');
+  }
+  const slozka = slozkaZaloh();
+  // stejný název = stejná záloha poslaná znovu
+  const stejne = slozka.getFilesByName(nazev);
+  while (stejne.hasNext()) stejne.next().setTrashed(true);
+  const soubor = slozka.createFile(Utilities.newBlob(bajty, 'application/gzip', nazev));
+  if (b.popis) soubor.setDescription(String(b.popis).slice(0, 500));
+  vlastnosti().setProperties({ POSLEDNI: String(Date.now()), VAROVANO: '0' });
+  const doKose = promaz(slozka);
+  return { ok: true, id: soubor.getId(), velikost: soubor.getSize(), slozka: slozka.getUrl(), doKose, ucet: Session.getEffectiveUser().getEmail() };
+}
+
+// Dokola: zálohy starší než 30 dní jdou do koše. Nejnovějších 5 zůstane vždycky (kdyby se zálohy na čas zastavily).
+function promaz(slozka) {
+  const zalohy = [];
+  const it = slozka.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    const m = NAZEV.exec(f.getName());
+    if (m) zalohy.push({ f, den: m[1], kdy: m[1] + m[2] });
+  }
+  zalohy.sort((a, b) => (a.kdy < b.kdy ? 1 : a.kdy > b.kdy ? -1 : 0)); // nejnovější první
+  const hranice = Utilities.formatDate(new Date(Date.now() - DNI * 864e5), 'Europe/Prague', 'yyyy-MM-dd');
+  let doKose = 0;
+  zalohy.forEach((z, i) => {
+    if (i >= 5 && z.den < hranice) {
+      z.f.setTrashed(true);
+      doKose++;
+    }
+  });
+  return doKose;
+}
+
+// Soubory z úložiště appky (fotky) leží na Disku ve stejných složkách jako v appce: „Myčka – zálohy/fotky/zavady/…“.
+// Projde podsložky hlavní složky (zálohy databáze v ní samotné vynechá): cesta → soubor na Disku.
+function souboryNaDisku() {
+  const mapa = {};
+  const projdi = (slozka, predpona) => {
+    const fs = slozka.getFiles();
+    while (fs.hasNext()) {
+      const f = fs.next();
+      mapa[predpona + f.getName()] = f;
+    }
+    const ds = slozka.getFolders();
+    while (ds.hasNext()) {
+      const d = ds.next();
+      projdi(d, predpona + d.getName() + '/');
+    }
+  };
+  const ds = slozkaZaloh().getFolders();
+  while (ds.hasNext()) {
+    const d = ds.next();
+    projdi(d, d.getName() + '/');
+  }
+  return mapa;
+}
+
+function slozkaPro(cesta) {
+  const casti = cesta.split('/');
+  casti.pop();
+  let s = slozkaZaloh();
+  casti.forEach((c) => {
+    const it = s.getFoldersByName(c);
+    s = it.hasNext() ? it.next() : s.createFolder(c);
+  });
+  return s;
+}
+
+// Které soubory na Disku chybí (nebo mají jinou verzi): soubory = [{ n: 'fotky/zavady/x.jpg', v: 'etag' }] jsou všechny
+// soubory, které appka teď má. Soubor, který z appky zmizel, si skript poznačí a po 30 dnech ho dá do koše.
+const ZMIZEL = '\nzmizel z appky ';
+const cestaOk = (n) => typeof n === 'string' && n.length > 0 && n.length <= 500 && n.indexOf('/') > 0 && n.split('/').every((c) => c && c !== '.' && c !== '..');
+function chybiFotky(b) {
+  const seznam = (Array.isArray(b.soubory) ? b.soubory : []).filter((s) => s && cestaOk(s.n));
+  const vAppce = {};
+  seznam.forEach((s) => {
+    vAppce[s.n] = String(s.v || '');
+  });
+  const naDisku = souboryNaDisku();
+  let doKose = 0;
+  Object.keys(naDisku).forEach((n) => {
+    if (n in vAppce || !seznam.length) return;
+    const f = naDisku[n];
+    const popis = f.getDescription() || '';
+    const i = popis.indexOf(ZMIZEL);
+    if (i < 0) f.setDescription(popis + ZMIZEL + Date.now());
+    else if (Date.now() - Number(popis.slice(i + ZMIZEL.length)) > DNI * 864e5) {
+      f.setTrashed(true);
+      doKose++;
+    }
+  });
+  const chybi = seznam.filter((s) => !(s.n in naDisku) || (naDisku[s.n].getDescription() || '') !== vAppce[s.n]).map((s) => s.n);
+  return { ok: true, chybi, mam: Object.keys(naDisku).length, doKose };
+}
+
+// Uloží soubory: soubory = [{ n, v, typ, data (base64) }]. Starší verze stejného souboru jde do koše.
+function ulozFotky(b) {
+  let ulozeno = 0;
+  (Array.isArray(b.soubory) ? b.soubory : []).forEach((s) => {
+    if (!s || !cestaOk(s.n)) return;
+    const slozka = slozkaPro(s.n);
+    const jmeno = s.n.split('/').pop();
+    const stare = slozka.getFilesByName(jmeno);
+    while (stare.hasNext()) stare.next().setTrashed(true);
+    const f = slozka.createFile(Utilities.newBlob(Utilities.base64Decode(String(s.data || '')), String(s.typ || 'application/octet-stream'), jmeno));
+    f.setDescription(String(s.v || ''));
+    ulozeno++;
+  });
+  return { ok: true, ulozeno };
+}
+
+function stav() {
+  const slozka = slozkaZaloh();
+  let pocet = 0;
+  let posledni = '';
+  const it = slozka.getFiles();
+  while (it.hasNext()) {
+    const n = it.next().getName();
+    if (NAZEV.test(n)) {
+      pocet++;
+      if (n > posledni) posledni = n;
+    }
+  }
+  return { ok: true, zaloh: pocet, posledni, slozka: slozka.getUrl(), ucet: Session.getEffectiveUser().getEmail() };
+}
+
+function nastavHlidani() {
+  ScriptApp.getProjectTriggers().forEach((t) => {
+    if (t.getHandlerFunction() === 'hlidej') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('hlidej').timeBased().everyHours(6).create();
+}
+
+// Každých 6 hodin: když 48 hodin nepřišla záloha, pošle e-mail (nejvýš jednou za den).
+function hlidej() {
+  const p = vlastnosti();
+  if (!p.getProperty('KLIC')) return;
+  const posledni = Number(p.getProperty('POSLEDNI') || p.getProperty('KLIC_VYDAN') || 0);
+  if (!posledni || Date.now() - posledni < HLIDAT_HODIN * 3600000) return;
+  if (Date.now() - Number(p.getProperty('VAROVANO') || 0) < 24 * 3600000) return;
+  const kdy = Utilities.formatDate(new Date(posledni), 'Europe/Prague', 'd. M. yyyy H:mm');
+  MailApp.sendEmail(
+    Session.getEffectiveUser().getEmail(),
+    'Záloha servisní aplikace myčky nepřišla',
+    `Na Google Disk nepřišla záloha servisní aplikace Myčka Kralupy už ${Math.floor((Date.now() - posledni) / 3600000)} hodin ` +
+      `(poslední ${kdy}).\n\nV appce se podívej do Správa → Záloha dat, co se děje. Zálohy, které už na Disku jsou, ` +
+      `zůstávají ve složce „${SLOZKA}“.\n\nTenhle e-mail posílá skript záloh na script.google.com.`
+  );
+  p.setProperty('VAROVANO', String(Date.now()));
+}

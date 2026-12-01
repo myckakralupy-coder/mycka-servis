@@ -6,3 +6,7 @@ ukazka/
 *.local.*
 .DS_Store
 __pycache__/
+
+# výstup obnovy ze zálohy (osobní data, do veřejného repozitáře nepatří)
+obnova-*/
+mycka-zaloha-*.json.gz

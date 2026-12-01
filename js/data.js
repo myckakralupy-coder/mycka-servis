@@ -696,6 +696,12 @@ function supabaseData({ url, klic }) {
   d.pripojFio = (token) => sb.funkce('fio', { akce: 'pripojit', token });
   d.stahniFio = (od) => sb.funkce('fio', od ? { akce: 'stahni', od } : { akce: 'stahni' });
   d.odpojFio = () => sb.funkce('fio', { akce: 'odpojit' });
+  // Záloha dat (Michal 1. 12.): každou noc celá databáze na Google Disk a na server webu (funkce zaloha). Appka jen
+  // ukáže stav, spustí zálohu hned a připojí Disk; adresa a klíč skriptu jsou v trezoru, appka je zpátky nedostane.
+  d.stavZalohy = async () => (await sb.select('zaloha_stav', 'select=*'))[0] || null;
+  d.zalohujTed = () => sb.funkce('zaloha', { akce: 'zalohuj' });
+  d.pripojDiskZalohy = (url) => sb.funkce('zaloha', { akce: 'pripojit_disk', url });
+  d.odpojDiskZalohy = () => sb.funkce('zaloha', { akce: 'odpojit_disk' });
 
   // ---------- Zápisy ----------
   d.ulozOdecty = (radky) => zapis('ulozOdecty', radky);
@@ -1632,6 +1638,17 @@ function ukazkaData(config) {
   d.pripojFio = async () => { jenSpravce(); chyba('V ukázce se k bance nepřipojuje – ukazuji vymyšlený účet.'); };
   d.stahniFio = async () => { jenSpravce(); return { ok: true, pohybu: 0, novych: 0, ukazka: true }; };
   d.odpojFio = async () => { jenSpravce(); chyba('V ukázce se účet neodpojuje.'); };
+  d.stavZalohy = async () => {
+    jenSpravce();
+    const dnes3 = new Date(`${dnesISO()}T03:17:00`).toISOString();
+    return {
+      ukazka: true, posledni_pokus: dnes3, posledni_uspech: dnes3, chyba: null, velikost: 3_874_211, radku: 2417, tabulek: 39, souboru: 2,
+      disk_pripojen: dnes3, disk_slozka: null, disk_posledni: dnes3, disk_chyba: null, web_posledni: dnes3, web_chyba: null,
+    };
+  };
+  d.zalohujTed = async () => { jenSpravce(); return { ok: true, ukazka: true }; };
+  d.pripojDiskZalohy = async () => { jenSpravce(); chyba('V ukázce se Google Disk nepřipojuje – v ostré appce ano.'); };
+  d.odpojDiskZalohy = async () => { jenSpravce(); chyba('V ukázce se Disk neodpojuje.'); };
   d.panelOdecty = async () => { cteTrzby(); return [...st.panelOdecty].sort((a, b) => (a.cas < b.cas ? 1 : -1)); };
   d.ulozPanelOdecet = async (o) => {
     jenSpravce();

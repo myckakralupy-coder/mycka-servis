@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -679,6 +679,142 @@ await jakoSluzba('select public.fio_nastav_token(null)');
 over((await db.query("select count(*)::int n from vault.secrets where name = 'fio_token'")).rows[0].n === 0, 'odpojení token smaže');
 over((await db.query('select count(*)::int n from public.ucet_pohyb')).rows[0].n === 4, 'po odpojení stažené pohyby zůstanou');
 await db.exec(sql('db/013_ucet_fio.sql'));
+ok++;
+
+// ---------- Záloha (014): celá databáze mimo Supabase, obnova do čisté databáze ----------
+{
+  const { prikazyTabulek, sqlUzivatelu, nactiZalohu } = await import('../scripts/obnova_zalohy.mjs');
+  // v Supabase mají uživatelé i heslo a soubory v úložišti metadata – do zálohy smí jen to první bez hesla
+  await db.exec(`alter table auth.users add column if not exists encrypted_password text;
+    alter table auth.users add column if not exists created_at timestamptz default now();
+    alter table storage.objects add column if not exists metadata jsonb;
+    update auth.users set encrypted_password = '$2a$10$tajnyhashhesla';
+    insert into storage.objects (bucket_id, name, metadata) values
+      ('fotky', 'zavady/a.jpg', '{"eTag": "\\"e1\\"", "size": 3, "mimetype": "image/jpeg"}'),
+      ('fotky', 'spravce/panel.jpg', '{"eTag": "\\"e2\\"", "size": 5, "mimetype": "image/jpeg"}');`);
+  await db.query("select vault.create_secret('Bearer tajnyklicwebu0000000000000000', 'zaloha_test_tajne', '')");
+  // data, která obnova musí vrátit přesně: pole, json, čas, desetinná čísla, uvozovky a $ v textu
+  await db.exec(`insert into public.posyp (druh, duvod, teplota) values ('posyp', 'Mrzne; „uvozovky“ a ''apostrof'' a $$ a $zaloha$', -2.5);
+    insert into public.nastaveni (klic, hodnota) values ('zaloha_test', '{"a": [1, 2, {"b": null}], "c": "ž"}') on conflict (klic) do update set hodnota = excluded.hodnota;`);
+
+  for (const [uid, popis] of [[A, 'zaměstnanec'], [null, 'veřejný klíč']]) {
+    r = await jako(uid, 'select public.zaloha_data()');
+    over(r.chyba, `${popis} nesmí stáhnout zálohu`);
+  }
+  r = await jako(S, 'select public.zaloha_data()');
+  over(r.chyba, 'ani správce zálohu přímo nestáhne (jen funkce zaloha)');
+  r = await jako(S, 'select public.zaloha_cile()');
+  over(r.chyba, 'appka nevidí adresu a klíč Disku');
+  r = await jako(S, "select public.zaloha_nastav_disk('https://script.google.com/macros/s/AKfycbxxxxxxxxxxxxxxxxxxxxxxxx/exec', '" + 'k'.repeat(64) + "')");
+  over(r.chyba, 'appka sama Disk nepřipojí (jen funkce zaloha)');
+  r = await jakoSluzba('select public.zaloha_vloz_tabulku($1, $2::jsonb, true)', ['posyp', '[]']);
+  over(r.chyba, 'obnovu tabulky nespustí ani služba (jen vlastník databáze)');
+
+  r = await jakoSluzba('select public.zaloha_data() as z');
+  const z = r.rows?.[0]?.z;
+  over(z?.format === 'mycka-zaloha' && z?.verze === 1, 'záloha má formát a verzi', r.chyba);
+  const tabulkyDb = (await db.query("select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' order by 1")).rows.map((x) => x.relname);
+  over(JSON.stringify(Object.keys(z.tabulky).sort()) === JSON.stringify(tabulkyDb), 'v záloze jsou všechny tabulky', `${Object.keys(z.tabulky).length} / ${tabulkyDb.length}`);
+  let pocetSedi = true;
+  for (const t of tabulkyDb) {
+    const n = (await db.query(`select count(*)::int n from public.${t}`)).rows[0].n;
+    if (z.pocty[t] !== n || z.tabulky[t].length !== n) pocetSedi = false;
+  }
+  over(pocetSedi, 'počty řádků v záloze sedí s databází');
+  const textZalohy = JSON.stringify(z);
+  over(!textZalohy.includes('tajnyhashhesla') && !textZalohy.includes('encrypted_password'), 'hesla uživatelů v záloze nejsou');
+  over(!textZalohy.includes('tajnyklicwebu') && !textZalohy.includes('zzzzzzzzzzzzzzzzzzzzzzzz'), 'obsah trezoru (klíče) v záloze není');
+  over(z.uzivatele.length === (await db.query('select count(*)::int n from auth.users')).rows[0].n && z.uzivatele.every((u) => u.id && 'email' in u), 'v záloze jsou účty přihlášení (id a e-mail)');
+  const fotka = z.soubory.find((s) => s.cesta === 'zavady/a.jpg');
+  const vsechnySoubory = (await db.query('select count(*)::int n from storage.objects')).rows[0].n;
+  over(z.soubory.length === vsechnySoubory && fotka?.bucket === 'fotky' && fotka?.verze === '"e1"' && fotka?.velikost === 3 && fotka?.typ === 'image/jpeg'
+    && z.soubory.every((s) => s.verze), 'seznam souborů v úložišti s verzí (eTag, jinak čas) a velikostí', JSON.stringify(z.soubory));
+  // obsah zálohy = obsah databáze (porovnává hodnoty: čísla jako čísla, klíče seřazené)
+  const serad = (x) => (Array.isArray(x) ? x.map(serad) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, serad(x[k])])) : x);
+  const radkyTabulky = async (d, t) => (await d.query(`select to_jsonb(t) j from public.${t} t`)).rows.map((x) => JSON.stringify(serad(x.j))).sort();
+  const radkyZalohy = (zz, t) => (zz.tabulky[t] || []).map((x) => JSON.stringify(serad(x))).sort();
+  const jineVZaloze = [];
+  for (const t of tabulkyDb) if (JSON.stringify(await radkyTabulky(db, t)) !== JSON.stringify(radkyZalohy(z, t))) jineVZaloze.push(t);
+  over(!jineVZaloze.length, 'záloha obsahuje přesně data z databáze', jineVZaloze.join(', '));
+
+  // Disk: připojení přes funkci zaloha (služba), špatná adresa neprojde, odpojení klíče smaže
+  r = await jakoSluzba("select public.zaloha_nastav_disk('https://evil.example/macros/s/AKfycbxxxxxxxxxxxxxxxxxxxxxxxx/exec', '" + 'k'.repeat(64) + "')");
+  over(r.chyba?.includes('Apps Script'), 'cizí adresa Disku se odmítne', r.chyba);
+  r = await jakoSluzba("select public.zaloha_nastav_disk('https://script.google.com/macros/s/AKfycbxxxxxxxxxxxxxxxxxxxxxxxx/exec', 'kratky')");
+  over(r.chyba, 'krátký klíč Disku se odmítne');
+  const URL_DISKU = 'https://script.google.com/macros/s/AKfycbxxxxxxxxxxxxxxxxxxxxxxxx/exec';
+  r = await jakoSluzba('select public.zaloha_nastav_disk($1, $2, $3)', [URL_DISKU, 'k'.repeat(64), 'https://drive.google.com/drive/folders/x']);
+  over(!r.chyba, 'připojení Disku se uloží', r.chyba);
+  r = await jakoSluzba('select public.zaloha_cile() as c');
+  over(r.rows?.[0]?.c?.disk_url === URL_DISKU && r.rows[0].c.disk_klic === 'k'.repeat(64) && r.rows[0].c.web_hlavicka?.startsWith('Bearer '), 'funkce zaloha dostane adresu, klíč Disku i hlavičku webu', JSON.stringify(r));
+  r = await jako(S, 'select disk_pripojen, disk_slozka from public.zaloha_stav');
+  over(r.rows?.[0]?.disk_pripojen && r.rows[0].disk_slozka === 'https://drive.google.com/drive/folders/x', 'správce vidí, že je Disk připojený (bez adresy a klíče)', JSON.stringify(r));
+  r = await jako(S, 'select * from public.zaloha_stav');
+  over(!JSON.stringify(r.rows).includes('k'.repeat(64)) && !JSON.stringify(r.rows).includes('AKfycb'), 've stavu záloh není klíč ani adresa skriptu');
+  r = await jako(A, 'select * from public.zaloha_stav');
+  over(r.rows?.length === 0, 'zaměstnanec stav záloh nevidí');
+  r = await jako(S, 'update public.zaloha_stav set chyba = null');
+  over(r.chyba || r.pocet === 0, 'správce stav záloh nepřepíše');
+  await jakoSluzba('select public.zaloha_zapis($1::jsonb)', [JSON.stringify({ posledni_uspech: '2026-12-01T02:17:30Z', velikost: 1234, radku: 50, chyba: null, disk_chyba: 'x'.repeat(900) })]);
+  r = (await db.query('select * from public.zaloha_stav')).rows[0];
+  over(r.velikost == 1234 && r.radku === 50 && r.posledni_uspech && r.disk_chyba.length === 500 && r.disk_pripojen, 'funkce zaloha zapíše stav (jen dané sloupce, chyba zkrácená)', JSON.stringify(r).slice(0, 200));
+  await jakoSluzba('select public.zaloha_nastav_disk(null, null)');
+  r = await jakoSluzba('select public.zaloha_cile() as c');
+  over(r.rows[0].c.disk_url === null && r.rows[0].c.disk_klic === null, 'odpojení Disku smaže adresu i klíč');
+
+  // plánovač
+  await db.query('select public.zaloha_spust_planovane()');
+  const volani = (await db.query("select body, headers from net.odeslane where url like '%/functions/v1/zaloha' order by id desc limit 1")).rows[0];
+  const klicZalohy = volani?.headers?.Authorization?.replace('Bearer ', '');
+  over(volani?.body?.akce === 'zalohuj' && klicZalohy?.length >= 32, 'naplánovaná záloha zavolá funkci zaloha s klíčem plánovače', JSON.stringify(volani));
+  over((await jakoSluzba('select public.zaloha_planovac_plati($1) as v', [klicZalohy])).rows[0].v === true
+    && (await jakoSluzba('select public.zaloha_planovac_plati($1) as v', ['y'.repeat(64)])).rows[0].v === false, 'klíč plánovače zálohy platí, cizí ne');
+  r = await jako(A, 'select public.zaloha_spust_planovane()');
+  over(r.chyba, 'zálohu nespustí zaměstnanec přímo v databázi');
+
+  // Obnova: soubor zálohy (gzip, jak ho uloží Disk) → čistá databáze po migracích → obsah všech tabulek sedí
+  const { gzipSync } = await import('node:zlib');
+  const nacteno = nactiZalohu(gzipSync(Buffer.from(JSON.stringify(z))));
+  const prikazy = prikazyTabulek(nacteno, { davka: 2000 });
+  over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
+  const db2 = new PGlite();
+  await db2.exec(sql('test/supabase_stub.sql'));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql']) await db2.exec(sql(f));
+  let chybaObnovy = null;
+  for (const p of prikazy) {
+    try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
+  }
+  over(!chybaObnovy, 'obnova projde bez chyby', chybaObnovy || '');
+  const jine = [];
+  for (const t of tabulkyDb) if (JSON.stringify(await radkyTabulky(db2, t)) !== JSON.stringify(radkyZalohy(nacteno, t))) jine.push(t);
+  over(!jine.length, 'po obnově je obsah všech tabulek stejný jako v záloze', jine.join(', '));
+  over((await db2.query("select current_setting('session_replication_role') s")).rows[0].s === 'origin', 'po obnově jsou triggery zase zapnuté');
+  r = (await db2.query("select duvod, teplota from public.posyp where duvod like 'Mrzne;%'")).rows[0];
+  over(r?.duvod?.includes('$zaloha$') && Number(r?.teplota) === -2.5, 'text s $ a uvozovkami a záporné desetinné číslo přežijí obnovu', JSON.stringify(r));
+  // znovu puštěná obnova nic nezdvojí
+  for (const p of prikazy) await db2.exec(p.sql);
+  const znovu = [];
+  for (const t of tabulkyDb) if ((await radkyTabulky(db2, t)).length !== radkyZalohy(nacteno, t).length) znovu.push(t);
+  over(!znovu.length, 'obnova puštěná podruhé nic nezdvojí', znovu.join(', '));
+  // novější sloupec, který záloha nemá, dostane výchozí hodnotu; tabulka, která už neexistuje, se přeskočí
+  await db2.exec("alter table public.posyp add column novy_sloupec text not null default 'vychozi'");
+  const starsi = { ...nacteno, tabulky: { posyp: nacteno.tabulky.posyp, zrusena_tabulka: [{ id: 1 }] } };
+  let chybaStarsi = null;
+  for (const p of prikazyTabulek(starsi)) {
+    try { await db2.exec(p.sql); } catch (e) { chybaStarsi = e.message; }
+  }
+  r = (await db2.query("select count(*)::int n, min(novy_sloupec) v from public.posyp")).rows[0];
+  over(!chybaStarsi && r.n === z.pocty.posyp && r.v === 'vychozi', 'starší záloha jde nahrát i do novější databáze', chybaStarsi || JSON.stringify(r));
+  const sqlU = sqlUzivatelu(nacteno);
+  over(nacteno.uzivatele.every((u) => sqlU.includes(u.id)) && !sqlU.includes('tajnyhashhesla'), 'skript účtů obsahuje všechny účty a žádná hesla');
+  let spatna = null;
+  try { nactiZalohu(Buffer.from('{"format":"jine"}')); } catch (e) { spatna = e.message; }
+  over(spatna?.includes('není záloha'), 'cizí soubor obnova odmítne', spatna || '');
+  await db2.close();
+  await db.query("delete from storage.objects where name in ('zavady/a.jpg', 'spravce/panel.jpg')");
+  await db.query("delete from vault.secrets where name = 'zaloha_test_tajne'");
+}
+await db.exec(sql('db/014_zaloha.sql'));
 ok++;
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

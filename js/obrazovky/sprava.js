@@ -1,5 +1,5 @@
 // Správa (jen správce): lidé a jejich účty, sazby, nastavení.
-import { h, panel, toast, vyber, potvrd } from '../ui.js';
+import { h, panel, toast, vyber, potvrd, nahrad } from '../ui.js';
 import {
   formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum, OBLASTI, PLATNOSTI, PLATNOSTI_BRIGADY, platnostDo, skoncilPristup, datumPristupu,
   dnesISO, bezHesla, prodlouzit, PRODLOUZENI, volbaProDen, konecPristupu, okamzikVPraze, jeNocniKlid,
@@ -426,6 +426,149 @@ function kartaWebu(ctx) {
       'Klíč se uloží do trezoru v databázi. Appka ho už nikomu neukáže, ani tobě – při změně ho prostě vložíš znovu.'));
 }
 
+// Záloha dat (Michal 1. 12.: „Potřebuji mít všechna data zálohovaná proti chybě serveru“). Každou noc funkce zaloha
+// uloží celou databázi i fotky na Google Disk (myckakralupy@gmail.com, složka „Myčka – zálohy“, 30 dní dokola) a na
+// server webu. Tady je vidět, jak poslední záloha dopadla, jde zálohovat hned a připojit Disk.
+const velikost = (b) => (b >= 1048576
+  ? `${(b / 1048576).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} MB`
+  : `${Math.max(1, Math.round((b || 0) / 1024))} kB`);
+const ADRESA_SKRIPTU = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,200}\/exec$/;
+// 1 fotka, 2–4 fotky, 5 fotek (a desetinná/velká čísla jako 5)
+const kusu = (n, [jeden, dva, pet]) => `${Number(n).toLocaleString('cs-CZ')} ${n === 1 ? jeden : n >= 2 && n <= 4 ? dva : pet}`;
+
+function kartaZalohy(ctx) {
+  const stav = h('div', { class: 'web-stav' }, '⏳ Zjišťuji stav záloh…');
+  const mista = h('ul', { class: 'zaloha-mista' });
+  const tlZalohovat = h('button', { class: 'tl zelene plne', type: 'button' }, '💾 Zálohovat teď');
+  const tlDisk = h('button', { class: 'tl svetle', type: 'button' }, '☁️ Připojit Google Disk');
+  let s = null;
+  const kdy = (ts) => (ts ? `${formatDatum(dnesISO(new Date(ts)))} v ${formatCas(ts)}` : '');
+  const ukaz = async () => {
+    try {
+      s = await ctx.data.stavZalohy();
+    } catch {
+      stav.className = 'web-stav pruh varovani';
+      stav.textContent = 'Stav záloh teď nejde zjistit (možná chybí signál).';
+      return;
+    }
+    const stari = s?.posledni_uspech ? (Date.now() - Date.parse(s.posledni_uspech)) / 3600e3 : Infinity;
+    const obsah = s?.radku ? ` · ${velikost(s.velikost)} · ${kusu(s.radku, ['řádek', 'řádky', 'řádků'])}${s.souboru ? `, ${kusu(s.souboru, ['fotka', 'fotky', 'fotek'])}` : ''}` : '';
+    let text;
+    let trida;
+    if (s?.ukazka) { text = `V ukázce se nic nezálohuje. V ostré appce tu uvidíš třeba: poslední záloha ${kdy(s.posledni_uspech)}${obsah}.`; trida = 'info'; }
+    else if (!s?.posledni_uspech) { text = `⚠️ Záloha zatím neproběhla.${s?.chyba ? ` ${s.chyba}` : ''}`; trida = 'varovani'; }
+    else if (stari <= 26) { text = `✅ Poslední záloha ${kdy(s.posledni_uspech)}${obsah}.`; trida = 'ok'; }
+    else { text = `❌ Poslední záloha je stará: ${kdy(s.posledni_uspech)}.${s.chyba ? ` ${s.chyba}` : ''}`; trida = 'chyba'; }
+    stav.className = `web-stav pruh ${trida}`;
+    stav.textContent = text;
+    const disk = !s?.disk_pripojen ? 'nepřipojený'
+      : s.disk_chyba ? `⚠️ ${s.disk_chyba}` : s.disk_posledni ? `✅ naposledy ${kdy(s.disk_posledni)}` : '✅ připojený';
+    const web = s?.web_chyba ? `⚠️ ${s.web_chyba}` : s?.web_posledni ? `✅ naposledy ${kdy(s.web_posledni)}` : 'zatím nic';
+    nahrad(mista,
+      h('li', null, h('b', null, 'Google Disk: '), disk,
+        s?.disk_slozka ? [' · ', h('a', { href: s.disk_slozka, target: '_blank', rel: 'noopener' }, 'otevřít složku')] : null),
+      h('li', null, h('b', null, 'Server webu: '), web));
+    tlDisk.textContent = s?.disk_pripojen ? '☁️ Google Disk' : '☁️ Připojit Google Disk';
+  };
+  tlZalohovat.onclick = async () => {
+    const puvodni = tlZalohovat.textContent;
+    tlZalohovat.disabled = true;
+    tlZalohovat.textContent = '⏳ Zálohuji, chvíli to trvá…';
+    try {
+      const v = await ctx.data.zalohujTed();
+      if (v?.ukazka) toast('V ukázce se nic nezálohuje.');
+      else if (v?.ok) {
+        const kam = [v.disk?.ok ? 'na Google Disk' : '', v.web?.ok ? 'na server webu' : ''].filter(Boolean).join(' i ');
+        toast(`Zálohováno ${kam} (${velikost(v.velikost)}) ✓`);
+      } else toast(`Záloha se nepovedla: ${[v?.disk?.chyba, v?.web?.chyba].filter(Boolean).join(' · ')}`, 'chyba');
+    } catch (e) { ctx.chyba(e); }
+    tlZalohovat.disabled = false;
+    tlZalohovat.textContent = puvodni;
+    ukaz();
+  };
+  tlDisk.onclick = async () => { if (await pripojitDisk(ctx, s)) ukaz(); };
+  ukaz();
+  return h('section', { class: 'karta' },
+    h('h2', null, '💾 Záloha dat'),
+    h('p', { class: 'popis', style: { marginBottom: '12px' } },
+      'Každou noc se celá databáze i fotky uloží mimo server appky: na Google Disk (složka „Myčka – zálohy“, posledních 30 dní) a na server webu. Hesla a klíče se nezálohují.'),
+    stav,
+    mista,
+    h('div', { class: 'tlacitka' }, tlZalohovat, tlDisk));
+}
+
+async function pripojitDisk(ctx, s) {
+  const adresa = h('input', {
+    class: 'vstup', type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: false, autocapitalize: 'off',
+    placeholder: 'https://script.google.com/macros/s/…/exec', 'aria-label': 'Adresa webové aplikace',
+  });
+  const zprava = h('div', { class: 'popis', 'aria-live': 'polite' });
+  const chybaZpravy = (t) => nahrad(zprava, h('span', { class: 'chyba-text' }, t));
+  const kopirovat = async () => {
+    try {
+      const r = await fetch('google/zaloha.gs.txt', { cache: 'no-store' });
+      const kod = r.ok ? await r.text() : '';
+      if (!kod.includes('function doPost') || !kod.includes('mycka-zaloha')) throw new Error('soubor se skriptem chybí (signál?)');
+      try {
+        await navigator.clipboard.writeText(kod);
+        nahrad(zprava, '✓ Kód je ve schránce. Vlož ho do Apps Scriptu.');
+      } catch {
+        nahrad(zprava, 'Zkopíruj kód ručně:',
+          h('textarea', { class: 'vstup', readonly: true, style: { minHeight: '160px', fontFamily: 'monospace', fontSize: '.75rem' }, value: kod }));
+      }
+    } catch (e) { chybaZpravy(`Kód se nepodařilo načíst: ${e.message}`); }
+  };
+  return panel({
+    titulek: '☁️ Záloha na Google Disk',
+    podtitulek: s?.disk_pripojen
+      ? 'Disk je připojený. Znovu ho připojíš jen při novém skriptu nebo jiném účtu.'
+      : 'Jednou, nejlépe na počítači. Zálohy pak budou na Disk chodit samy každou noc.',
+    obsah: (zavrit) => {
+      const tl = h('button', { class: 'tl plne velke', type: 'button' }, 'Připojit a zálohovat');
+      tl.onclick = async () => {
+        const url = adresa.value.trim();
+        if (!ADRESA_SKRIPTU.test(url)) { chybaZpravy('Adresa má vypadat takhle: https://script.google.com/macros/s/…/exec'); return; }
+        tl.disabled = true;
+        nahrad(zprava, '⏳ Připojuji a dělám první zálohu, chvíli to trvá…');
+        try {
+          const v = await ctx.data.pripojDiskZalohy(url);
+          if (v?.ok) {
+            toast(`Google Disk připojený${v.ucet ? ` (${v.ucet})` : ''}, první záloha je tam ✓`);
+            zavrit(true);
+            return;
+          }
+          chybaZpravy(`Disk je připojený, ale záloha se nepovedla: ${v?.zaloha?.disk?.chyba || 'neznámá chyba'}`);
+        } catch (e) { chybaZpravy(`Nepovedlo se: ${e.message}`); }
+        tl.disabled = false;
+      };
+      return h('div', { class: 'google-navod' },
+        h('ol', null,
+          h('li', null, 'Otevři ', h('a', { href: 'https://script.google.com/home/projects/create', target: '_blank', rel: 'noopener' }, 'script.google.com'),
+            ' přihlášený jako ', h('b', null, 'myckakralupy@gmail.com'), ' (na jeho Disk se bude zálohovat) a dej ', h('b', null, 'Nový projekt'), '.'),
+          h('li', null, 'Smaž, co tam je, a vlož kód: ',
+            h('button', { class: 'tl svetle', type: 'button', onclick: kopirovat }, '📋 Zkopírovat kód skriptu')),
+          h('li', null, h('b', null, 'Implementovat → Nová implementace'), ' (Deploy → New deployment), typ ', h('b', null, 'Webová aplikace'),
+            '. Spustit jako: ', h('b', null, 'já'), ', kdo má přístup: ', h('b', null, 'kdokoli'), '. Povol přístup – Google se zeptá, je to tvůj skript.'),
+          h('li', null, 'Zkopíruj adresu webové aplikace a vlož ji sem:')),
+        h('div', { class: 'pole' }, adresa),
+        zprava,
+        h('div', { class: 'mezera' }),
+        tl,
+        s?.disk_pripojen ? h('button', {
+          class: 'tl text', type: 'button', style: { marginTop: '8px', color: 'var(--cervena)' },
+          onclick: async () => {
+            if (!await potvrd('Odpojit Google Disk?', 'Zálohy na Disk přestanou chodit. Ty, které tam už jsou, zůstanou.', { ano: 'Odpojit', nebezpecne: true })) return;
+            try {
+              await ctx.data.odpojDiskZalohy();
+              toast('Google Disk odpojený.');
+              zavrit(true);
+            } catch (e) { ctx.chyba(e); }
+          },
+        }, 'Odpojit Google Disk') : null);
+    },
+  });
+}
+
 // Bot tržeb (Michal 30. 11.): bot koncem měsíce pošle screenshot obrazovky panelu na adresu funkce panel-bot,
 // skript na GitHubu ho přečte do Počítadel. Klíč se ukáže jen jednou; v databázi zůstane jen jeho otisk.
 export const ADRESA_BOTA = 'https://mylyuujwzcvfsenkhmal.supabase.co/functions/v1/panel-bot';
@@ -575,6 +718,7 @@ function nastaveni(ctx) {
   });
 
   return h('div', null,
+    kartaZalohy(ctx),
     kartaWebu(ctx),
     kartaBota(ctx),
     h('section', { class: 'karta' },

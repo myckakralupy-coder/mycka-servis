@@ -1366,3 +1366,8 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .volba3 button.aktivni { background: var(--antracit); color: #fff; box-shadow: var(--stin); }
 .volba3 button:disabled:not(.aktivni) { opacity: .45; cursor: default; }
 .oznameni-stav { margin: 4px 0 10px; }
+
+/* Záloha dat (Správa → Nastavení): kam záloha chodí */
+.zaloha-mista { list-style: none; margin: 10px 0 12px; padding: 0; font-size: .9rem; display: grid; gap: 4px; }
+.zaloha-mista li { color: var(--text2); }
+.zaloha-mista b { color: var(--text); font-weight: 600; }
