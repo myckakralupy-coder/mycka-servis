@@ -115,7 +115,7 @@ $$;
 
 -- Firma karty: klíč jména, vouchery („Voucher 123“) dohromady, překlepy sloučené (flotila_alias).
 create or replace function public.flotila_firma_klic(p_firma text) returns text
-language sql stable security definer set search_path = '' as $$
+language sql stable set search_path = '' as $$
   select coalesce(a.hlavni, x.k)
     from (select case when public.flotila_klic(p_firma) ~ '^voucher [0-9]+$' then 'vouchery' else public.flotila_klic(p_firma) end as k) x
     left join public.flotila_alias a on a.klic = x.k
@@ -140,52 +140,54 @@ create or replace function public.flotily_paruj() returns int
 language plpgsql security definer set search_path = '' as $$
 declare
   v_od date := (select s.od from public.flotila_stav s where s.id = 1);
-  p record;
-  v_firma text;
   v_pocet int := 0;
+  v_n int;
 begin
-  for p in
-    select u.id, u.protiucet, u.nazev_protiuctu, u.zprava
+  -- dvakrát: podruhé už s účty, které se firmy naučily v prvním kole
+  for v_kolo in 1..2 loop
+  -- Najednou pro všechny nepřiřazené příchozí platby (appka i server volají s limitem 3–8 s):
+  -- 1) účet, ze kterého už platila právě jedna firma; 2) název plátce (nebo zpráva) obsahuje všechna slova firmy,
+  -- vyhraje nejdelší shoda, remíza = nechat na správci; 3) Fio zkracuje název plátce na 20 znaků (a v A5 bývá překlep):
+  -- stačí stejné první slovo, má-li aspoň 5 písmen a nemá-li ho žádná jiná firma („SALESIANER MIETTEX C“).
+  with ff as materialized (
+    select klic, public.flotila_slova(klic) as sl, split_part(klic, ' ', 1) as prvni from public.flotila_fakturovane
+  ), uc as materialized (
+    select f.klic, unnest(f.ucty) as ucet from public.flotila_firma f where f.klic in (select klic from ff)
+  ), pp as materialized (
+    select u.id, u.protiucet, public.flotila_slova(u.nazev_protiuctu) as ps, public.flotila_slova(u.zprava) as zs,
+           split_part(public.flotila_klic(u.nazev_protiuctu), ' ', 1) as prvni
       from public.ucet_pohyb u
-     where u.castka > 0 and u.datum >= v_od
-       and not exists (select 1 from public.flotila_platba fp where fp.pohyb = u.id)
-     order by u.datum, u.id
-  loop
-    v_firma := null;
-    -- 1) účet, ze kterého už firma platila (jen když ho nemá víc firem)
-    if p.protiucet is not null then
-      select min(f.klic) into v_firma from public.flotila_firma f
-       where p.protiucet = any (f.ucty) and f.klic in (select klic from public.flotila_fakturovane)
-      having count(*) = 1;
-    end if;
-    -- 2) název plátce (nebo zpráva) obsahuje všechna slova firmy; vyhraje nejdelší shoda, remíza = nechat na správci
-    if v_firma is null then
-      with shoda as (
-        select ff.klic, cardinality(public.flotila_slova(ff.klic)) as delka
-          from public.flotila_fakturovane ff
-         where cardinality(public.flotila_slova(ff.klic)) > 0
-           and (public.flotila_slova(ff.klic) <@ public.flotila_slova(p.nazev_protiuctu)
-             or public.flotila_slova(ff.klic) <@ public.flotila_slova(p.zprava))
-      ), nej as (select * from shoda where delka = (select max(delka) from shoda))
-      select case when (select count(*) from nej) = 1 then (select klic from nej) end into v_firma;
-      -- 3) Fio zkracuje název plátce na 20 znaků (a v A5 bývá překlep): stačí stejné první slovo, má-li aspoň 5 písmen
-      --    a nemá-li ho žádná jiná firma („SALESIANER MIETTEX C“ → Salesianer Mietex Chemnug)
-      if v_firma is null then
-        select min(ff.klic) into v_firma from public.flotila_fakturovane ff
-         where length(split_part(ff.klic, ' ', 1)) >= 5
-           and split_part(ff.klic, ' ', 1) = split_part(public.flotila_klic(p.nazev_protiuctu), ' ', 1)
-        having count(*) = 1;
-      end if;
-      if v_firma is not null and p.protiucet is not null then
-        insert into public.flotila_firma (klic, ucty) values (v_firma, array[p.protiucet])
-        on conflict (klic) do update set ucty = case when p.protiucet = any (public.flotila_firma.ucty) then public.flotila_firma.ucty
-          else public.flotila_firma.ucty || p.protiucet end, zmeneno = now();
-      end if;
-    end if;
-    if v_firma is not null then
-      insert into public.flotila_platba (pohyb, firma) values (p.id, v_firma) on conflict (pohyb) do nothing;
-      v_pocet := v_pocet + 1;
-    end if;
+     where u.castka > 0 and u.datum >= v_od and not exists (select 1 from public.flotila_platba fp where fp.pohyb = u.id)
+  ), r1 as (
+    select pp.id, min(uc.klic) as klic from pp join uc on uc.ucet = pp.protiucet group by pp.id having count(distinct uc.klic) = 1
+  ), s2 as (
+    select pp.id, ff.klic, cardinality(ff.sl) as d, max(cardinality(ff.sl)) over (partition by pp.id) as m
+      from pp join ff on cardinality(ff.sl) > 0 and (ff.sl <@ pp.ps or ff.sl <@ pp.zs)
+     where pp.id not in (select id from r1)
+  ), r2 as (
+    select id, min(klic) as klic from s2 where d = m group by id having count(*) = 1
+  ), r3 as (
+    select pp.id, min(ff.klic) as klic from pp join ff on length(ff.prvni) >= 5 and ff.prvni = pp.prvni
+     where pp.id not in (select id from r1) and pp.id not in (select id from r2)
+     group by pp.id having count(*) = 1
+  )
+  insert into public.flotila_platba (pohyb, firma)
+  select id, klic from r1 union all select id, klic from r2 union all select id, klic from r3
+  on conflict (pohyb) do nothing;
+  get diagnostics v_n = row_count;
+  v_pocet := v_pocet + v_n;
+  exit when v_n = 0;
+  -- firma si pamatuje účty, ze kterých platila (příště se platba z nich přiřadí sama)
+  if v_n > 0 then
+    insert into public.flotila_firma (klic, ucty)
+    select fp.firma, array_agg(distinct u.protiucet)
+      from public.flotila_platba fp join public.ucet_pohyb u on u.id = fp.pohyb
+     where fp.firma is not null and u.protiucet is not null
+     group by fp.firma
+    on conflict (klic) do update set
+      ucty = (select array_agg(distinct x order by x) from unnest(public.flotila_firma.ucty || excluded.ucty) x), zmeneno = now()
+    where not (excluded.ucty <@ public.flotila_firma.ucty);
+  end if;
   end loop;
   return v_pocet;
 end $$;
