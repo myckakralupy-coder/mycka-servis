@@ -678,6 +678,24 @@ function supabaseData({ url, klic }) {
   d.odvozy = (rok) => cti(`odvozy.${rok}`, () => sb.select('banka_odvoz', `select=*&datum=gte.${rok}-01-01&datum=lte.${rok}-12-31&order=datum`));
   d.ulozOdvoz = (o) => zapis('ulozOdvoz', { ...o, id: o.id || uuid() });
   d.smazOdvoz = (id) => zapis('smazOdvoz', { id });
+  // Bankovní účet Fio (Michal 1. 12.): pohyby a zůstatky stahuje funkce fio, appka je jen čte (správce, náhled tržeb).
+  // Měsíce jdou ze součtů v databázi a pohyby se načtou až po rozbalení měsíce (účet má tisíce pohybů).
+  d.ucet = (rok) => cti(`ucet.${rok}`, async () => {
+    const [stav, mesice, zustatky, predRokem] = await Promise.all([
+      sb.select('ucet_fio', 'select=*'),
+      sb.select('ucet_mesic', `select=*&mesic=gte.${rok}-01-01&mesic=lte.${rok}-12-01&order=mesic.desc`),
+      sb.select('ucet_zustatek', `select=datum,zustatek&datum=gte.${rok}-01-01&datum=lte.${rok}-12-31&order=datum`),
+      sb.select('ucet_zustatek', `select=datum,zustatek&datum=lt.${rok}-01-01&order=datum.desc&limit=1`),
+    ]);
+    return { stav: stav[0] || null, mesice, zustatky: [...predRokem, ...zustatky] };
+  });
+  d.pohybyUctu = (od, do_) => cti(`ucetPohyby.${od}.${do_}`, () =>
+    sb.select('ucet_pohyb', `select=*&datum=gte.${od}&datum=lte.${do_}&order=datum.desc,id.desc`));
+  d.zustatekUctu = (den) => cti(`ucetZustatek.${den}`, async () =>
+    (await sb.select('ucet_zustatek', `select=datum,zustatek&datum=eq.${den}`))[0] || null);
+  d.pripojFio = (token) => sb.funkce('fio', { akce: 'pripojit', token });
+  d.stahniFio = (od) => sb.funkce('fio', od ? { akce: 'stahni', od } : { akce: 'stahni' });
+  d.odpojFio = () => sb.funkce('fio', { akce: 'odpojit' });
 
   // ---------- Zápisy ----------
   d.ulozOdecty = (radky) => zapis('ulozOdecty', radky);
@@ -838,6 +856,48 @@ function ukazkoveSmeny(osoby) {
     id: uuid(), osoba_id, den: pridejDny(po, posun + d - 1), zacatek: `${od}:00`, konec: `${do_}:00`, poznamka: null,
     zmenil: 'u-spravce', zmeneno: new Date().toISOString(),
   })));
+}
+// Vymyšlený bankovní účet pro ukázku (Tržby → Účet): platby kartou z terminálu, vklady hotovosti, energie, voda, chemie,
+// výplaty, nájem a poplatky za posledních 8 měsíců. Pořád stejný (bez náhody), nikam se nepřipojuje.
+function ukazkovyUcet(dnes) {
+  const od = pridejDny(dnes, -240);
+  const pohyby = [];
+  let id = 2000000000;
+  let semeno = 7;
+  const nahodne = (min, max) => { semeno = (semeno * 48271) % 2147483647; return min + (semeno % (max - min + 1)); };
+  const pridej = (datum, halere, typ, nazev, zprava = null, protiucet = null) => pohyby.push({
+    id: ++id, datum, castka: halere / 100, mena: 'CZK', typ, nazev_protiuctu: nazev, protiucet, zprava, vs: null, komentar: null,
+  });
+  for (let d = pridejDny(od, 1); d <= dnes; d = pridejDny(d, 1)) {
+    const den = Number(d.slice(8, 10));
+    const tyden = denVTydnu(d);
+    pridej(d, nahodne(1800_00, 9400_00) + nahodne(0, 99), 'Bezhotovostní příjem', 'Global Payments', 'Platby kartou z terminálu', '1234567/0300');
+    if (tyden === 5) pridej(d, nahodne(12_000, 32_000) * 100, 'Vklad pokladnou', null, 'Vklad hotovosti z myčky');
+    if (tyden === 2) pridej(d, -nahodne(250_00, 1900_00), 'Platba kartou', null, 'Nákup: MAKRO Praha');
+    if (den === 5) pridej(d, -nahodne(9_000, 14_000) * 100, 'Bezhotovostní platba', 'ČEZ Prodej', 'Záloha elektřina', '35-4604330247/0100');
+    if (den === 8) pridej(d, -nahodne(2_500, 4_500) * 100, 'Bezhotovostní platba', 'Vodárny Kladno-Mělník', 'Vodné a stočné', '2101115678/2010');
+    if (den === 10) pridej(d, -38_000_00, 'Bezhotovostní platba', 'Pronajímatel areálu', 'Nájem', '19-2235210247/0100');
+    if (den === 12) pridej(d, -nahodne(8_000, 22_000) * 100, 'Bezhotovostní platba', 'Chemie pro myčky s.r.o.', 'Faktura chemie', '2800123456/2010');
+    if (den === 15) pridej(d, -nahodne(40_000, 52_000) * 100, 'Bezhotovostní platba', 'Výplaty', 'Mzdy', null);
+    if (den === 20) pridej(d, -nahodne(90_000, 130_000) * 100, 'Bezhotovostní platba', 'Michal – osobní účet', 'Převod majiteli', '2400123456/2010');
+    if (den === 28) pridej(d, -nahodne(150_00, 400_00), 'Poplatek', null, 'Poplatek za terminál');
+  }
+  // Zůstatek na konci každého dne jako ve funkci fio (od konce zpátky).
+  const zaDen = new Map();
+  for (const p of pohyby) zaDen.set(p.datum, (zaDen.get(p.datum) || 0) + Math.round(p.castka * 100));
+  let z = 486_312_45;
+  const zustatky = [];
+  for (let d = dnes; d >= od; d = pridejDny(d, -1)) {
+    zustatky.push({ datum: d, zustatek: z / 100 });
+    z -= zaDen.get(d) || 0;
+  }
+  zustatky.reverse();
+  pohyby.sort((a, b) => (a.datum < b.datum ? 1 : a.datum > b.datum ? -1 : b.id - a.id));
+  const stav = {
+    id: 1, ucet: '2900000000/2010', iban: 'CZ0020100000002900000000', mena: 'CZK', pripojeno: new Date().toISOString(),
+    historie_od: od, stazeno_do: dnes, posledni_pokus: new Date().toISOString(), posledni_uspech: new Date().toISOString(), chyba: null,
+  };
+  return { pohyby, zustatky, stav };
 }
 function ukazkovaUpozorneni() {
   const pred = (min) => new Date(Date.now() - min * 60000).toISOString();
@@ -1538,6 +1598,40 @@ function ukazkaData(config) {
     return [novy];
   };
   d.smazOdvoz = async (id) => { jenSpravce(); st.odvozy = st.odvozy.filter((x) => x.id !== id); ulozit(); };
+  // Bankovní účet: v ukázce vymyšlený (k bance se nepřipojuje), počítá se stejně jako z databáze.
+  let ucetUkazky = null;
+  const ucet = () => {
+    cteTrzby();
+    const dnes = dnesISO();
+    if (ucetUkazky?.dnes !== dnes) ucetUkazky = { dnes, ...ukazkovyUcet(dnes) };
+    return ucetUkazky;
+  };
+  d.ucet = async (rok) => {
+    const u = ucet();
+    const zRoku = u.pohyby.filter((p) => p.datum.startsWith(`${rok}-`));
+    const mesice = new Map();
+    for (const p of zRoku) {
+      const k = `${p.datum.slice(0, 7)}-01`;
+      const m = mesice.get(k) || { mesic: k, prijmy: 0, vydaje: 0, saldo: 0, pocet: 0 };
+      const h = Math.round(p.castka * 100);
+      if (h > 0) m.prijmy += h; else m.vydaje -= h;
+      m.saldo += h;
+      m.pocet += 1;
+      mesice.set(k, m);
+    }
+    const predRokem = u.zustatky.filter((z) => z.datum < `${rok}-01-01`).slice(-1);
+    return {
+      stav: { ...u.stav },
+      mesice: [...mesice.values()].map((m) => ({ ...m, prijmy: m.prijmy / 100, vydaje: m.vydaje / 100, saldo: m.saldo / 100 }))
+        .sort((a, b) => (a.mesic < b.mesic ? 1 : -1)),
+      zustatky: [...predRokem, ...u.zustatky.filter((z) => z.datum.startsWith(`${rok}-`))],
+    };
+  };
+  d.pohybyUctu = async (od, do_) => ucet().pohyby.filter((p) => p.datum >= od && p.datum <= do_);
+  d.zustatekUctu = async (den) => ucet().zustatky.find((z) => z.datum === den) || null;
+  d.pripojFio = async () => { jenSpravce(); chyba('V ukázce se k bance nepřipojuje – ukazuji vymyšlený účet.'); };
+  d.stahniFio = async () => { jenSpravce(); return { ok: true, pohybu: 0, novych: 0, ukazka: true }; };
+  d.odpojFio = async () => { jenSpravce(); chyba('V ukázce se účet neodpojuje.'); };
   d.panelOdecty = async () => { cteTrzby(); return [...st.panelOdecty].sort((a, b) => (a.cas < b.cas ? 1 : -1)); };
   d.ulozPanelOdecet = async (o) => {
     jenSpravce();

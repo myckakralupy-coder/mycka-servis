@@ -1116,6 +1116,87 @@ export function vypocetVycetky(kusy = {}) {
   return { radky, bankovky, mince, celkem: bankovky + mince, chyby };
 }
 
+// ---------- Bankovní účet Fio (Michal 1. 12.): výpis po měsících, příjmy, výdaje a zůstatek k dni ----------
+// Pohyby a zůstatky stahuje funkce fio (ucet_pohyb, ucet_zustatek = zůstatek na konci každého staženého dne).
+// Počítá se v haléřích (celá čísla), aby se součty nerozjely.
+/** Haléře z částky z databáze (numeric přijde jako text nebo číslo). */
+export const naHalere = (v) => Math.round(Number(v) * 100);
+/** Částka v haléřích česky: „12 345 Kč“, „1 234,50 Kč“; se znaménkem „+1 234 Kč“ / „−500 Kč“. */
+export function formatHalere(h, { znamenko = false } = {}) {
+  if (h == null) return '–';
+  const cislo = new Intl.NumberFormat('cs-CZ', { minimumFractionDigits: h % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(Math.abs(h) / 100);
+  return `${h < 0 ? '−' : znamenko && h > 0 ? '+' : ''}${cislo} Kč`;
+}
+/** Poslední den měsíce („YYYY-MM-DD“). */
+export function posledniDenMesice(rok, mesic) {
+  return new Date(Date.UTC(rok, mesic, 0)).toISOString().slice(0, 10);
+}
+
+/** Zůstatek na konci dne v haléřích z řádků ucet_zustatek; null, když ten den stažený není. */
+export function zustatekKDni(zustatky, den) {
+  const z = (zustatky || []).find((x) => String(x.datum).slice(0, 10) === den);
+  return z ? naHalere(z.zustatek) : null;
+}
+
+/**
+ * Přehled účtu za rok: měsíce od nejnovějšího (příjmy, výdaje, saldo, počet pohybů, zůstatek na začátku a na konci,
+ * jestli jsou pohyby celého měsíce stažené) a součet roku. Částky v haléřích.
+ * Pohyby dne D jsou kompletní, když je známý zůstatek na konci D i D−1 (stáhly se spolu v jednom výpisu).
+ * mesice: řádky ucet_mesic, zustatky: ucet_zustatek za rok (+ poslední den před rokem), stav: ucet_fio.
+ */
+export function prehledUctu({ rok, mesice = [], zustatky = [], stav = null, dnes }) {
+  const zDne = new Map((zustatky || []).map((z) => [String(z.datum).slice(0, 10), naHalere(z.zustatek)]));
+  const radky = new Map((mesice || []).map((m) => [String(m.mesic).slice(0, 7), m]));
+  const stazenoDo = stav?.stazeno_do || null;
+  const vysledek = [];
+  for (let m = 12; m >= 1; m--) {
+    const klic = `${rok}-${String(m).padStart(2, '0')}`;
+    const prvni = `${klic}-01`;
+    if (prvni > dnes) continue;
+    const posledni = posledniDenMesice(rok, m);
+    const konecObdobi = [posledni, dnes, stazenoDo].filter(Boolean).sort()[0];
+    let dni = 0;
+    let celych = 0;
+    let stazenoOd = null;
+    for (let d = prvni; d <= konecObdobi; d = pridejDny(d, 1)) {
+      dni++;
+      if (zDne.has(d) && zDne.has(pridejDny(d, -1))) {
+        celych++;
+        stazenoOd ??= d;
+      }
+    }
+    const r = radky.get(klic);
+    if (!r && !celych) continue;
+    vysledek.push({
+      klic, rok, mesic: m, od: prvni, do: posledni, konecObdobi,
+      prijmy: naHalere(r?.prijmy || 0), vydaje: naHalere(r?.vydaje || 0), saldo: naHalere(r?.saldo || 0), pocet: Number(r?.pocet || 0),
+      zustatekZacatek: zDne.get(pridejDny(prvni, -1)) ?? null,
+      zustatekKonec: zDne.get(konecObdobi) ?? null,
+      cely: dni > 0 && celych === dni,
+      stazenoOd,
+      probiha: posledni >= dnes,
+    });
+  }
+  const soucet = (k) => vysledek.reduce((a, x) => a + x[k], 0);
+  return { mesice: vysledek, rok: { prijmy: soucet('prijmy'), vydaje: soucet('vydaje'), saldo: soucet('saldo'), pocet: soucet('pocet') } };
+}
+
+/** Popis pohybu do seznamu: kdo/co (název protiúčtu, jinak typ) a podrobnosti (zpráva, protiúčet, VS). */
+export function popisPohybu(p) {
+  const nazev = p.nazev_protiuctu || p.typ || 'Pohyb';
+  const zprava = [p.zprava, p.komentar].find((x) => x && x !== nazev) || null;
+  const podrobnosti = [
+    zprava,
+    p.nazev_protiuctu && p.typ ? p.typ : null,
+    p.protiucet ? `účet ${p.protiucet}` : null,
+    p.vs ? `VS ${p.vs}` : null,
+  ].filter(Boolean);
+  return { nazev, podrobnosti: [...new Set(podrobnosti)].join(' · ') };
+}
+
+/** Odkdy jde stáhnout bez odemčení u Fio (90 dní zpět, s rezervou), pro nabídku starší historie. */
+export const FIO_BEZ_ODEMCENI_DNI = 88;
+
 // ---------- Srovnání let: tržba podle počítadel po měsících (jako tabulka „Tržby myčka – srovnání let“) ----------
 /** 12 čísel (nebo null) za rok: ze spočítaných měsíců appky, jinak z historie (starší roky z Michalovy tabulky). */
 export function trzbaPodlePocitadel(radky, historieRoku = {}) {

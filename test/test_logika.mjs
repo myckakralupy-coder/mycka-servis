@@ -4,6 +4,7 @@ import { RUTINA } from '../js/vychozi.js';
 import { spojPanely, spojCteni } from '../js/cteni_panelu.js';
 import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H, jeNocniKlid } from '../js/logika.js';
 import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny, rysyPocasiDne, jeSvatek, jeVolno, velikonoce } from '../js/logika.js';
+import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -300,6 +301,38 @@ over('celodenní liják z předpovědi: ráno odhad kolem desetiny běžného dn
   silaProvozu({ aut: 1, cas: '07:00', hodiny: [0.42, 0.34, 0.37, 0.38, 0.31, 0.58, 0.98, 2.16, 3.1, 5.35, 6.24, 6.26, 6.85, 6.8, 6.71, 7.21, 6.37, 5.3, 4.47, 3.46, 2.51, 2.43, 1.58, 0.65], prumer: 78, korekce: desta }).dnes.odhad, 10);
 over('pozdě večer skutečný počet i s korekcí', silaProvozu({ aut: 60, cas: '23:50', hodiny: rovne, prumer: 78, korekce: desta }).dnes, {
   aut: 60, odhad: 60, druh: 'den', podil: 23.833333333333332 / 24, hruby: false, uroven: urovenOdhadu(60), korekce: null });
+
+// ---------- Bankovní účet Fio (1. 12.) ----------
+over('haléře z textu z databáze', [naHalere('1234.50'), naHalere(-0.1), naHalere(0.3 - 0.1)], [123450, -10, 20]);
+over('částky česky', [formatHalere(1234500), formatHalere(123450), formatHalere(-50000), formatHalere(50000, { znamenko: true }), formatHalere(-5, { znamenko: true }), formatHalere(null)],
+  ['12 345 Kč', '1 234,50 Kč', '−500 Kč', '+500 Kč', '−0,05 Kč', '–']);
+over('poslední den měsíce (i únor a prosinec)', [posledniDenMesice(2026, 2), posledniDenMesice(2024, 2), posledniDenMesice(2026, 12)], ['2026-02-28', '2024-02-29', '2026-12-31']);
+// Staženo od 3. 9. (zůstatek 2. 9. = počáteční) do 1. 12.; každý den zůstatek, jak ho zapisuje funkce fio.
+const zustatkyUctu = [];
+for (let d = '2026-09-02', z = 100000; d <= '2026-12-01'; d = pridejDny(d, 1), z += 100) zustatkyUctu.push({ datum: d, zustatek: String(z) });
+const mesiceUctu = [
+  { mesic: '2026-12-01', prijmy: '100.00', vydaje: '0', saldo: '100.00', pocet: 1 },
+  { mesic: '2026-11-01', prijmy: '4000.50', vydaje: '1000.50', saldo: '3000.00', pocet: 12 },
+  { mesic: '2026-10-01', prijmy: '3500', vydaje: '400', saldo: '3100', pocet: 9 },
+  { mesic: '2026-09-01', prijmy: '2900', vydaje: '0', saldo: '2900', pocet: 7 },
+];
+const prehled = prehledUctu({ rok: 2026, mesice: mesiceUctu, zustatky: zustatkyUctu, stav: { stazeno_do: '2026-12-01' }, dnes: '2026-12-01' });
+over('měsíce od nejnovějšího, jen ty se staženými daty', prehled.mesice.map((m) => m.klic), ['2026-12', '2026-11', '2026-10', '2026-09']);
+over('listopad: příjmy, výdaje, saldo v haléřích', [prehled.mesice[1].prijmy, prehled.mesice[1].vydaje, prehled.mesice[1].saldo, prehled.mesice[1].pocet], [400050, 100050, 300000, 12]);
+over('listopad: zůstatek na začátku (31. 10.) a na konci (30. 11.)', [prehled.mesice[1].zustatekZacatek, prehled.mesice[1].zustatekKonec], [10590000, 10890000]);
+over('září je stažené jen od 3. 9.', [prehled.mesice[3].cely, prehled.mesice[3].stazenoOd], [false, '2026-09-03']);
+over('říjen a listopad celé', [prehled.mesice[2].cely, prehled.mesice[1].cely], [true, true]);
+over('prosinec probíhá: konec = poslední stažení', [prehled.mesice[0].probiha, prehled.mesice[0].konecObdobi, prehled.mesice[0].zustatekKonec, prehled.mesice[0].cely], [true, '2026-12-01', 10900000, true]);
+over('součet roku', prehled.rok, { prijmy: 1050050, vydaje: 140050, saldo: 910000, pocet: 29 });
+over('starší rok bez dat: nic', prehledUctu({ rok: 2025, mesice: [], zustatky: zustatkyUctu, stav: { stazeno_do: '2026-12-01' }, dnes: '2026-12-01' }).mesice, []);
+over('budoucí měsíce se nevypisují', prehledUctu({ rok: 2026, mesice: mesiceUctu, zustatky: zustatkyUctu, stav: { stazeno_do: '2026-10-15' }, dnes: '2026-10-15' }).mesice.map((m) => m.klic), ['2026-10', '2026-09']);
+const mezera = zustatkyUctu.filter((z) => z.datum < '2026-10-10' || z.datum > '2026-10-20');
+const sMezerou = prehledUctu({ rok: 2026, mesice: mesiceUctu, zustatky: mezera, stav: { stazeno_do: '2026-12-01' }, dnes: '2026-12-01' });
+over('mezera v říjnu: měsíc není celý, zůstatek na konci ano', [sMezerou.mesice[2].cely, sMezerou.mesice[2].zustatekKonec], [false, 10590000]);
+over('zůstatek k dni', [zustatekKDni(zustatkyUctu, '2026-11-30'), zustatekKDni(zustatkyUctu, '2026-08-01'), zustatekKDni([], '2026-11-30')], [10890000, null, null]);
+over('popis pohybu: protiúčet, typ, zpráva, VS', popisPohybu({ nazev_protiuctu: 'ČEZ', typ: 'Bezhotovostní platba', zprava: 'Záloha elektřina', protiucet: '123/0800', vs: '77' }),
+  { nazev: 'ČEZ', podrobnosti: 'Záloha elektřina · Bezhotovostní platba · účet 123/0800 · VS 77' });
+over('popis pohybu bez protiúčtu: typ a zpráva', popisPohybu({ typ: 'Platba kartou', zprava: 'Nákup: MAKRO', komentar: 'Nákup: MAKRO' }), { nazev: 'Platba kartou', podrobnosti: 'Nákup: MAKRO' });
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

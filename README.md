@@ -51,6 +51,16 @@ nepovinně `cas`, hlavička `Authorization: Bearer <klíč>`). Klíč vytvoří 
 Jistý výsledek se zapíše do Tržeb → Počítadla sám i s obrázkem; nejistá čísla čekají v Počítadlech na kontrolu
 vedle obrázku a co skript nepřečte, přečte telefon jedním klepnutím.
 
+## Bankovní účet Fio
+
+Tržby → Účet ukazuje zůstatek k libovolnému dni, měsíce od nejnovějšího (příjmy, výdaje, zůstatek na začátku a konci)
+a po rozbalení jednotlivé platby. Pohyby stahuje funkce `fio` přes API Fio s tokenem „Pouze sledovat účet“ (s ním jde
+jen číst): správce ho vytvoří v internetbankingu (Nastavení → API → Přidat token, platnost 180 dní s automatickým
+prodlužováním) a vloží v appce. Funkce ho ověří u Fio a uloží do Supabase Vault, appka ho zpátky nedostane.
+Stahuje se při otevření Účtu (je-li poslední stažení starší než hodinu) a dvakrát denně samo (pg_cron, `db/013_ucet_fio.sql`).
+Ukládá se zůstatek na konci každého staženého dne, takže zůstatek k dni je přesný a chybějící dny jsou poznat.
+Fio pustí bez odemčení jen 90 dní zpět; starší historie jde stáhnout 10 minut po odemčení zámku u tokenu.
+
 ## Odhad provozu podle počasí
 
 Karta Provoz odhaduje, kolik aut dnes přijede. Ráno vychází z běžného dne, během dne čím dál víc z dnešního tempa

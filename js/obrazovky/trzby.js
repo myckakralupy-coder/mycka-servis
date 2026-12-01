@@ -1,5 +1,5 @@
 // Tržby – jen pro správce (databáze je nikomu jinému nevydá). Sekce: Měsíce (výčetka jako Michalův Excel),
-// Náklady, Rozdělení financí, Banka (výčetka do banky a odvozy) a Srovnání let.
+// Náklady, Rozdělení financí, Banka (výčetka do banky a odvozy), Účet (bankovní účet Fio) a Srovnání let.
 // Počítá se v celých korunách; uložené se propíše do Michalových Google tabulek (ty počítají svými vzorci
 // a vrátí, jestli jim vyšlo totéž). Rozpracované počítání se průběžně drží v telefonu, nic se neztratí.
 import { h, panel, potvrd, toast, nahrad } from '../ui.js';
@@ -17,6 +17,7 @@ import { obrazovkaRozdeleni } from './trzby_rozdeleni.js';
 import { obrazovkaBanky } from './trzby_banka.js';
 import { obrazovkaPocitadel } from './trzby_pocitadla.js';
 import { obrazovkaSrovnani } from './trzby_srovnani.js';
+import { obrazovkaUctu } from './trzby_ucet.js';
 
 export function prazdnyVstup() {
   return {
@@ -58,6 +59,7 @@ export async function obrazovkaTrzby(ctx, parametr) {
   if (parametr === 'naklady') return obrazovkaNakladu(ctx);
   if (parametr === 'rozdeleni') return obrazovkaRozdeleni(ctx);
   if (parametr === 'banka') return obrazovkaBanky(ctx);
+  if (parametr === 'ucet') return obrazovkaUctu(ctx);
   if (parametr === 'pocitadla') return obrazovkaPocitadel(ctx);
   if (parametr === 'srovnani') return obrazovkaSrovnani(ctx);
   return rokTrzeb(ctx);
@@ -78,6 +80,9 @@ async function rokTrzeb(ctx) {
   const letos = Number(ctx.dnes.slice(0, 4));
   const aktualni = Number(ctx.dnes.slice(5, 7));
   const dluh = dluhFirmy(kProplaceni);
+  // Od nejnovějšího měsíce ke staršímu; měsíce, které teprve přijdou, až na konec.
+  const jeBudouci = (x) => rok > letos || (rok === letos && x.mesic > aktualni);
+  const poradiMesicu = [...s.mesice].sort((a, b) => (jeBudouci(a) - jeBudouci(b)) || b.mesic - a.mesic);
 
   return h('div', null,
     hlavicka(ctx, 'Tržby', { pod: 'Jen pro tebe – zaměstnanci je nevidí' }),
@@ -100,9 +105,9 @@ async function rokTrzeb(ctx) {
           h('span', null, popis), h('b', null, kc(castka)), h('small', null, `${Math.round((1000 * castka) / s.celkem.pocitadla) / 10} %`.replace('.', ',')))),
         h('div', { class: 'trzby-radek-souhrn celkem hlavni' }, h('span', null, 'Celková tržba'), h('b', null, kc(s.celkem.pocitadla))),
         h('p', { class: 'vedlejsi' }, 'Jen měsíce, kde jsou vyplněná čísla z panelu.')) : null,
-      h('ul', { class: 'trzby-mesice' }, s.mesice.map((x) => {
+      h('ul', { class: 'trzby-mesice' }, poradiMesicu.map((x) => {
         const v = x.vypocet;
-        const budouci = rok > letos || (rok === letos && x.mesic > aktualni);
+        const budouci = jeBudouci(x);
         return h('li', null, h('a', { class: `trzby-mesic${x.radek ? '' : ' prazdny'}${budouci ? ' budouci' : ''}`, href: `#/trzby/${rok}-${x.mesic}` },
           h('span', { class: 'trzby-mesic-nazev' }, velke(NAZVY_MESICU[x.mesic - 1])),
           v ? h('span', { class: 'trzby-mesic-cisla' },

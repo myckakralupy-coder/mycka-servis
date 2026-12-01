@@ -898,6 +898,42 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .den-kal.minuly.prazdny { padding-top: 6px; padding-bottom: 6px; }
 .den-kal.minuly.prazdny .den-datum b { font-weight: 600; color: var(--text2); }
 
+/* ---------- Účet (Tržby → Účet): bankovní účet Fio ---------- */
+.ucet-plus { color: var(--zelena); }
+.ucet-minus { color: var(--cervena); }
+.trzby-velke > div.ucet-vydaje { background: var(--cervena-bg); }
+.ucet-rok .trzby-velke b { font-size: 1.08rem; }
+.ucet-hlava { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ucet-hlava h2 { margin: 0; }
+.ucet-datum { width: auto; min-width: 150px; }
+.ucet-zustatek-blok { margin: 12px 0 4px; }
+.ucet-zustatek { font-size: 2rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ucet-zustatek.nezname { color: var(--text3); }
+.ucet-stazeno { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--cara); font-size: .84rem; color: var(--text2); }
+.tl.maly { min-height: 34px; padding: 0 12px; font-size: .86rem; }
+.ucet-mesice { display: grid; gap: 6px; margin-bottom: 12px; }
+.ucet-mesic > summary { align-items: center; }
+.ucet-mesic-nazev { flex: 1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ucet-mesic-cisla { display: grid; justify-items: end; gap: 1px; font-variant-numeric: tabular-nums; font-size: .92rem; }
+.ucet-mesic-cisla small { color: var(--text2); font-weight: 600; font-size: .76rem; }
+.ucet-souhrn-mesice { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .84rem; color: var(--text2); margin: 0 0 6px; }
+.ucet-souhrn-mesice b { color: var(--text); font-variant-numeric: tabular-nums; }
+.ucet-seznam { list-style: none; margin: 0 0 10px; padding: 0; }
+.ucet-pohyb { display: grid; grid-template-columns: 3.4em 1fr auto; gap: 8px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--cara); }
+.ucet-pohyb-den { color: var(--text2); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.ucet-pohyb-popis { display: flex; flex-direction: column; min-width: 0; }
+.ucet-pohyb-popis b { font-weight: 600; overflow-wrap: anywhere; }
+.ucet-pohyb-popis small { color: var(--text2); font-size: .8rem; overflow-wrap: anywhere; }
+.ucet-pohyb-castka { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ucet-kroky { margin: 10px 0 12px; padding-left: 20px; font-size: .92rem; }
+.ucet-kroky li { margin: 6px 0; }
+.ucet-radek-formulare { display: flex; gap: 8px; }
+.ucet-radek-formulare .vstup { flex: 1; min-width: 0; }
+.ucet-formular { margin-bottom: 8px; }
+.ucet-pripojit .vedlejsi, .ucet-stav .vedlejsi, .ucet-pohyby > .vedlejsi, .ucet-rok-pozn { color: var(--text2); font-size: .84rem; margin: 8px 0 0; }
+.ucet-odpojit { color: var(--cervena); margin-top: 4px; }
+
 /* ---------- Tržby (jen správce) ---------- */
 .trzby-velke { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .trzby-velke > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--zelena-bg); }
@@ -984,10 +1020,10 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-mince-pole .trzby-pole.siroke { grid-column: 1 / -1; }
 
 /* ---------- Tržby: sekce, náklady, rozdělení, banka, srovnání ---------- */
-.trzby-sekce { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 0 0 10px; }
+.trzby-sekce { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 0 0 10px; }
 .trzby-sekce a {
-  padding: 8px 9px; border-radius: 999px; background: var(--karta); color: var(--text); text-decoration: none; text-align: center;
-  font-weight: 700; font-size: .82rem; box-shadow: inset 0 0 0 1.5px var(--cara); white-space: nowrap;
+  padding: 8px 4px; border-radius: 999px; background: var(--karta); color: var(--text); text-decoration: none; text-align: center;
+  font-weight: 700; font-size: .8rem; box-shadow: inset 0 0 0 1.5px var(--cara); white-space: nowrap;
 }
 .trzby-sekce a.aktivni { background: var(--antracit); color: #fff; box-shadow: none; }
 .trzby-dluh-pruh { text-decoration: none; color: inherit; }

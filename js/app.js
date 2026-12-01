@@ -45,7 +45,7 @@ const TRASY = [
   [/^\/rim$/, obrazovkaRim],
   [/^\/sklad(?:\/(dily))?$/, obrazovkaSklad],
   [/^\/kalendar$/, obrazovkaKalendar],
-  [/^\/trzby(?:\/(\d{4}-\d{1,2}|naklady|pocitadla|rozdeleni|banka|srovnani))?$/, obrazovkaTrzby],
+  [/^\/trzby(?:\/(\d{4}-\d{1,2}|naklady|pocitadla|rozdeleni|banka|ucet|srovnani))?$/, obrazovkaTrzby],
 ];
 
 // Pátá záložka „Více“: návody, nákup a sklad, kontakty, RIM a (pro správce) správa.

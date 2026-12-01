@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -604,6 +604,82 @@ r = await jako(null, `select count(*)::int as n from public.oznameni_prijemci('f
 over(r.rows?.[0]?.n === 0, 'bez seznamu lidí nic', JSON.stringify(r));
 r = await jako(null, 'select * from public.smena');
 over(r.chyba || !r.rows?.length, 'rozpis směn veřejný klíč dál nečte', JSON.stringify(r));
+// ---------- Bankovní účet Fio (1. 12.): pohyby čte správce a nahlížející s tržbami, token má jen funkce fio ----------
+/** Dotaz jako funkce na serveru (service_role). */
+async function jakoSluzba(dotaz, parametry = []) {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.query('set local role service_role');
+      const r = await tx.query(dotaz, parametry);
+      return { rows: r.rows };
+    });
+  } catch (e) {
+    return { chyba: e.message };
+  }
+}
+await db.exec(`insert into public.ucet_pohyb (id, datum, castka, typ, nazev_protiuctu) values
+  (101, '2026-10-30', 1500.50, 'Bezhotovostní příjem', 'Terminál'), (102, '2026-11-02', -350.25, 'Platba kartou', 'Makro'),
+  (103, '2026-11-15', 12000, 'Vklad pokladnou', null), (104, '2026-11-20', -4000, 'Bezhotovostní platba', 'ČEZ');
+  insert into public.ucet_zustatek (datum, zustatek) values ('2026-10-31', 50000), ('2026-11-30', 57649.75);
+  insert into public.ucet_fio (id, ucet, pripojeno, historie_od, stazeno_do) values (1, '2000000000/2010', now(), '2026-10-01', '2026-11-30');`);
+for (const t of ['ucet_pohyb', 'ucet_zustatek', 'ucet_fio', 'ucet_mesic']) {
+  over(await pocet(S, `select * from public.${t}`) > 0, `správce čte ${t}`);
+  over(await pocet(T, `select * from public.${t}`) > 0, `nahlížející s tržbami čte ${t}`);
+  over(await pocet(A, `select * from public.${t}`) === 0, `zaměstnanec nevidí ${t}`);
+  over(await pocet(N, `select * from public.${t}`) === 0, `nahlížející bez tržeb nevidí ${t}`);
+  r = await jako(null, `select * from public.${t}`);
+  over(r.chyba || r.rows.length === 0, `veřejný klíč nevidí ${t}`, JSON.stringify(r));
+}
+r = await jako(S, "select * from public.ucet_mesic where mesic = '2026-11-01'");
+const listopad = r.rows?.[0];
+over(listopad && Number(listopad.prijmy) === 12000 && Number(listopad.vydaje) === 4350.25 && Number(listopad.saldo) === 7649.75 && listopad.pocet === 3,
+  'měsíc sečte příjmy, výdaje a saldo', JSON.stringify(r));
+for (const [dotaz, popis] of [
+  ["insert into public.ucet_pohyb (id, datum, castka) values (999, '2026-11-30', 1)", 'vložit pohyb'],
+  ['update public.ucet_pohyb set castka = 1 where id = 101', 'změnit pohyb'],
+  ['delete from public.ucet_pohyb where id = 101', 'smazat pohyb'],
+  ['update public.ucet_zustatek set zustatek = 1', 'změnit zůstatek'],
+  ["update public.ucet_fio set chyba = 'x'", 'změnit stav napojení'],
+]) {
+  r = await jako(S, dotaz);
+  over(r.chyba || r.pocet === 0, `ani správce z appky nesmí ${popis}`, JSON.stringify(r));
+}
+over((await db.query('select count(*)::int n from public.ucet_pohyb')).rows[0].n === 4, 'pohyby zůstaly netknuté');
+for (const [uid, kdo] of [[S, 'správce'], [A, 'zaměstnanec'], [null, 'veřejný klíč']]) {
+  r = await jako(uid, 'select public.fio_token()');
+  over(r.chyba, `${kdo} token z trezoru nedostane`);
+  r = await jako(uid, `select public.fio_nastav_token('${'a'.repeat(64)}')`);
+  over(r.chyba, `${kdo} token nenastaví přímo (jen přes funkci fio, která ho ověří u Fio)`);
+  r = await jako(uid, 'select public.fio_stahni_planovane()');
+  over(r.chyba, `${kdo} nespustí naplánované stažení`);
+}
+r = await jakoSluzba('select public.fio_stahni_planovane() as v');
+over(!r.chyba && r.rows[0].v === null, 'bez tokenu se naplánované stažení nevolá', JSON.stringify(r));
+r = await jakoSluzba("select public.fio_nastav_token('kratky')");
+over(r.chyba, 'nesmyslný token se neuloží');
+const TOKEN = 'Ab1'.repeat(21) + 'Z';
+r = await jakoSluzba(`select public.fio_nastav_token('${TOKEN}')`);
+r = await jakoSluzba('select public.fio_token() as t');
+over(r.rows?.[0]?.t === TOKEN, 'funkce fio token uloží a přečte', JSON.stringify(r));
+await jakoSluzba(`select public.fio_nastav_token('${'Q'.repeat(64)}')`);
+over((await db.query("select count(*)::int n from vault.secrets where name = 'fio_token'")).rows[0].n === 1
+  && (await jakoSluzba('select public.fio_token() as t')).rows[0].t === 'Q'.repeat(64), 'nový token přepíše starý');
+r = await db.query('select public.fio_stahni_planovane() as v');
+const poslane = (await db.query("select url, body, headers from net.odeslane where url like '%/functions/v1/fio' order by id desc limit 1")).rows[0];
+const klicPlanovace = poslane?.headers?.Authorization?.replace('Bearer ', '');
+over(r.rows[0].v && poslane?.body?.akce === 'stahni' && klicPlanovace?.length >= 32, 'naplánované stažení zavolá funkci fio s klíčem plánovače', JSON.stringify(poslane));
+over((await jakoSluzba('select public.fio_planovac_plati($1) as v', [klicPlanovace])).rows[0].v === true, 'funkce fio klíč plánovače pozná');
+over((await jakoSluzba('select public.fio_planovac_plati($1) as v', ['x'.repeat(64)])).rows[0].v === false, 'cizí klíč plánovače neprojde');
+over((await jakoSluzba("select public.fio_planovac_plati('') as v")).rows[0].v === false, 'prázdný klíč plánovače neprojde');
+await db.query('select public.fio_stahni_planovane()');
+over((await db.query("select count(*)::int n from vault.secrets where name = 'fio_planovac'")).rows[0].n === 1, 'klíč plánovače se nezakládá znovu');
+r = await jako(S, 'select public.fio_planovac_plati($1) as v', [klicPlanovace]);
+over(r.chyba, 'appka klíč plánovače neověřuje (jen funkce fio)');
+await jakoSluzba('select public.fio_nastav_token(null)');
+over((await db.query("select count(*)::int n from vault.secrets where name = 'fio_token'")).rows[0].n === 0, 'odpojení token smaže');
+over((await db.query('select count(*)::int n from public.ucet_pohyb')).rows[0].n === 4, 'po odpojení stažené pohyby zůstanou');
+await db.exec(sql('db/013_ucet_fio.sql'));
+ok++;
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }
