@@ -168,5 +168,39 @@ signal = false;
 over('upozornění bez signálu → null (zkusí se příště)', await d.upozorneni(), null);
 signal = true;
 
+// Oznámení v telefonu: klíč serveru webu, zapnutí s tokenem, odhlášení je v telefonu vypne
+{
+  const KLIC_SERVERU = 'B' + 'A'.repeat(86);
+  const volani = [];
+  const fetchPred = globalThis.fetch;
+  globalThis.fetch = async (adresa, moznosti = {}) => {
+    const u = new URL(adresa);
+    if (u.host !== 'api.myckakralupy.cz') return fetchPred(adresa, moznosti);
+    if (!signal) throw new TypeError('Failed to fetch');
+    const telo = moznosti.body ? JSON.parse(moznosti.body) : null;
+    volani.push({ metoda: moznosti.method || 'GET', cesta: u.pathname, auth: moznosti.headers?.Authorization || null, telo });
+    if (!moznosti.method) return new Response(JSON.stringify({ ok: true, klic: KLIC_SERVERU }), { status: 200 });
+    if (telo.akce === 'zkouska') return new Response(JSON.stringify({ ok: false, error: 'Na tomhle telefonu oznámení zapnutá nejsou.' }), { status: 404 });
+    return new Response(JSON.stringify({ ok: true, rezim: telo.rezim }), { status: 200 });
+  };
+  over('klíč serveru pro oznámení', await d.klicOznameni(), KLIC_SERVERU);
+  await d.klicOznameni();
+  over('klíč se načte jen jednou', volani.filter((v) => v.metoda === 'GET').length, 1);
+  const j = await d.oznameni('zapnout', { sub: { endpoint: 'https://fcm.googleapis.com/x' }, rezim: 'smena' });
+  over('zapnutí jde na server webu s tokenem přihlášení', [j.rezim, volani.at(-1).cesta, volani.at(-1).auth, volani.at(-1).telo.akce], ['smena', '/api/servis/oznameni', 'Bearer t', 'zapnout']);
+  let e10 = null;
+  try { await d.oznameni('zkouska', { endpoint: 'x' }); } catch (e) { e10 = e.message; }
+  over('chyba serveru webu se ukáže', e10, 'Na tomhle telefonu oznámení zapnutá nejsou.');
+  signal = false;
+  e10 = null;
+  try { await d.oznameni('stav', {}); } catch (e) { e10 = e.name; }
+  over('bez signálu oznámení nejdou nastavit', e10, 'ChybaSite');
+  signal = true;
+  localStorage.setItem('mycka.oznameni', JSON.stringify({ kdo: JA, rezim: 'vzdy', endpoint: 'https://fcm.googleapis.com/x', sync: Date.now() }));
+  await d.odhlasit();
+  over('odhlášení vypne oznámení v telefonu (ať nechodí dalšímu)', [volani.at(-1).telo?.akce, volani.at(-1).telo?.endpoint, localStorage.getItem('mycka.oznameni')], ['vypnout', 'https://fcm.googleapis.com/x', null]);
+  globalThis.fetch = fetchPred;
+}
+
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

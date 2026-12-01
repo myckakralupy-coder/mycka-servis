@@ -1312,3 +1312,13 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .upozorneni-polozka summary::-webkit-details-marker { display: none; }
 .upozorneni-polozka[open] summary .nazev { color: var(--cervena, #c8102e); }
 .upozorneni-polozka .tl { margin: 4px 0 10px; }
+
+/* Oznámení v telefonu: vypnuto / jen na směně / vždycky (Upozornění z webu) */
+.volba3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; background: var(--bg); border-radius: 14px; margin: 10px 0 6px; }
+.volba3 button {
+  appearance: none; border: 0; background: transparent; color: var(--text2); font: inherit; font-weight: 700; font-size: .92rem;
+  min-height: 44px; padding: 6px 4px; border-radius: 10px; cursor: pointer;
+}
+.volba3 button.aktivni { background: var(--antracit); color: #fff; box-shadow: var(--stin); }
+.volba3 button:disabled:not(.aktivni) { opacity: .45; cursor: default; }
+.oznameni-stav { margin: 4px 0 10px; }

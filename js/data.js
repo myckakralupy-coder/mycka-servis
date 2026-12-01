@@ -4,6 +4,7 @@ import { klient, ChybaSite, ChybaApi } from './supabase.js';
 import { MISTA, PLANY, RUTINA, NASTAVENI, KAMERY } from './vychozi.js';
 import { fotkaNavodu as fotkaZDatabaze } from './fotky-navodu.js';
 import { ulozFotku, fotkaZFronty, smazFotku } from './fotky-fronta.js';
+import { vypnout as vypnoutOznameni } from './oznameni.js';
 import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
@@ -22,6 +23,8 @@ const nacti = (klic, vychozi = null) => { try { return JSON.parse(localStorage.g
 export { ChybaSite, ChybaApi };
 // Server webu a aplikace Myčka Klub: hlášení zákazníků k úkolům (odměna, Nebyla to závada)
 export const WEB_HLASENI = 'https://api.myckakralupy.cz/api/servis/ukol';
+// Oznámení v telefonu (Web Push): klíč serveru (GET) a zapnutí, vypnutí, zkouška (POST s tokenem)
+export const WEB_OZNAMENI = 'https://api.myckakralupy.cz/api/servis/oznameni';
 
 // Nahlížecí a dočasné přístupy: co říct na přihlášení, proč appka nepustí dál.
 const ZPRAVA_CEKA = 'Tvoje žádost o přístup ještě čeká na schválení. Jakmile ji Michal schválí, přihlásíš se tady svým e-mailem a heslem.';
@@ -474,7 +477,8 @@ function supabaseData({ url, klic }) {
   };
   // Žádost o přístup (bez přihlášení): účet s vlastním heslem vznikne hned, do appky pustí až správce.
   d.poslatZadost = (z) => sb.funkce('sprava-lidi', { akce: 'zadost', ...z });
-  d.odhlasit = async () => { await sb.odhlasit(); d.ja = null; d.cekani = null; uloz('mycka.ja', null); };
+  // oznámení v telefonu patří odhlášenému – vypnout, dokud ještě platí přihlášení (ať nechodí dalšímu, kdo se tu přihlásí)
+  d.odhlasit = async () => { await vypnoutOznameni(d).catch(() => {}); await sb.odhlasit(); d.ja = null; d.cekani = null; uloz('mycka.ja', null); };
   d.nastavitHeslo = async (heslo) => {
     await sb.zmenitHeslo(heslo);
     await sb.rpc('heslo_nastaveno');
@@ -545,6 +549,33 @@ function supabaseData({ url, klic }) {
     const nove = Array.isArray(v) ? v : druhy;
     if (d.ja) { d.ja = { ...d.ja, upozorneni: nove }; uloz('mycka.ja', d.ja); }
     return nove;
+  };
+  // Oznámení v telefonu (Michal 1. 12.: „zapínací podle směn i úplně“): server webu pošle upozornění i do telefonu
+  // (Web Push), i při zavřené appce. Klíč serveru je veřejný; zapnutí, vypnutí a zkouška jdou s tokenem přihlášení.
+  let klicOznameni = null;
+  d.klicOznameni = async () => {
+    if (klicOznameni) return klicOznameni;
+    let r;
+    try { r = await fetch(WEB_OZNAMENI, { cache: 'no-store' }); } catch { throw new ChybaSite(); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.klic) throw new ChybaApi(j.error || `Server webu neodpověděl (${r.status}).`, r.status);
+    klicOznameni = j.klic;
+    return klicOznameni;
+  };
+  d.oznameni = async (akce, dalsi = {}) => {
+    const token = await sb.token();
+    if (!token) throw new ChybaApi('Nejsi přihlášený.', 401);
+    let r;
+    try {
+      r = await fetch(WEB_OZNAMENI, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ akce, ...dalsi }),
+      });
+    } catch { throw new ChybaSite(); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new ChybaApi(j.error || `Server webu neodpověděl (${r.status}).`, r.status);
+    return j;
   };
   // Původní hlášení s kontaktem na zákazníka – databáze ho vydá jen správci.
   d.hlaseniKUkolu = (ukol_id) => cti(`hlaseni.${ukol_id}`, () => sb.select('hlaseni', `select=*&ukol_id=eq.${ukol_id}&order=prijato`));
@@ -994,7 +1025,7 @@ function ukazkaData(config) {
     uloz(KLIC_JA, d.ja);
     return d.ja;
   };
-  d.odhlasit = async () => { d.ja = null; d.cekani = null; uloz(KLIC_JA, null); uloz(KLIC_CEKANI, null); };
+  d.odhlasit = async () => { await vypnoutOznameni(d).catch(() => {}); d.ja = null; d.cekani = null; uloz(KLIC_JA, null); uloz(KLIC_CEKANI, null); };
   d.nastavitHeslo = async () => {};
   d.pripravOffline = async () => {};
   d.zmenitHeslo = async () => {};
@@ -1232,6 +1263,9 @@ function ukazkaData(config) {
     uloz(KLIC_JA, d.ja);
     return v;
   };
+  // Oznámení v telefonu: v ukázce bez serveru webu (zapnutí se jen zapamatuje v telefonu).
+  d.klicOznameni = async () => 'ukazka';
+  d.oznameni = async (akce, dalsi = {}) => (akce === 'zapnout' ? { ok: true, rezim: dalsi.rezim === 'smena' ? 'smena' : 'vzdy' } : { ok: true });
   // Hlášení od zákazníků – stejná pravidla jako nahlasit_zavadu v databázi.
   d.zakaznickaHlaseni = async () => st.ukoly.filter((u) => u.od_zakaznika && u.stav !== 'hotovo')
     .sort((a, b) => (a.zalozeno < b.zalozeno ? 1 : -1));

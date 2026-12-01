@@ -1,7 +1,7 @@
 // Service worker servisní appky – appka se otevře i bez signálu. VYGENEROVÁNO scripts/generuj_sw.mjs, ručně neměnit.
 // Soubory appky: nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase, kamer a počasí se tu neukládají
 // (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = '7566c8c786f7';
+const VERZE = '836b44099066';
 const CACHE = `mycka-app-${VERZE}`;
 const SOUBORY = [
   "./",
@@ -47,6 +47,7 @@ const SOUBORY = [
   "js/obrazovky/trzby_srovnani.js",
   "js/obrazovky/upozorneni.js",
   "js/obrazovky/vice.js",
+  "js/oznameni.js",
   "js/supabase.js",
   "js/ui.js",
   "js/vychozi.js",
@@ -92,5 +93,33 @@ self.addEventListener('fetch', (e) => {
     const ulozena = (await caches.match(r, { ignoreSearch: true }))
       || (r.mode === 'navigate' ? (await caches.match(adresa('index.html'))) || (await caches.match(adresa('./'))) : null);
     return ulozena || zeSite;
+  })());
+});
+
+// Oznámení v telefonu (upozornění z webu i při zavřené appce): zprávu pošle server webu, tady se jen ukáže.
+// Klepnutí otevře appku na Upozornění z webu (nebo ji přepne, když už je otevřená).
+const cestaAppky = (c) => (/^#\/[a-z0-9/_-]*$/i.test(String(c || '')) ? c : '#/upozorneni');
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(String(d.title || 'Myčka Kralupy'), {
+    body: String(d.body || ''),
+    tag: d.tag ? String(d.tag) : undefined,
+    icon: adresa('ikony/ikona-192.png'),
+    data: { cesta: cestaAppky(d.cesta) },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const cil = adresa('./') + cestaAppky(e.notification.data && e.notification.data.cesta);
+  e.waitUntil((async () => {
+    const okna = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const okno = okna.find((o) => o.url.startsWith(self.registration.scope));
+    if (okno) {
+      await okno.focus();
+      try { await okno.navigate(cil); } catch { /* okno bez service workeru: aspoň je vepředu */ }
+      return;
+    }
+    await self.clients.openWindow(cil);
   })());
 });

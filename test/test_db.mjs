@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -579,6 +579,31 @@ r = await jako(null, "select public.nastav_moje_upozorneni(array['firma'])");
 over(r.chyba, 'veřejný klíč nastavení nemění');
 await db.exec(sql('db/011_upozorneni.sql'));
 over((await db.query('select upozorneni from public.osoba where id = $1', [A])).rows[0].upozorneni.join() === 'firma', 'druhé spuštění skriptu nastavení nepřepíše');
+
+// ---------- Oznámení v telefonu: server webu se ptá, koho zpráva zajímá a kdo má směnu ----------
+await db.exec(sql('db/012_oznameni.sql'));
+await db.query(`insert into public.smena (osoba_id, den, zacatek, konec) values
+  ($1, (now() at time zone 'Europe/Prague')::date, '00:00', '23:59:59'),
+  ($2, (now() at time zone 'Europe/Prague')::date + 1, '08:00', '16:00')`, [A, B]);
+await db.query("update public.osoba set upozorneni = '{firma,klub}' where id = $1", [B]);
+const prijemci = async (druh) => {
+  const q = await jako(null, `select * from public.oznameni_prijemci('${druh}', array['${S}', '${A}', '${B}', '${X}']::uuid[])`);
+  if (q.chyba) return q;
+  return Object.fromEntries(q.rows.map((x) => [x.osoba_id, [x.chce, x.smena]]));
+};
+r = await prijemci('firma');
+over(!r.chyba && JSON.stringify([r[S], r[A], r[B], r[X]]) === JSON.stringify([[true, false], [true, true], [true, false], [false, false]]),
+  'web (veřejný klíč) zjistí, koho firma zajímá a kdo má teď směnu', JSON.stringify(r));
+r = await prijemci('klub');
+over(!r.chyba && r[S][0] === true && r[A][0] === false && r[B][0] === true, 'Klub jen tomu, kdo ho má zapnutý', JSON.stringify(r));
+r = await prijemci('test');
+over(!r.chyba && r[S][0] === true && r[A][0] === false && r[B][0] === false, 'zkoušku dostanou jen správci', JSON.stringify(r));
+r = await jako(null, `select count(*)::int as n from public.oznameni_prijemci('firma', array(select gen_random_uuid() from generate_series(1, 101)))`);
+over(r.rows?.[0]?.n === 0, 'víc než 100 lidí najednou nic nevrátí', JSON.stringify(r));
+r = await jako(null, `select count(*)::int as n from public.oznameni_prijemci('firma', null)`);
+over(r.rows?.[0]?.n === 0, 'bez seznamu lidí nic', JSON.stringify(r));
+r = await jako(null, 'select * from public.smena');
+over(r.chyba || !r.rows?.length, 'rozpis směn veřejný klíč dál nečte', JSON.stringify(r));
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

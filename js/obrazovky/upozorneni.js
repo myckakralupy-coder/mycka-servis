@@ -2,8 +2,10 @@
 // a zkouška ze správy webu (test, vidí jen správce). Web je posílá databázovou funkcí upozornit. Databáze každému
 // vydá jen druhy, které má zapnuté (osoba.upozorneni); zapnout a vypnout si je může každý sám tady (Více → Upozornění).
 // Nové upozornění vyskočí jednou v každém telefonu, stejně jako hlášení zákazníků; v noci počká do rána.
-import { h, panel, toast, prazdne } from '../ui.js';
+// Oznámení v telefonu (i při zavřené appce) si každý telefon zapne tady: jen na směně, nebo vždycky (js/oznameni.js).
+import { h, panel, toast, prazdne, nahrad } from '../ui.js';
 import { formatCas, formatDatum, dnesISO, pridejDny } from '../logika.js';
+import { REZIMY, podpora, textDuvodu, rezimTady, zapnout, vypnout, vyzkouset, obnovit } from '../oznameni.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { nocniKlid } from './posyp.js';
 import { otevriSpravuKlubu } from './sprava.js';
@@ -55,6 +57,7 @@ export async function zkontrolujUpozorneni(ctx, { hned = false } = {}) {
   bezi = true;
   posledni = Date.now();
   posledniKdo = ctx.ja.id;
+  obnovit(ctx.data, ctx.ja).catch(() => {});   // oznámení v telefonu: odběr u serveru jednou za den obnovit
   try {
     const seznam = await ctx.data.upozorneni({ dni: 1 });
     if (!seznam) return;
@@ -95,9 +98,86 @@ async function ukaz(ctx, nova) {
   if (akce === 'vse') ctx.prejdi('/upozorneni');
 }
 
-/** Obrazovka Více → Upozornění z webu: co mi chodí (přepínače) a upozornění za posledních 30 dní. */
+const cas5 = (t) => String(t || '').slice(0, 5);
+// Kdy mám směnu (pro „jen na směně“): teď, nebo kdy je další
+async function textSmeny(ctx) {
+  const smeny = (await ctx.data.smeny(dnesISO(), pridejDny(dnesISO(), 14)).catch(() => null)) || [];
+  const ted = new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Prague' });
+  const moje = smeny.filter((x) => x.osoba_id === ctx.ja.id && (x.den > dnesISO() || cas5(x.konec) > ted));
+  const nyni = moje.find((x) => x.den === dnesISO() && cas5(x.zacatek) <= ted);
+  if (nyni) return `Teď máš směnu (do ${cas5(nyni.konec)}), oznámení chodí.`;
+  const dalsi = moje[0];
+  if (!dalsi) return 'V kalendáři teď žádnou směnu nemáš, oznámení nepřijdou.';
+  const den = dalsi.den === dnesISO() ? 'dnes' : dalsi.den === pridejDny(dnesISO(), 1) ? 'zítra' : formatDatum(dalsi.den);
+  return `Další směna: ${den} ${cas5(dalsi.zacatek)}–${cas5(dalsi.konec)}.`;
+}
+
+/** Karta „Oznámení v telefonu“: vypnuto / jen na směně / vždycky. Každý telefon zvlášť. */
+function kartaOznameni(ctx) {
+  const karta = h('section', { class: 'karta oznameni-karta' });
+  const demo = ctx.data.rezim === 'ukazka';
+  let prace = false;
+  const vykresli = () => {
+    const rezim = rezimTady(ctx.ja.id);
+    const p = podpora();
+    const lze = demo || p.ok;
+    const stav = h('p', { class: 'tlumene oznameni-stav' },
+      !lze && rezim === 'vypnuto' ? textDuvodu(p.duvod)
+        : rezim === 'vzdy' ? 'Chodí kdykoli, i v noci a o volnu.'
+          : rezim === 'smena' ? 'Chodí jen během tvých směn podle kalendáře.'
+            : 'Vypnuto: upozornění ukáže appka, až ji otevřeš.');
+    if (rezim === 'smena') textSmeny(ctx).then((t) => { stav.textContent = `Chodí jen během tvých směn podle kalendáře. ${t}`; }).catch(() => {});
+    nahrad(karta,
+      h('h2', null, '📱 Oznámení v telefonu'),
+      h('p', { class: 'tlumene' }, 'Upozornění přijde jako oznámení i při zavřené appce. Zapíná se zvlášť v každém telefonu.'),
+      h('div', { class: 'volba3', role: 'radiogroup', 'aria-label': 'Oznámení v telefonu' },
+        Object.entries(REZIMY).map(([k, t]) => h('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(rezim === k), class: rezim === k ? 'aktivni' : '',
+          disabled: prace || (!lze && k !== 'vypnuto'), onclick: () => zmen(k),
+        }, t))),
+      stav,
+      rezim !== 'vypnuto' ? h('button', { class: 'tl svetle', disabled: prace, onclick: zkus }, '🔔 Vyzkoušet') : null);
+  };
+  const zmen = async (k) => {
+    if (prace || k === rezimTady(ctx.ja.id)) return;
+    prace = true;
+    vykresli();
+    try {
+      if (k === 'vypnuto') {
+        await vypnout(ctx.data);
+        toast('Oznámení v tomhle telefonu jsou vypnutá.');
+      } else {
+        const r = await zapnout(ctx.data, ctx.ja, k);
+        toast(r === 'smena' ? 'Zapnuto: oznámení přijdou, když máš směnu.' : 'Zapnuto: oznámení přijdou kdykoli.');
+      }
+    } catch (e) {
+      toast(e.message || 'Nepodařilo se.', 'chyba');
+    } finally {
+      prace = false;
+      vykresli();
+    }
+  };
+  const zkus = async () => {
+    try {
+      await vyzkouset(ctx.data);
+      toast(demo ? 'V ukázce se oznámení jen napodobí.' : 'Posláno, oznámení by mělo za chvilku přijít.');
+    } catch (e) {
+      toast(e.message || 'Nepodařilo se.', 'chyba');
+    }
+  };
+  vykresli();
+  return karta;
+}
+
+/** Obrazovka Více → Upozornění z webu: co mi chodí (přepínače), oznámení v telefonu a upozornění za posledních 30 dní. */
 export async function obrazovkaUpozorneni(ctx) {
   const seznam = (await ctx.data.upozorneni({ dni: 30 }).catch(() => null)) || [];
+  // co je v seznamu, už znovu nevyskočí (třeba po klepnutí na oznámení v telefonu)
+  if (seznam.length && ctx.ja) {
+    const videna = nactiVidena(ctx.ja.id);
+    seznam.forEach((u) => videna.add(u.id));
+    ulozVidena(ctx.ja.id, videna);
+  }
   const moje = new Set(ctx.ja?.upozorneni || []);
   const prepinace = ['firma', 'klub'].map((k) => {
     const vstup = h('input', { type: 'checkbox', checked: moje.has(k), 'aria-label': DRUHY[k].nazev });
@@ -126,6 +206,7 @@ export async function obrazovkaUpozorneni(ctx) {
         h('h2', null, 'Co mi má chodit'),
         h('p', { class: 'tlumene' }, 'Když se na webu někdo zaregistruje, appka to ukáže vyskakovacím oknem. Každý si zapíná sám za sebe.'),
         ...prepinace),
+      kartaOznameni(ctx),
       h('section', { class: 'karta' },
         h('h2', null, 'Posledních 30 dní'),
         seznam.length ? h('ul', { class: 'seznam' }, seznam.map((u) => h('li', null,

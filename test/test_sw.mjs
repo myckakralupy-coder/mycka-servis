@@ -84,5 +84,29 @@ over(cizi === null && zeSite.length === pred, 'Supabase a jiné servery service 
 const post = await udalost('fetch', { request: { method: 'POST', url: `${SCOPE}x`, mode: 'cors' } });
 over(post === null, 'zápisy (POST) jdou mimo service worker');
 
+// Oznámení v telefonu: zpráva od serveru webu se ukáže, klepnutí otevře appku na Upozornění z webu
+const ukazana = [];
+self.registration.showNotification = async (titulek, volby) => { ukazana.push({ titulek, volby }); };
+await udalost('push', { data: { json: () => ({ title: '🏢 Nový firemní účet: Test s.r.o.', body: 'Petr, 602 000 111 · 3 auta', tag: 'firma-7', cesta: '#/upozorneni' }) } });
+over(ukazana.length === 1 && ukazana[0].titulek === '🏢 Nový firemní účet: Test s.r.o.' && ukazana[0].volby.body.includes('602 000 111') && ukazana[0].volby.tag === 'firma-7'
+  && ukazana[0].volby.icon === `${SCOPE}ikony/ikona-192.png`, 'oznámení z webu se ukáže s názvem, textem a ikonou');
+await udalost('push', { data: { json: () => { throw new Error('není JSON'); }, text: () => 'jen text' } });
+over(ukazana[1]?.titulek === 'Myčka Kralupy' && ukazana[1].volby.body === 'jen text', 'i zpráva bez JSONu se ukáže (iPhone vyžaduje oznámení u každé zprávy)');
+await udalost('push', { data: { json: () => ({ title: 'x', cesta: 'https://zly.test/' }) } });
+over(ukazana[2]?.volby.data.cesta === '#/upozorneni', 'cizí adresu ze zprávy neotevře');
+
+let otevreno = null;
+let zavreno = false;
+const navigovano = [];
+self.clients.matchAll = async () => [];
+self.clients.openWindow = async (u) => { otevreno = u; };
+await udalost('notificationclick', { notification: { data: { cesta: '#/upozorneni' }, close: () => { zavreno = true; } } });
+over(zavreno && otevreno === `${SCOPE}#/upozorneni`, 'klepnutí na oznámení otevře appku na Upozornění z webu');
+let vepredu = false;
+self.clients.matchAll = async () => [{ url: `${SCOPE}#/`, focus: async () => { vepredu = true; }, navigate: async (u) => { navigovano.push(u); } }];
+otevreno = null;
+await udalost('notificationclick', { notification: { data: { cesta: '#/upozorneni' }, close: () => {} } });
+over(vepredu && navigovano[0] === `${SCOPE}#/upozorneni` && otevreno === null, 'otevřenou appku jen přepne (nové okno neotvírá)');
+
 console.log(chyby ? `Service worker: ${chyby} chyb.` : 'Service worker: vše v pořádku.');
 process.exit(chyby ? 1 : 0);
