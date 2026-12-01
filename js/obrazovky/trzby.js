@@ -1,5 +1,5 @@
 // Tržby – jen pro správce (databáze je nikomu jinému nevydá). Sekce: Měsíce (výčetka jako Michalův Excel),
-// Náklady, Rozdělení financí, Banka (výčetka do banky a odvozy), Účet (bankovní účet Fio) a Srovnání let.
+// Náklady, Rozdělení financí, Výčetka (výčetka do banky a odvozy), Banka (bankovní účet Fio) a Srovnání let.
 // Počítá se v celých korunách; uložené se propíše do Michalových Google tabulek (ty počítají svými vzorci
 // a vrátí, jestli jim vyšlo totéž). Rozpracované počítání se průběžně drží v telefonu, nic se neztratí.
 import { h, panel, potvrd, toast, nahrad } from '../ui.js';
@@ -58,8 +58,9 @@ export async function obrazovkaTrzby(ctx, parametr) {
   if (m) return mesicTrzeb(ctx, Number(m[1]), Number(m[2]));
   if (parametr === 'naklady') return obrazovkaNakladu(ctx);
   if (parametr === 'rozdeleni') return obrazovkaRozdeleni(ctx);
-  if (parametr === 'banka') return obrazovkaBanky(ctx);
-  if (parametr === 'ucet') return obrazovkaUctu(ctx);
+  // Michal 1. 12.: záložka Banka je bankovní účet Fio, výčetka a odvozy jsou ve Výčetce (stará adresa „ucet“ vede na Banku).
+  if (parametr === 'vycetka') return obrazovkaBanky(ctx);
+  if (parametr === 'banka' || parametr === 'ucet') return obrazovkaUctu(ctx);
   if (parametr === 'pocitadla') return obrazovkaPocitadel(ctx);
   if (parametr === 'srovnani') return obrazovkaSrovnani(ctx);
   return rokTrzeb(ctx);

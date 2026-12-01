@@ -1,4 +1,4 @@
-// Banka (jen správce): výčetka peněz na odvoz do banky (kusy × nominál jako Michalova tabulka „Výčetka“)
+// Výčetka (jen správce): výčetka peněz na odvoz do banky (kusy × nominál jako Michalova tabulka „Výčetka“)
 // a seznam odvozů roku. Uložený odvoz se propíše do seznamu „Do banky“ v tabulce Rozdělení financí.
 import { h, panel, potvrd, toast, nahrad } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
@@ -72,7 +72,7 @@ export async function obrazovkaBanky(ctx) {
     hlavicka(ctx, 'Tržby', { pod: 'Banka – jen pro tebe' }),
     obrazovka(
       pruhUkazky(ctx),
-      navigaceTrzeb('banka', rok, `do banky ${kc(soucet)}`),
+      navigaceTrzeb('vycetka', rok, `do banky ${kc(soucet)}`),
       h('section', { class: 'karta trzby-vycetka' },
         h('h2', null, '🧮 Výčetka do banky'),
         h('p', { class: 'popis' }, 'Kusy bankovek a mincí, které vezeš do banky. Víc hromádek piš jako 47+4+44. Rozpočítané zůstane v telefonu.'),

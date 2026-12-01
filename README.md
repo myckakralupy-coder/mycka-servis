@@ -53,7 +53,7 @@ vedle obrázku a co skript nepřečte, přečte telefon jedním klepnutím.
 
 ## Bankovní účet Fio
 
-Tržby → Účet ukazuje zůstatek k libovolnému dni, měsíce od nejnovějšího (příjmy, výdaje, zůstatek na začátku a konci)
+Tržby → Banka ukazuje zůstatek k libovolnému dni, měsíce od nejnovějšího (příjmy, výdaje, zůstatek na začátku a konci)
 a po rozbalení jednotlivé platby. Pohyby stahuje funkce `fio` přes API Fio s tokenem „Pouze sledovat účet“ (s ním jde
 jen číst): správce ho vytvoří v internetbankingu (Nastavení → API → Přidat token, platnost 180 dní s automatickým
 prodlužováním) a vloží v appce. Funkce ho ověří u Fio a uloží do Supabase Vault, appka ho zpátky nedostane.

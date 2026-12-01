@@ -1,4 +1,4 @@
-// Účet (Tržby → Účet, Michal 1. 12.): bankovní účet u Fio jen ke čtení – zůstatek k libovolnému dni, měsíce
+// Banka (Tržby → Banka, Michal 1. 12.): bankovní účet u Fio jen ke čtení – zůstatek k libovolnému dni, měsíce
 // od nejnovějšího (příjmy, výdaje, zůstatek na začátku a konci) a po rozbalení jednotlivé platby.
 // Pohyby stahuje funkce fio s tokenem „Pouze sledovat účet“ (uložený v trezoru databáze, appka ho zpátky nedostane):
 // při otevření, je-li poslední stažení starší než hodinu, a dvakrát denně samo. Appka pohyby jen čte.
@@ -22,7 +22,7 @@ export async function obrazovkaUctu(ctx) {
     // Databáze ještě nemá tabulky účtu (změna čeká na potvrzení) – místo technické chyby srozumitelná věta.
     if (!/ucet_|PGRST205|schema cache/i.test(e?.message || '')) throw e;
     return h('div', null, hlavicka(ctx, 'Tržby', { pod: 'Jen pro tebe – zaměstnanci je nevidí' }),
-      obrazovka(navigaceTrzeb('ucet', rok, 'bankovní účet Fio'),
+      obrazovka(navigaceTrzeb('banka', rok, 'bankovní účet Fio'),
         h('div', { class: 'karta prazdne' }, 'Účet se ještě připravuje – v databázi chybí poslední krok. Zkuste to za chvíli.')));
   }
   const stav = data.stav;
@@ -41,7 +41,7 @@ export async function obrazovkaUctu(ctx) {
     try {
       const v = await ctx.data.stahniFio();
       const cesta = location.hash.split('?')[0];
-      if (!cesta.startsWith('#/trzby/ucet')) return;
+      if (!/^#\/trzby\/(banka|ucet)/.test(cesta)) return;
       if (!tise || v?.novych) toast(v?.novych ? `Z Fio přišly nové platby: ${v.novych}.` : 'Staženo, nic nového.');
       // Nepřekreslovat, když má správce rozbalený měsíc (zavřel by se mu); stačí čerstvý řádek se stavem.
       if (!document.querySelector('.ucet-mesic[open]')) ctx.obnov();
@@ -67,7 +67,7 @@ export async function obrazovkaUctu(ctx) {
     hlavicka(ctx, 'Tržby', { pod: 'Jen pro tebe – zaměstnanci je nevidí' }),
     obrazovka(
       pruhUkazky(ctx),
-      navigaceTrzeb('ucet', rok, maData ? `pohyby od ${formatDatum(pridejDny(stav.historie_od, 1), true)}` : 'bankovní účet Fio'),
+      navigaceTrzeb('banka', rok, maData ? `pohyby od ${formatDatum(pridejDny(stav.historie_od, 1), true)}` : 'bankovní účet Fio'),
       stav?.chyba ? h('div', { class: 'pruh chyba' }, '⚠️', h('div', null, stav.chyba)) : null,
       !pripojeno ? kartaPripojeni(ctx, { maData }) : null,
       maData ? kartaZustatku(ctx, { stav, data, radekStavu }) : null,

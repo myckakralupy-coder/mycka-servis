@@ -1,4 +1,4 @@
-// Supabase Edge Function „fio“: bankovní účet u Fio jen ke čtení (Tržby → Účet, Michal 1. 12.).
+// Supabase Edge Function „fio“: bankovní účet u Fio jen ke čtení (Tržby → Banka, Michal 1. 12.).
 // Token (64 znaků; internetbanking Fio → Nastavení → API → Přidat token, práva „Pouze sledovat účet“) vkládá
 // správce v appce. Funkce ho nejdřív ověří u Fio, pak ho uloží do Supabase Vault (public.fio_nastav_token) –
 // appka ho zpátky nedostane. Klíč service_role dává Supabase sám (SUPABASE_SERVICE_ROLE_KEY), v repozitáři není.
@@ -102,7 +102,7 @@ async function zFio(token: string, od: string, do_: string, novyToken = false) {
       ? 'Fio tenhle token nepřijal. Token musí být v internetbankingu potvrzený (autorizovaný) a funguje až 5 minut '
         + 'po potvrzení – pak ho vložte znovu. Zkontrolujte taky, že je zkopírovaný celý.'
       : 'Fio token nepřijal – nejspíš vypršel nebo byl zrušen. V internetbankingu vytvořte nový (Pouze sledovat účet) '
-        + 'a vložte ho v Tržby → Účet.', 400, !novyToken);
+        + 'a vložte ho v Tržby → Banka.', 400, !novyToken);
   }
   if (!r.ok) throw new ChybaFio(`Fio vrátil chybu ${r.status}. Zkuste to později.`);
   const d = await r.json().catch(() => null);
@@ -213,7 +213,7 @@ async function pripojit(token: string) {
 
 async function stahni(od?: unknown) {
   const token = await rpc('fio_token');
-  if (!token) throw new ChybaFio('Účet Fio není připojený. Vložte token v Tržby → Účet.', 400, false);
+  if (!token) throw new ChybaFio('Účet Fio není připojený. Vložte token v Tržby → Banka.', 400, false);
   const stav = await stavNapojeni();
   const dnes = denPraha();
   const nejstarsi = posun(dnes, -BEZ_ODEMCENI_DNI);

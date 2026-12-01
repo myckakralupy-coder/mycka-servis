@@ -857,7 +857,7 @@ function ukazkoveSmeny(osoby) {
     zmenil: 'u-spravce', zmeneno: new Date().toISOString(),
   })));
 }
-// Vymyšlený bankovní účet pro ukázku (Tržby → Účet): platby kartou z terminálu, vklady hotovosti, energie, voda, chemie,
+// Vymyšlený bankovní účet pro ukázku (Tržby → Banka): platby kartou z terminálu, vklady hotovosti, energie, voda, chemie,
 // výplaty, nájem a poplatky za posledních 8 měsíců. Pořád stejný (bez náhody), nikam se nepřipojuje.
 function ukazkovyUcet(dnes) {
   const od = pridejDny(dnes, -240);
