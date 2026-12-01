@@ -20,6 +20,7 @@ const FIO = 'https://fioapi.fio.cz/v1/rest';
 const BEZ_ODEMCENI_DNI = 88; // Fio pustí bez odemčení 90 dní zpět; rezerva na časová pásma
 const ZPET_DNI = 7; // běžné stažení vezme i týden zpátky (pozdě zaúčtované pohyby se doplní)
 const MEZI_VOLANIMI_MS = 31_000;
+const CEKAT_NA_FIO_MS = 60_000;
 const DAVKA = 500;
 
 const CORS = {
@@ -82,9 +83,13 @@ const kc = (h: number) => `${new Intl.NumberFormat('cs-CZ', { maximumFractionDig
 async function zFio(token: string, od: string, do_: string, novyToken = false) {
   let r: Response;
   try {
-    r = await fetch(`${FIO}/periods/${encodeURIComponent(token)}/${od}/${do_}/transactions.json`, { signal: AbortSignal.timeout(30_000) });
-  } catch {
-    throw new ChybaFio('Fio teď neodpovídá. Zkuste to za chvíli.', 504);
+    // Neplatný (nepotvrzený) token Fio schválně zdrží asi 30 s a pak vrátí 500 – proto čekat déle.
+    r = await fetch(`${FIO}/periods/${encodeURIComponent(token)}/${od}/${do_}/transactions.json`, { signal: AbortSignal.timeout(CEKAT_NA_FIO_MS) });
+  } catch (e) {
+    const nazev = (e as Error)?.name || '';
+    console.error('fio: spojení s Fio selhalo:', nazev, String((e as Error)?.message || '').split(token).join('***').slice(0, 200));
+    throw new ChybaFio(nazev === 'TimeoutError' || nazev === 'AbortError'
+      ? 'Fio do minuty neodpověděl. Zkuste to za chvíli.' : 'Spojení s Fio se nepovedlo. Zkuste to za chvíli.', 504);
   }
   if (r.status === 409) throw new ChybaFio('Fio dovoluje jedno stažení za 30 sekund. Zkuste to za chvíli.', 429, false);
   if (r.status === 422) {
@@ -94,8 +99,8 @@ async function zFio(token: string, od: string, do_: string, novyToken = false) {
   if (r.status === 413) throw new ChybaFio('Na jedno stažení je to moc pohybů. Zkraťte období.', 413, false);
   if ([401, 403, 404, 500].includes(r.status)) {
     throw new ChybaFio(novyToken
-      ? 'Fio token nepřijal. Nový token začne fungovat až 5 minut po potvrzení v internetbankingu – pak ho vložte znovu. '
-        + 'Jinak zkontrolujte, že je zkopírovaný celý.'
+      ? 'Fio tenhle token nepřijal. Token musí být v internetbankingu potvrzený (autorizovaný) a funguje až 5 minut '
+        + 'po potvrzení – pak ho vložte znovu. Zkontrolujte taky, že je zkopírovaný celý.'
       : 'Fio token nepřijal – nejspíš vypršel nebo byl zrušen. V internetbankingu vytvořte nový (Pouze sledovat účet) '
         + 'a vložte ho v Tržby → Účet.', 400, !novyToken);
   }
@@ -199,7 +204,7 @@ async function pripojit(token: string) {
     throw new ChybaFio('Tohle nevypadá jako token Fio (64 znaků). Zkopírujte ho z internetbankingu celý.', 400, false);
   }
   const stav = await stavNapojeni();
-  await zapisStav({ posledni_pokus: new Date().toISOString() });
+  await zapisStav({ posledni_pokus: new Date().toISOString(), chyba: null });
   const dnes = denPraha();
   const vypis = await zFio(t, posun(dnes, -BEZ_ODEMCENI_DNI), dnes, true); // ověří token a rovnou stáhne
   await rpc('fio_nastav_token', { p_token: t });

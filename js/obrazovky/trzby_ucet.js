@@ -96,8 +96,10 @@ function formularTokenu(ctx, popisTlacitka) {
       if (!vstup.value.trim()) { nahrad(chybaText, 'Vložte token.'); return; }
       tlacitko.disabled = true;
       tlacitko.textContent = 'Ověřuji u Fio…';
+      nahrad(chybaText, h('span', { class: 'ucet-ceka' }, 'Fio odpovídá pomalu, může to trvat až minutu.'));
       try {
         const v = await ctx.data.pripojFio(vstup.value);
+        nahrad(chybaText);
         vstup.value = '';
         toast(`Účet připojený. Staženo ${v?.pohybu ?? 0} plateb za poslední 3 měsíce.`);
         ctx.obnov();

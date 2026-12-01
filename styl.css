@@ -933,6 +933,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .ucet-formular { margin-bottom: 8px; }
 .ucet-pripojit .vedlejsi, .ucet-stav .vedlejsi, .ucet-pohyby > .vedlejsi, .ucet-rok-pozn { color: var(--text2); font-size: .84rem; margin: 8px 0 0; }
 .ucet-odpojit { color: var(--cervena); margin-top: 4px; }
+.ucet-ceka { color: var(--text2); font-weight: 500; }
 
 /* ---------- Tržby (jen správce) ---------- */
 .trzby-velke { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
