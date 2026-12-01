@@ -230,14 +230,15 @@ function vykresli(karta, s, ctx, nav, { pocasi, model } = {}) {
         h('b', null, `Box ${i + 1}`), h('span', null, st.text));
     })),
     h('div', { class: 'provoz-cisla' }, cisla.map(([hodnota, popis]) => h('div', null, h('b', null, String(hodnota)), h('span', null, popis)))),
-    silaUzel(sila),
-    trend,
-    presnost,
     h('p', { class: 'popis provoz-okoli' },
       `Vysavače: ${okoli.vysavace ? `${okoli.vysavace} ${okoli.vysavace === 1 ? 'auto' : okoli.vysavace < 5 ? 'auta' : 'aut'}` : 'volno'}`,
       ` · Měnička: ${okoli.menicka ? 'někdo u ní' : 'volno'}`),
     alarmPotiz ? h('p', { class: 'pruh-varovani cervene' },
       `🚨 Alarm: ${alarm.online === false ? 'ústředna je nedostupná' : `${alarm.poruch || 1} ${alarm.poruch > 1 ? 'poruchy' : 'porucha'}`}`) : null,
     s.ukazka ? h('p', { class: 'zdroj' }, 'Ukázková čísla: náhled se ke kamerám nepřipojí. Živý stav otevře Přehled a kamery, ostrá appka ho ukazuje sama.') : null,
-    odkazy(ctx));
+    // co je teď (vysavače, měnička, alarm) a odkazy na kamery a report patří k živému stavu, ne pod trend (Michal 1. 12.)
+    odkazy(ctx),
+    silaUzel(sila),
+    trend,
+    presnost);
 }

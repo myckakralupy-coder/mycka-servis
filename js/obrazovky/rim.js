@@ -85,7 +85,7 @@ export async function obrazovkaRim(ctx) {
           h('b', null, `Předpověď ČHMÚ na 24 h: nejníž ${formatTeplota(min.t)} (${kdy(min.cas)})`),
           h('p', { class: 'popis' }, min.t > 0
             ? 'Nemrzne – nemrzku přidávat nemusíš.'
-            : `Řádek do ${radek.teplota} °C: ${l(radek.koncentrat)} na kanystr.`.replace(/do -/g, 'do −'))),
+            : `Řádek do ${radek.teplota} °C: ${l(radek.koncentrat)} na kanystr 25 l, v sudu 120 l ${l(radek.sud)}.`.replace(/do -/g, 'do −'))),
         min.t <= 0 && (rucne || teplota !== navrh)
           ? h('button', { class: 'tl svetle', onclick: () => { teplota = navrh; rucne = false; vykresli(); } }, 'Použít') : null));
   }

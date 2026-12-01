@@ -55,8 +55,14 @@ export function kartaSudu(ctx) {
 function vykresli(ctx, karta, sud, obnov) {
   const { stav, predpoved, cil, recept } = sud;
   const zmerit = h('button', { class: 'tl svetle', type: 'button', onclick: async () => { if (await zmeritSud(ctx, sud)) obnov(); } }, '📏 Změřit sud');
+  // Kolik koncentrátu má být dnes v plném sudu 120 l (Michal 1. 12.: „neukazuje, kolik má být na tento den ve 120 l sudu“)
+  const naDnes = predpoved && cil && !cil.nadNulou
+    ? h('p', { class: 'rim-sud-dnes' }, `Na dnes (nejníž ${stupne(predpoved.min.t)}, ${kdy(predpoved.min.cas)}) má být v sudu 120 l `,
+      h('b', null, `${l(cil.podil * RIM_SUD)} koncentrátu`), ` (${proc(cil.podil)}, ${doStupnu(cil.teplota)}).`)
+    : predpoved && cil?.nadNulou ? h('p', { class: 'rim-sud-dnes' }, `Na dnes nejníž ${stupne(predpoved.min.t)} – nemrzne, v sudu nemrzka být nemusí.`) : null;
   if (!stav) {
     nahrad(karta, h('h2', null, '🛢️ Sud a dnešní míchání'),
+      naDnes,
       h('p', { class: 'popis' }, 'Nejdřív změř sud refraktometrem (a kolik litrů v něm je). Od té doby appka sama počítá, co v sudu zbývá, a každý den, co dát do kanystru.'),
       h('div', { class: 'tlacitka' }, zmerit));
     return;
@@ -89,6 +95,7 @@ function vykresli(ctx, karta, sud, obnov) {
   const posledni = stav.posledniUdalost;
   nahrad(karta,
     h('h2', null, '🛢️ Sud a dnešní míchání'),
+    naDnes,
     h('div', { class: 'rim-sud-stav' },
       h('div', null, h('span', null, 'V sudu (odhad)'), h('b', null, l(stav.objem))),
       h('div', null, h('span', null, 'Koncentrátu'), h('b', null, proc(stav.podil))),
