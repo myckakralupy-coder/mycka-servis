@@ -7,35 +7,34 @@ import {
   kc, cislo, datumKratce, rokZAdresy, navigaceTrzeb, googleNastaveni, googlePripojeno, propsatBanku,
 } from './trzby_spolecne.js';
 
+// Dvě výčetky (Michal 1. 12.): do banky a na mince pro zákazníky – každá si drží své kusy zvlášť, ať se nepřepisují.
 const KLIC_VYCETKY = 'mycka.trzby.vycetka';
-const nactiVycetku = () => { try { return JSON.parse(localStorage.getItem(KLIC_VYCETKY)) || {}; } catch { return {}; } };
-const ulozVycetku = (kusy) => { try { localStorage.setItem(KLIC_VYCETKY, JSON.stringify(kusy)); } catch { /* bez úložiště */ } };
+const KLIC_MINCI = 'mycka.trzby.vycetka.zakaznici';
+const nactiVycetku = (klic) => { try { return JSON.parse(localStorage.getItem(klic)) || {}; } catch { return {}; } };
+const ulozVycetku = (klic, kusy) => { try { localStorage.setItem(klic, JSON.stringify(kusy)); } catch { /* bez úložiště */ } };
 
-export async function obrazovkaBanky(ctx) {
-  const rok = rokZAdresy(ctx);
-  const odvozy = await ctx.data.odvozy(rok);
-  const soucet = odvozy.reduce((a, o) => a + o.castka, 0);
-  const kusy = nactiVycetku();
+/** Karta výčetky: kusy × nominál, ukládá se sama v telefonu pod klíčem. tlacitko({ kusy, prepocitej, vynulovat }) vrátí hlavní tlačítko karty. */
+function kartaVycetky(ctx, { klic, pole, nadpis, popis, trida = '', tlacitko = null }) {
+  const kusy = nactiVycetku(klic);
   // 5, 2 a 1 Kč z výčetky zmizely (Michal 1. 12.) – rozpočítané kusy z dřívějška by jinak tiše zvedaly součet
   for (const n of [5, 2, 1]) delete kusy[n];
   const vysledky = new Map();
   const souhrn = h('div', { class: 'trzby-vycetka-souhrn' });
-  const odvezt = h('button', { class: 'tl zelene velke plne', type: 'button' }, '🏦 Odvážím do banky');
-
+  let hlavni = null;
   const prepocitej = () => {
     const v = vypocetVycetky(kusy);
-    for (const r of v.radky) nahrad(vysledky.get(r.nominal), kc(r.soucet));
+    for (const r of v.radky) if (vysledky.has(r.nominal)) nahrad(vysledky.get(r.nominal), kc(r.soucet));
     nahrad(souhrn,
       h('div', { class: 'trzby-radek-souhrn' }, h('span', null, 'Bankovky'), h('b', null, kc(v.bankovky))),
       h('div', { class: 'trzby-radek-souhrn' }, h('span', null, 'Mince'), h('b', null, kc(v.mince))),
       h('div', { class: 'trzby-radek-souhrn celkem hlavni' }, h('span', null, 'Celkem'), h('b', null, kc(v.celkem))));
-    odvezt.disabled = Boolean(v.chyby.length) || !v.celkem;
+    if (hlavni) hlavni.disabled = Boolean(v.chyby.length) || !v.celkem;
     return v;
   };
   const radek = (n) => {
     const vstup = h('input', {
       class: 'vstup trzby-vstup', type: 'text', inputmode: 'tel', autocomplete: 'off', value: kusy[n] || '', placeholder: 'ks',
-      'aria-label': `${n} Kč – počet kusů`, 'data-pole': `vycetka.${n}`,
+      'aria-label': `${n} Kč – počet kusů`, 'data-pole': `${pole}.${n}`,
     });
     const pod = h('small', { class: 'trzby-pole-souhrn' });
     const ukaz = () => {
@@ -46,7 +45,7 @@ export async function obrazovkaBanky(ctx) {
     };
     vstup.addEventListener('input', () => {
       if (vstup.value.trim()) kusy[n] = vstup.value; else delete kusy[n];
-      ulozVycetku(kusy);
+      ulozVycetku(klic, kusy);
       ukaz();
       prepocitej();
     });
@@ -57,15 +56,50 @@ export async function obrazovkaBanky(ctx) {
       h('label', { class: 'trzby-pole' }, vstup, pod),
       vysledky.get(n));
   };
+  const vynulovat = () => { for (const k of Object.keys(kusy)) delete kusy[k]; ulozVycetku(klic, {}); };
+  hlavni = tlacitko ? tlacitko({ kusy, prepocitej, vynulovat }) : null;
+  const tabulka = h('div', { class: 'trzby-tabulka' }, VYCETKA_NOMINALY.map(radek));
+  prepocitej();
+  return h('section', { class: `karta trzby-vycetka ${trida}` },
+    h('h2', null, nadpis),
+    h('p', { class: 'popis' }, popis),
+    tabulka,
+    souhrn,
+    h('div', { class: 'tlacitka' },
+      h('button', {
+        class: 'tl svetle', type: 'button',
+        onclick: async () => {
+          if (!Object.keys(kusy).length || !await potvrd('Vynulovat výčetku?', `${nadpis.replace(/^\S+\s/, '')}: smaže rozpočítané kusy.`, { ano: 'Vynulovat' })) return;
+          vynulovat();
+          ctx.obnov();
+        },
+      }, 'Vynulovat'),
+      hlavni));
+}
 
-  odvezt.addEventListener('click', async () => {
-    const v = prepocitej();
-    if (await upravitOdvoz(ctx, { castka: v.celkem, vycetka: { ...kusy }, datum: ctx.dnes })) {
-      for (const k of Object.keys(kusy)) delete kusy[k];
-      ulozVycetku({});
-      propsatBanku(ctx, rok);
-      ctx.obnov();
-    }
+export async function obrazovkaBanky(ctx) {
+  const rok = rokZAdresy(ctx);
+  const odvozy = await ctx.data.odvozy(rok);
+  const soucet = odvozy.reduce((a, o) => a + o.castka, 0);
+  const vycetkaBanky = kartaVycetky(ctx, {
+    klic: KLIC_VYCETKY, pole: 'vycetka', nadpis: '🧮 Výčetka do banky',
+    popis: 'Kusy bankovek a mincí, které vezeš do banky. Víc hromádek piš jako 47+4+44. Rozpočítané se samo ukládá v tomhle telefonu a zůstane, dokud nedáš Odvážím do banky nebo Vynulovat.',
+    tlacitko: ({ kusy, prepocitej, vynulovat }) => {
+      const odvezt = h('button', { class: 'tl zelene velke plne', type: 'button' }, '🏦 Odvážím do banky');
+      odvezt.addEventListener('click', async () => {
+        const v = prepocitej();
+        if (await upravitOdvoz(ctx, { castka: v.celkem, vycetka: { ...kusy }, datum: ctx.dnes })) {
+          vynulovat();
+          propsatBanku(ctx, rok);
+          ctx.obnov();
+        }
+      });
+      return odvezt;
+    },
+  });
+  const vycetkaMinci = kartaVycetky(ctx, {
+    klic: KLIC_MINCI, pole: 'mince', trida: 'mince-zakaznici', nadpis: '🪙 Mince pro zákazníky',
+    popis: 'Na napočítání mincí (a bankovek) pro zákazníky. Je úplně zvlášť, výčetku do banky nepřepíše a do banky nic neposílá. Taky se sama ukládá v telefonu, dokud nedáš Vynulovat.',
   });
 
   const google = googleNastaveni(ctx);
@@ -75,21 +109,8 @@ export async function obrazovkaBanky(ctx) {
     obrazovka(
       pruhUkazky(ctx),
       navigaceTrzeb('vycetka', rok, `do banky ${kc(soucet)}`),
-      h('section', { class: 'karta trzby-vycetka' },
-        h('h2', null, '🧮 Výčetka do banky'),
-        h('p', { class: 'popis' }, 'Kusy bankovek a mincí, které vezeš do banky. Víc hromádek piš jako 47+4+44. Rozpočítané se samo ukládá v tomhle telefonu a zůstane, dokud nedáš Odvážím do banky nebo Vynulovat.'),
-        h('div', { class: 'trzby-tabulka' }, VYCETKA_NOMINALY.map(radek)),
-        souhrn,
-        h('div', { class: 'tlacitka' },
-          h('button', {
-            class: 'tl svetle', type: 'button',
-            onclick: async () => {
-              if (!Object.keys(kusy).length || !await potvrd('Vynulovat výčetku?', 'Smaže rozpočítané kusy.', { ano: 'Vynulovat' })) return;
-              ulozVycetku({});
-              ctx.obnov();
-            },
-          }, 'Vynulovat'),
-          odvezt)),
+      vycetkaBanky,
+      vycetkaMinci,
       h('section', { class: 'karta trzby-odvozy' },
         h('h2', null, `🏦 Do banky ${rok}`, h('b', null, kc(soucet))),
         ceka ? h('div', { class: 'pruh varovani' }, '☁️', h('div', null, 'Seznam čeká na propsání do tabulky Rozdělení financí. ',
@@ -106,7 +127,6 @@ export async function obrazovkaBanky(ctx) {
           class: 'tl svetle plne', type: 'button',
           onclick: async () => { if (await upravitOdvoz(ctx, { datum: ctx.dnes })) { propsatBanku(ctx, rok); ctx.obnov(); } },
         }, '+ Zapsat odvoz bez výčetky'))));
-  prepocitej();
   return obsah;
 }
 
