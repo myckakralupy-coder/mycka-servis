@@ -1,4 +1,4 @@
-# Každou hodinu připraví data vedle appky:
+# Každou půlhodinu připraví data vedle appky (GitHub plánované běhy často zpozdí nebo vynechá, dva pokusy za hodinu to vyrovnají):
 #   pocasi.json      – předpověď ALADIN, výstrahy a naměřená teplota z otevřených dat ČHMÚ (scripts/pocasi.py)
 #   navstevnost.json – auta po dnech z kamer MyckaCam pro spotřebu RIMu a trend provozu (scripts/navstevnost.py)
 #   provoz_pocasi.json – vliv počasí na provoz pro odhad dne, počítá se jednou denně (scripts/provoz_pocasi.py)
@@ -7,7 +7,7 @@ name: Počasí a návštěvnost
 
 on:
   schedule:
-    - cron: '7 * * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
