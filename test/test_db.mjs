@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -779,7 +779,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -938,6 +938,96 @@ await db.exec(sql('db/014_zaloha.sql'));
 }
 await db.exec(sql('db/015_flotily.sql'));
 ok++;
+
+// ---------- Úpravy docházky se záznamem změn (018) ----------
+{
+  await db.exec(sql('db/018_dochazka_zmeny.sql'));   // jde pustit znovu i po testech výš
+  const cas = async (dni, hodiny) => (await db.query(
+    "select (((public.dnes() + $1::int)::timestamp + make_interval(mins => $2::int)) at time zone 'Europe/Prague') as t", [dni, Math.round(hodiny * 60)])).rows[0].t.toISOString();
+  const zmeny = async (podminka = 'true', par = []) => (await db.query(`select * from public.dochazka_zmena where ${podminka} order by kdy, id`, par)).rows;
+  const zTlacitek = (await zmeny('osoba_id = $1 and kdo = $1', [A])).length;
+  over(zTlacitek === 0, 'tlačítka PŘÍCHOD/ODCHOD se do změn nezapisují', String(zTlacitek));
+  const odSpravce = await zmeny('osoba_id = $1', [B]);
+  over(odSpravce.length >= 1 && odSpravce.every((z) => z.kdo === S && z.videno && z.videl === S), 'přímá úprava správcem se zapíše jako viděná', JSON.stringify(odSpravce));
+
+  let r = await jako(A, 'select * from public.dochazka_pridej($1, $2, null)', [await cas(-3, 8), await cas(-3, 12)]);
+  over(r.chyba?.includes('proč'), 'oprava bez důvodu se odmítne', r.chyba);
+  r = await jako(A, 'select * from public.dochazka_pridej($1, $2, $3)', [await cas(-3, 8), await cas(-3, 12), '  Zapomněl jsem ťuknout  ']);
+  const usekA = r.rows?.[0];
+  over(usekA?.osoba_id === A && usekA?.rucne_upraveno === true, 'zaměstnanec přidá zapomenutý úsek', r.chyba);
+  let z = (await zmeny('usek_id = $1', [usekA?.id]))[0];
+  over(z?.akce === 'pridano' && z.kdo === A && z.videno === null && z.duvod === 'Zapomněl jsem ťuknout' && z.nove?.prichod,
+    'přidání se zapíše jako nová změna pro správce', JSON.stringify(z));
+  r = await jako(A, 'select * from public.dochazka_pridej($1, null, $2)', [await cas(-2, 8), 'Bez odchodu']);
+  over(r.chyba?.includes('odchodu'), 'zaměstnanec nepřidá úsek bez odchodu', r.chyba);
+
+  r = await jako(A, 'select * from public.dochazka_uprav($1, $2, $3, $4)', [usekA.id, await cas(-3, 8), await cas(-3, 12.5), 'Odcházel jsem až 12:30']);
+  over(r.rows?.[0]?.odchod && !r.chyba, 'zaměstnanec upraví svůj úsek', r.chyba);
+  z = (await zmeny("usek_id = $1 and akce = 'upraveno'", [usekA.id]))[0];
+  over(z && Date.parse(z.puvodne.odchod) === Date.parse(await cas(-3, 12)) && Date.parse(z.nove.odchod) === Date.parse(await cas(-3, 12.5)),
+    'úprava má co bylo před a po', JSON.stringify(z));
+  r = await jako(A, 'select * from public.dochazka_uprav($1, $2, null, $3)', [usekA.id, await cas(-3, 8), 'Smazat odchod']);
+  over(r.chyba?.includes('odchodu'), 'zaměstnanec odchod nesmaže', r.chyba);
+  r = await jako(A, 'select * from public.dochazka_uprav($1, $2, $3, $4)', [usekA.id, await cas(-9, 8), await cas(-9, 12), 'Posunout']);
+  over(r.chyba?.includes('7 dní'), 'zaměstnanec nepřesune úsek dál než 7 dní', r.chyba);
+
+  // starší úsek (10 dní) zapíše správce – zaměstnanec ho nevidí a neopraví
+  r = await jako(S, 'insert into public.dochazka (osoba_id, den, prichod, odchod) values ($1, $2, $3, $4) returning id', [A, den(-10), await cas(-10, 8), await cas(-10, 12)]);
+  const starsi = r.rows?.[0]?.id;
+  over(starsi, 'správce přidá starší úsek přímo', r.chyba);
+  z = (await zmeny('usek_id = $1', [starsi]))[0];
+  over(z?.akce === 'pridano' && z.kdo === S && z.videno, 'správcovo přidání je v záznamu, ale bez upozornění', JSON.stringify(z));
+  r = await jako(A, 'select * from public.dochazka_uprav($1, $2, $3, $4)', [starsi, await cas(-10, 8), await cas(-10, 13), 'Oprava']);
+  over(r.chyba, 'starší než 7 dní zaměstnanec neopraví', r.chyba);
+  r = await jako(A, 'select id, den from public.dochazka');
+  over(r.rows?.some((x) => x.id === usekA.id) && !r.rows?.some((x) => x.id === starsi), 'zaměstnanec vidí svoje úseky za 7 dní, starší ne', JSON.stringify(r.rows));
+
+  // cizí úsek ani přidání za někoho jiného
+  const usekB = (await db.query('select id, prichod, odchod from public.dochazka where osoba_id = $1 limit 1', [B])).rows[0];
+  r = await jako(A, 'select * from public.dochazka_uprav($1, $2, $3, $4)', [usekB.id, usekB.prichod, usekB.odchod, 'Cizí']);
+  over(r.chyba?.includes('nenašel'), 'cizí úsek zaměstnanec neopraví', r.chyba);
+  r = await jako(A, 'select * from public.dochazka_pridej($1, $2, $3, $4)', [await cas(-2, 8), await cas(-2, 9), 'Za Béďu', B]);
+  over(r.rows?.[0]?.osoba_id === A, 'zaměstnanec přidává jen sobě', JSON.stringify(r));
+  const zaBedu = r.rows?.[0]?.id;
+  r = await jako(A, 'select * from public.dochazka_zmena');
+  over(r.rows?.length > 0 && r.rows.every((x) => x.osoba_id === A), 'zaměstnanec vidí jen změny své docházky', JSON.stringify(r));
+  r = await jako(A, 'insert into public.dochazka_zmena (usek_id, osoba_id, akce) values ($1, $2, $3)', [usekA.id, A, 'pridano']);
+  over(r.chyba, 'do záznamu změn nikdo nezapisuje přímo', r.chyba);
+  r = await jako(A, 'update public.dochazka_zmena set duvod = $1', ['přepsáno']);
+  over(r.chyba || r.pocet === 0, 'záznam změn nejde přepsat', JSON.stringify(r));
+
+  // vyplacený úsek
+  const predVyplatou = (await zmeny()).length;
+  await jako(S, 'update public.dochazka set vyplaceno = true where id = $1', [usekA.id]);
+  over((await zmeny()).length === predVyplatou, 'vyplacení není změna času');
+  r = await jako(A, 'select * from public.dochazka_uprav($1, $2, $3, $4)', [usekA.id, await cas(-3, 8), await cas(-3, 13), 'Ještě oprava']);
+  over(r.chyba?.includes('vyplacený'), 'vyplacený úsek zaměstnanec neopraví', r.chyba);
+  r = await jako(S, 'select * from public.dochazka_uprav($1, $2, $3, null)', [usekA.id, await cas(-3, 8), await cas(-3, 13)]);
+  over(!r.chyba && r.rows?.[0]?.odchod, 'správce opraví i vyplacený úsek bez důvodu', r.chyba);
+
+  // smazání
+  r = await jako(A, 'select public.dochazka_smaz($1, null) as v', [zaBedu]);
+  over(r.chyba?.includes('proč'), 'smazání bez důvodu se odmítne', r.chyba);
+  r = await jako(A, 'select public.dochazka_smaz($1, $2) as v', [zaBedu, 'Ťukl jsem omylem']);
+  over(r.rows?.[0]?.v?.ok, 'zaměstnanec smaže omylem přidaný úsek', r.chyba);
+  z = (await zmeny("usek_id = $1 and akce = 'smazano'", [zaBedu]))[0];
+  over(z?.puvodne?.prichod && z.nove === null && z.duvod === 'Ťukl jsem omylem', 'smazání je v záznamu', JSON.stringify(z));
+
+  // potvrzení správcem
+  const nove = await zmeny('videno is null');
+  over(nove.length >= 4 && nove.every((x) => x.kdo === A), 'nové změny čekají na správce', JSON.stringify(nove.map((x) => x.akce)));
+  r = await jako(A, 'select public.dochazka_zmeny_videno($1) as n', [nove.map((x) => x.id)]);
+  over(r.chyba, 'zaměstnanec změny nepotvrdí', r.chyba);
+  r = await jako(S, 'select public.dochazka_zmeny_videno($1) as n', [nove.map((x) => x.id)]);
+  over(r.rows?.[0]?.n === nove.length && (await zmeny('videno is null')).length === 0, 'správce vezme změny na vědomí', JSON.stringify(r));
+  r = await jako(null, 'select public.dochazka_uprav($1, now(), null, null)', [usekA.id]);
+  over(r.chyba, 'veřejný klíč docházku neopraví', r.chyba);
+
+  // brigádník si opraví svoje
+  r = await jako(BR, 'select * from public.dochazka_pridej($1, $2, $3)', [await cas(-1, 6), await cas(-1, 7), 'Zapomněl jsem PŘÍCHOD']);
+  over(r.rows?.[0]?.osoba_id === BR, 'brigádník přidá zapomenutý úsek', r.chyba);
+  over((await zmeny('osoba_id = $1', [BR])).length === 1, 'brigádníkova změna je v záznamu');
+}
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

@@ -11,8 +11,12 @@ import { obrazovkaDochazka } from './obrazovky/dochazka.js';
 import { obrazovkaSprava } from './obrazovky/sprava.js';
 import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky/hlaseni.js';
 import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
-// Hlášení zákazníků a hned po nich upozornění z webu (nové firmy, členové Klubu) – nikdy dvě okna přes sebe.
-const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby).finally(() => zkontrolujUpozorneni(ctx, volby));
+import { zkontrolujZmenyDochazky, priZmenePoctuZmen, pocetZmenDochazky } from './obrazovky/zmeny_dochazky.js';
+// Hlášení zákazníků, po nich upozornění z webu (nové firmy, členové Klubu) a správci opravy docházky
+// (Michal 2. 12.) – nikdy dvě okna přes sebe.
+const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby)
+  .finally(() => zkontrolujUpozorneni(ctx, volby))
+  .finally(() => zkontrolujZmenyDochazky(ctx, volby));
 import { obrazovkaVice } from './obrazovky/vice.js';
 import { obrazovkaNavody } from './obrazovky/navody.js';
 import { obrazovkaKontakty } from './obrazovky/kontakty.js';
@@ -120,6 +124,8 @@ priZmenePoctu((n) => {
   pocetHlaseni = n;
   document.querySelector('.nav')?.replaceWith(navigace());
 });
+// Odznak na záložce Docházka (správce): kolik oprav docházky ještě nevzal na vědomí.
+priZmenePoctuZmen(() => document.querySelector('.nav')?.replaceWith(navigace()));
 
 function navigace() {
   const akt = cesta();
@@ -129,8 +135,10 @@ function navigace() {
         h('span', { class: 'logo-znak' }, 'MK'), h('span', null, 'Myčka Kralupy')),
       NAV.filter(([, , , vidi]) => vidi()).map(([c, text, ik]) => {
         const aktivni = c === '/' ? akt === '/' : c === '/vice' ? POD_VICE.some((x) => akt.startsWith(x)) : akt.startsWith(c);
+        const zmen = ik === 'dochazka' && ctx.spravce ? pocetZmenDochazky() : 0;
         const odznak = ik === 'servis' && pocetHlaseni
-          ? h('span', { class: 'odznak', 'aria-label': `${pocetHlaseni} hlášení od zákazníků` }, String(pocetHlaseni)) : null;
+          ? h('span', { class: 'odznak', 'aria-label': `${pocetHlaseni} hlášení od zákazníků` }, String(pocetHlaseni))
+          : zmen ? h('span', { class: 'odznak', 'aria-label': `${zmen} nových oprav docházky` }, String(zmen)) : null;
         return h('a', { href: `#${c}`, class: `${aktivni ? 'aktivni' : ''}${c === '/vice' ? ' nav-vice' : ''}`, 'aria-current': aktivni ? 'page' : null },
           ikona(ik), text, odznak);
       }),

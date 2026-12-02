@@ -312,6 +312,17 @@ const minuty = (a, b) => (new Date(b) - new Date(a)) / 60000;
 const PRES_PULNOC_MS = 8 * 3600000;
 const podlePrichodu = (a, b) => Date.parse(a.prichod) - Date.parse(b.prichod);
 
+/**
+ * Má člověk právě teď směnu podle rozpisu (kalendář směn)? Směna je v jednom dni, začátek–konec v pražském čase
+ * (stejně jako u oznámení v telefonu, funkce oznameni_prijemci). Michal 2. 12.: hlášky na sníh a posyp jen směně.
+ */
+export function naSmene(smeny, osobaId, ted = new Date()) {
+  const dnes = dnesISO(ted);
+  const cas = casPole(ted);
+  return (smeny || []).some((s) => s.osoba_id === osobaId && s.den === dnes
+    && cas >= String(s.zacatek).slice(0, 5) && cas < String(s.konec).slice(0, 5));
+}
+
 /** Úsek, který právě probíhá: bez odchodu a začal dnes, nebo před méně než 8 hodinami (práce přes půlnoc). */
 export function probihajiciUsek(useky, { dnes = dnesISO(), ted = new Date() } = {}) {
   return (useky || []).filter((u) => !u.odchod && (u.den === dnes || ted - new Date(u.prichod) < PRES_PULNOC_MS))
@@ -394,6 +405,37 @@ export function dnyNadLimitem(useky, { zamestnanci, limitMin = 480, dnes = dnesI
       lide: [...d.lide.entries()].map(([osoba_id, m]) => ({ osoba_id, minut: Math.round(m) })), duvody: [...d.duvody] }))
     .filter((d) => d.prescas > 0)
     .sort((a, b) => (a.den < b.den ? 1 : -1));
+}
+
+// ---------- Opravy docházky se záznamem změn (Michal 2. 12.) ----------
+/** Kolik dní zpátky si zaměstnanec a brigádník opraví docházku sami (stejně hlídá databáze, db/018). */
+export const DNY_OPRAVY_DOCHAZKY = 7;
+
+/** Smí člověk úsek opravit sám? Správce vždycky; ostatní vlastní nevyplacený úsek z posledních 7 dní. */
+export function smiOpravitUsek(u, { ja, spravce = false, dnes = dnesISO() } = {}) {
+  if (spravce) return true;
+  return Boolean(u) && u.osoba_id === ja && !u.vyplaceno && u.den >= pridejDny(dnes, -DNY_OPRAVY_DOCHAZKY);
+}
+
+/**
+ * Změna docházky jako text: den úseku a co se stalo – „odchod 16:00 → 17:30“, „přidaný úsek 7:30 – 12:00“,
+ * „smazaný úsek 7:30 – 12:00“, „doplněný odchod 17:30“.
+ */
+export function popisZmenyDochazky(z) {
+  const p = z.puvodne || {};
+  const n = z.nove || {};
+  const usek = (x) => `${formatCas(x.prichod)} – ${x.odchod ? formatCas(x.odchod) : '…'}`;
+  const den = dnesISO(new Date((z.nove || z.puvodne || {}).prichod || z.kdy));
+  if (z.akce === 'pridano') return { den, text: `přidaný úsek ${usek(n)}` };
+  if (z.akce === 'smazano') return { den, text: `smazaný úsek ${usek(p)}` };
+  const stejne = (a, b) => (a ? Date.parse(a) : null) === (b ? Date.parse(b) : null);
+  const casti = [];
+  if (!stejne(p.prichod, n.prichod)) casti.push(`příchod ${formatCas(p.prichod)} → ${formatCas(n.prichod)}`);
+  if (!stejne(p.odchod, n.odchod)) {
+    casti.push(!p.odchod ? `doplněný odchod ${formatCas(n.odchod)}`
+      : !n.odchod ? `odchod ${formatCas(p.odchod)} smazaný` : `odchod ${formatCas(p.odchod)} → ${formatCas(n.odchod)}`);
+  }
+  return { den, text: casti.join(', ') || 'beze změny času' };
 }
 
 /** Kontrola úseku jako v databázi: odchod po příchodu, nejvýš 24 h, nekříží se s jinými. Vrátí text chyby, nebo null. */

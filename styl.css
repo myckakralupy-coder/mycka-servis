@@ -1439,3 +1439,18 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .vcera-pocet:not(:empty) + .pocet { margin-left: 8px; }
 .vcera-pruh.hotovo { background: var(--zelena-bg); color: var(--zelena); }
 .vcera-mimo { margin-top: 4px; font-size: .9rem; }
+
+/* ---------- Docházka: opravy se záznamem změn (Michal 2. 12.) ---------- */
+.zmeny-karta { border-left: 4px solid var(--oranzova); }
+.zmeny-karta h2 { display: flex; align-items: center; gap: 8px; }
+.zmeny-karta h2 .stitek { margin-left: auto; }
+.zmena-dochazky .radek { gap: 10px; }
+.zmena-ikona { flex: none; width: 1.5em; text-align: center; font-size: 1.05rem; padding-top: 1px; }
+.zmena-duvod { margin-top: 3px; font-size: .92rem; color: var(--text); font-style: italic; }
+.zmena-dochazky.nova .nazev { font-weight: 700; }
+.historie-useku { margin-top: 16px; padding-top: 10px; border-top: 1px dashed var(--cara); }
+.historie-useku .label { font-weight: 700; margin-bottom: 4px; }
+.dny-dochazky { display: grid; gap: 12px; margin-top: 8px; }
+.den-dochazky .den-nazev { font-weight: 700; font-size: .95rem; color: var(--text2); }
+.den-dochazky .useky { margin-top: 4px; }
+.zaznam-zmen .sekce-obsah .seznam { margin-top: 4px; }

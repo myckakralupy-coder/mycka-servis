@@ -436,6 +436,35 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('středa: tlak se neměří', polozkyDne({ polozky: RUTINA, dnes: '2026-12-02', zimniProvoz: false }).some((p) => p.polozka.id.startsWith('tlak')), false);
 }
 
+// Opravy docházky se záznamem změn (Michal 2. 12.)
+{
+  const { popisZmenyDochazky, smiOpravitUsek, okamzikVPraze } = await import('../js/logika.js');
+  const t = (hhmm) => okamzikVPraze('2026-11-30', hhmm);
+  over('úprava odchodu', popisZmenyDochazky({ akce: 'upraveno', puvodne: { prichod: t('07:30'), odchod: t('16:00') }, nove: { prichod: t('07:30'), odchod: t('17:30') } }),
+    { den: '2026-11-30', text: 'odchod 16:00 → 17:30' });
+  over('doplněný odchod', popisZmenyDochazky({ akce: 'upraveno', puvodne: { prichod: t('07:30'), odchod: null }, nove: { prichod: t('07:30'), odchod: t('15:00') } }).text,
+    'doplněný odchod 15:00');
+  over('příchod i odchod', popisZmenyDochazky({ akce: 'upraveno', puvodne: { prichod: t('08:00'), odchod: t('12:00') }, nove: { prichod: t('07:00'), odchod: t('12:30') } }).text,
+    'příchod 8:00 → 7:00, odchod 12:00 → 12:30');
+  over('přidaný a smazaný úsek', [popisZmenyDochazky({ akce: 'pridano', nove: { prichod: t('07:30'), odchod: t('12:00') } }).text,
+    popisZmenyDochazky({ akce: 'smazano', puvodne: { prichod: t('07:30'), odchod: null } }).text], ['přidaný úsek 7:30 – 12:00', 'smazaný úsek 7:30 – …']);
+  const u = { osoba_id: 'a', den: '2026-11-28', vyplaceno: false };
+  over('zaměstnanec opraví svůj úsek z týdne', smiOpravitUsek(u, { ja: 'a', dnes: '2026-12-02' }), true);
+  over('cizí, starší nebo vyplacený ne', [smiOpravitUsek(u, { ja: 'b', dnes: '2026-12-02' }), smiOpravitUsek(u, { ja: 'a', dnes: '2026-12-08' }),
+    smiOpravitUsek({ ...u, vyplaceno: true }, { ja: 'a', dnes: '2026-12-02' })], [false, false, false]);
+  over('správce opraví cokoli', smiOpravitUsek({ ...u, vyplaceno: true }, { ja: 'b', spravce: true, dnes: '2027-01-30' }), true);
+}
+
+// Hlášky na posyp jen směně podle rozpisu (Michal 2. 12.)
+{
+  const { naSmene, okamzikVPraze } = await import('../js/logika.js');
+  const smeny = [{ osoba_id: 'a', den: '2026-12-02', zacatek: '07:00:00', konec: '15:00:00' }];
+  const v = (hhmm, den = '2026-12-02') => new Date(okamzikVPraze(den, hhmm));
+  over('na směně', [naSmene(smeny, 'a', v('07:00')), naSmene(smeny, 'a', v('14:59'))], [true, true]);
+  over('před a po směně ne', [naSmene(smeny, 'a', v('06:59')), naSmene(smeny, 'a', v('15:00'))], [false, false]);
+  over('jiný člověk nebo den ne', [naSmene(smeny, 'b', v('10:00')), naSmene(smeny, 'a', v('10:00', '2026-12-03'))], [false, false]);
+}
+
 // Co se nestihlo předchozí den (Michal 2. 12.)
 {
   const { nestihnuteZDne } = await import('../js/logika.js');

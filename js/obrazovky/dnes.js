@@ -1,4 +1,5 @@
 // Úvodní obrazovka: co je dnes potřeba udělat. Jedna hlavní akce na kartu.
+import { kartaNovychZmen } from './zmeny_dochazky.js';
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
@@ -27,13 +28,15 @@ export async function nactiStavy(ctx) {
 
 export async function obrazovkaDnes(ctx) {
   zimaPodlePocasi(ctx); // počasí pro zimní položky rutiny se stahuje souběžně
-  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny] = await Promise.all([
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
     nactiStavy(ctx),
     ctx.data.ukoly(),
     ctx.data.odstavky().catch(() => []),
     ctx.data.rutinaDen(ctx.dnes).catch(() => null),
+    // opravy docházky, které správce ještě nevzal na vědomí (Michal 2. 12.)
+    ctx.spravce ? ctx.data.zmenyDochazky({ nevidene: true }).catch(() => []) : [],
   ]);
   const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
@@ -122,6 +125,7 @@ export async function obrazovkaDnes(ctx) {
     obrazovkaKaret(
       pruhUkazky(ctx, true),
       ctx.nahled || ctx.brigada ? null : kartaHlaseni(ctx, ukoly),
+      kartaNovychZmen(ctx, zmenyDochazky),
       vidi('servis') || vidi('provoz') ? kartaMimoProvoz(ctx, odstavky) : null,
       posypani.misto,
       kartaInstalace(),

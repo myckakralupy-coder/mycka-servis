@@ -8,7 +8,7 @@ import { vypnout as vypnoutOznameni } from './oznameni.js';
 import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
-  skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY,
+  skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -32,13 +32,14 @@ const zpravaKonec = (o) => `Tvůj přístup skončil ${datumPristupu(o.platnost_
 export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůžeš.';
 export const JEN_BRIGADA = 'Na brigádě tohle zapsat nemůžeš.';
 // Brigádník smí jen docházku, Denní rutinu a nahlásit závadu (i s fotkou).
-const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky']);
+const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky']);
 // Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
 const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozRimMichani', 'smazRimKalibraci', 'smazRimMichani',
   'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
   'smazNakup', 'ulozSmenu', 'smazSmenu', 'ulozAkci', 'smazAkci', 'ulozTrzbu', 'oznacGoogle', 'ulozNaklad', 'smazNaklad', 'ulozOdvoz',
   'smazOdvoz', 'ulozOdecty', 'ulozZaznam', 'pridejNakup', 'ulozUkol', 'zmenUkol', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny',
-  'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
+  'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
+  'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota'];
 function hlidejZapisy(d) {
@@ -183,6 +184,7 @@ function supabaseData({ url, klic }) {
     dochazka: { z: ['dochazka'], f: (v, [kdo, od]) => v.filter((r) => (kdo === 'vse' || r.osoba_id === kdo) && mezi(r.den, od)) },
     ukoly: { z: ['ukoly'], f: (v, [vsechny]) => (vsechny === 'true' ? v : v.filter((u) => u.stav !== 'hotovo')) },
     hlaseni: { prazdne: true },
+    dochazkaZmeny: { prazdne: true },
     pohyby: { prazdne: true },
     trzbaHistorie: { prazdne: true },
   };
@@ -782,6 +784,17 @@ function supabaseData({ url, klic }) {
   d.upravDochazku = (id, zmeny) => sb.update('dochazka', `id=eq.${id}`, zmeny);
   d.pridejUsek = (u) => sb.insert('dochazka', u);
   d.smazUsek = (id) => sb.delete('dochazka', `id=eq.${id}`);
+  // Opravy docházky se záznamem změn (db/018, Michal 2. 12.): zaměstnanec a brigádník svoje úseky za 7 dní
+  // s důvodem, správce cokoli. Každá oprava se zapíše do dochazka_zmena; změny od ostatních čekají na správce.
+  d.dochazkaUprav = ({ id, prichod, odchod, duvod }) =>
+    sb.rpc('dochazka_uprav', { usek: id, prichod_cas: prichod, odchod_cas: odchod || null, duvod: duvod || null });
+  d.dochazkaPridej = ({ osoba_id, prichod, odchod, duvod }) =>
+    sb.rpc('dochazka_pridej', { prichod_cas: prichod, odchod_cas: odchod || null, duvod: duvod || null, osoba: osoba_id || null });
+  d.dochazkaSmaz = ({ id, duvod }) => sb.rpc('dochazka_smaz', { usek: id, duvod: duvod || null });
+  d.zmenyDochazky = ({ osoba_id, od, nevidene = false } = {}) => cti(`dochazkaZmeny.${osoba_id || 'vse'}.${od || ''}.${nevidene ? 'nove' : 'vse'}`,
+    () => sb.select('dochazka_zmena', `select=*${osoba_id ? `&osoba_id=eq.${osoba_id}` : ''}${od ? `&kdy=gte.${od}` : ''}`
+      + `${nevidene ? '&videno=is.null' : ''}&order=kdy.desc&limit=300`));
+  d.zmenyDochazkyVideno = (ids) => sb.rpc('dochazka_zmeny_videno', { ids });
   d.ulozSazbu = (osoba_id, { sazba_kc_h, vyplata = 'tyden' }) =>
     sb.insert('osoba_sazba', { osoba_id, sazba_kc_h, vyplata }, { upsert: true, naKonfliktu: 'osoba_id' });
   d.ulozNastaveni = (klic, hodnota) => sb.insert('nastaveni', { klic, hodnota }, { upsert: true, naKonfliktu: 'klic' });
@@ -1203,7 +1216,8 @@ function ukazkaData(config) {
   d.dochazka = async ({ osoba_id, od } = {}) => st.dochazka
     .filter((u) => (d.ja.role === 'spravce'
       ? u.den >= od && (!osoba_id || u.osoba_id === osoba_id)
-      : u.osoba_id === kdo() && (u.den === dnesISO() || (!u.odchod && Date.now() - Date.parse(u.prichod) < 8 * 3600000))))
+      : u.osoba_id === kdo() && u.den >= od
+        && (u.den >= pridejDny(dnesISO(), -DNY_OPRAVY_DOCHAZKY) || (!u.odchod && Date.now() - Date.parse(u.prichod) < 8 * 3600000))))
     .sort((a, b) => Date.parse(b.prichod) - Date.parse(a.prichod));
   d.sazby = async () => (d.ja.role === 'spravce' ? st.sazby : []);
 
@@ -1307,6 +1321,65 @@ function ukazkaData(config) {
     return [novy];
   };
   d.smazUsek = async (id) => { st.dochazka = st.dochazka.filter((u) => u.id !== id); ulozit(); };
+  // Opravy se záznamem změn – stejná pravidla jako v databázi (db/018).
+  st.dochazkaZmeny ||= [];
+  const zapisZmenu = (akce, pred, po, duvod) => {
+    const spravce = d.ja.role === 'spravce';
+    const casy = (x) => (x ? { prichod: x.prichod, odchod: x.odchod || null } : null);
+    st.dochazkaZmeny.push({ id: uuid(), usek_id: (po || pred).id, osoba_id: (po || pred).osoba_id, kdo: kdo(), kdy: ted(), akce,
+      puvodne: casy(pred), nove: casy(po), duvod: String(duvod || '').trim().slice(0, 300) || null,
+      videno: spravce ? ted() : null, videl: spravce ? kdo() : null });
+  };
+  const hlidejOpravu = (osoba, vyplaceno, casy, duvod) => {
+    if (d.ja.role === 'spravce') return;
+    if (osoba !== kdo()) chyba('Opravit jde jen vlastní docházka.');
+    if (vyplaceno) chyba('Tenhle úsek už je vyplacený. Opravu udělá Michal.');
+    const hranice = Date.parse(okamzikVPraze(pridejDny(dnesISO(), -DNY_OPRAVY_DOCHAZKY), '00:00'));
+    if (casy.some((c) => c && Date.parse(c) < hranice)) chyba('Opravit jde jen posledních 7 dní. Starší opravu udělá Michal.');
+    if (String(duvod || '').trim().length < 3) chyba('Napiš, proč docházku opravuješ. Michal to uvidí.');
+  };
+  d.dochazkaUprav = async ({ id, prichod, odchod, duvod }) => {
+    const u = st.dochazka.find((x) => x.id === id && (d.ja.role === 'spravce' || x.osoba_id === kdo()));
+    if (!u) chyba('Úsek docházky se nenašel.');
+    if (d.ja.role !== 'spravce' && u.odchod && !odchod) chyba('Vyplň čas odchodu.');
+    hlidejOpravu(u.osoba_id, u.vyplaceno, [u.prichod, prichod, odchod], duvod);
+    const pred = { ...u };
+    Object.assign(u, casyUseku(u, { prichod, odchod: odchod || null }), { rucne_upraveno: true });
+    zapisZmenu('upraveno', pred, u, duvod);
+    ulozit();
+    return [u];
+  };
+  d.dochazkaPridej = async ({ osoba_id, prichod, odchod, duvod }) => {
+    const komu = d.ja.role === 'spravce' && osoba_id ? osoba_id : kdo();
+    if (d.ja.role !== 'spravce' && !odchod) chyba('Vyplň čas odchodu. Když jsi teď v práci, ťukni PŘÍCHOD.');
+    hlidejOpravu(komu, false, [prichod, odchod], duvod);
+    const novy = { ...casyUseku({ id: uuid(), osoba_id: komu, odeslano: {}, vyplaceno: false, zaloha_kc: null }, { prichod, odchod: odchod || null }),
+      rucne_upraveno: true };
+    st.dochazka.push(novy);
+    zapisZmenu('pridano', null, novy, duvod);
+    ulozit();
+    return [novy];
+  };
+  d.dochazkaSmaz = async ({ id, duvod }) => {
+    const u = st.dochazka.find((x) => x.id === id && (d.ja.role === 'spravce' || x.osoba_id === kdo()));
+    if (!u) chyba('Úsek docházky se nenašel.');
+    hlidejOpravu(u.osoba_id, u.vyplaceno, [u.prichod], duvod);
+    st.dochazka = st.dochazka.filter((x) => x.id !== id);
+    zapisZmenu('smazano', u, null, duvod);
+    ulozit();
+    return { ok: true };
+  };
+  d.zmenyDochazky = async ({ osoba_id, od, nevidene = false } = {}) => st.dochazkaZmeny
+    .filter((z) => (d.ja.role === 'spravce' || z.osoba_id === kdo()) && (!osoba_id || z.osoba_id === osoba_id)
+      && (!od || z.kdy >= od) && (!nevidene || !z.videno))
+    .sort((a, b) => (a.kdy < b.kdy ? 1 : -1));
+  d.zmenyDochazkyVideno = async (ids) => {
+    if (d.ja.role !== 'spravce') chyba('Změny docházky bere na vědomí správce.');
+    let n = 0;
+    for (const z of st.dochazkaZmeny) if (ids.includes(z.id) && !z.videno) { z.videno = ted(); z.videl = kdo(); n++; }
+    ulozit();
+    return n;
+  };
   d.limitDne = async () => limitDne(st.dochazka, {
     zamestnanci: new Set(st.osoby.filter((o) => o.role === 'zamestnanec').map((o) => o.id)),
     limitMin: Math.round(Number(st.nastaveni.limit_hodin_den ?? 8) * 60), dnes: dnesISO(),

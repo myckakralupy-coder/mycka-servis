@@ -8,9 +8,12 @@
 // nevyskočí ani nezavibruje; karty svítí dál potichu a hláška se ukáže, až klid skončí.
 // U sněhu je pohled z kamery ven (Michal 30. 11.: ať je sníh vidět) – kamera Bouda/2, až ji MyckaCam zveřejní,
 // do té doby výřez kamery u vysavačů z posledního snímku kamer.
+// Hlášky (vyskakovací okna) dostane jen ten, kdo je v práci (Michal 2. 12.): má teď směnu podle rozpisu, nebo je
+// píchnutý (běží mu docházka), i když v rozpisu směnu nemá. Karty na úvodu svítí dál všem.
 import { h, nahrad, panel, potvrd, toast } from '../ui.js';
 import {
   pocasiZKamer, posyp, stavPosypu, jeOdhrnuti, jeNocniKlid, formatTeplota, formatCas, POSYP_PLATI_H, ODHRNUTI_PLATI_H,
+  naSmene, probihajiciUsek, dnesISO, pridejDny,
 } from '../logika.js';
 import { NASTAVENI, KAMERY } from '../vychozi.js';
 
@@ -54,6 +57,18 @@ function proc(p) {
 const procSnih = (k) => `Podle počasí padá sníh${k?.snih ? ` (${cislo(k.snih)} cm/h)` : ''}.`;
 const CO_ODHRNOUT = 'Odhrň ho, ať se dá bezpečně zajet do boxů i chodit.';
 
+/** Je člověk v práci? Má teď směnu podle rozpisu, nebo mu běží docházka (píchl si PŘÍCHOD). */
+export async function jeVPraci(ctx) {
+  if (!ctx.ja) return false;
+  const dnes = dnesISO();
+  const [smeny, useky] = await Promise.all([
+    ctx.data.smeny(dnes, dnes).catch(() => []),
+    ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(dnes, -1) }).catch(() => []),
+  ]);
+  const moje = (useky || []).filter((u) => u.osoba_id === ctx.ja.id);
+  return naSmene(smeny, ctx.ja.id) || Boolean(probihajiciUsek(moje, { dnes }));
+}
+
 /** Data můžou dorazit dřív, než je úvod na obrazovce – upozornění počká (nejvýš 5 s), jinak se nezobrazí. */
 function kdyzNaObrazovce(uzel, fn, pokusu = 20) {
   if (uzel.isConnected) fn();
@@ -73,6 +88,15 @@ export function hlidaniPosypu(ctx, hlavicka) {
   let hotovo = false;
   let odhrnuto = false;
   let odesilam = false;
+  // Hlášky jen tomu, kdo je v práci. Po ťuknutí PŘÍCHOD/ODCHOD (událost mycka:dochazka) se to zjistí znovu.
+  let vPraci = null;
+  const overVPraci = () => (vPraci ||= jeVPraci(ctx).catch(() => false));
+  const poDochazce = () => {
+    if (!misto.isConnected) { window.removeEventListener('mycka:dochazka', poDochazce); return; }
+    vPraci = null;
+    prepocitej();
+  };
+  window.addEventListener('mycka:dochazka', poDochazce);
 
   const kdo = (p) => (p.zapsal ? ctx.jmeno(p.zapsal) : '–');
   const razitko = (p) => `${formatCas(p.kdy)} · ${kdo(p)}`;
@@ -172,7 +196,10 @@ export function hlidaniPosypu(ctx, hlavicka) {
     nahrad(misto, kartaSnihu, kartaPosypu);
 
     // Hláška: napřed sníh, posyp až po odhrnutí (nebo když nesněží). Mezitím mohl už někdo ťuknout – pak nevyskočí.
-    kdyzNaObrazovce(misto, () => {
+    // Jen tomu, kdo je v práci (směna podle rozpisu, nebo píchnutý).
+    if (!(snezi && !odhrnuto) && !(p && !hotovo)) return;
+    kdyzNaObrazovce(misto, async () => {
+      if (!await overVPraci()) return;
       if (snezi && !odhrnuto) upozorniSnih(ctx, kamery, odhrnout);
       else if (p && !hotovo) upozorni(ctx, p, () => odkliknout(p));
     });
