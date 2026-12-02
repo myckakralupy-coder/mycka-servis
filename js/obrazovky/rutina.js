@@ -7,9 +7,9 @@ import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
 
 const MALA_SEKCE = 3; // sekce s nejvýš tolika položkami se nesbalují
-// Položky Boxů, které se odškrtávají v jednom řádku pro všechny boxy vedle sebe (Michal 2. 12.: hladina oleje).
-// Zápisy zůstávají po boxech (olej|box1 …), mění se jen zobrazení.
-const V_RADE = new Set(['olej']);
+// Položky Boxů, které se odškrtávají v jednom řádku pro všechny boxy vedle sebe (Michal 2. 12.: hladina oleje
+// a točící se šneky). Zápisy zůstávají po boxech (olej|box1 …), mění se jen zobrazení.
+const V_RADE = new Set(['olej', 'snek']);
 const pocetPolozek = (n) => `${n} ${n === 1 ? 'položka' : n >= 2 && n <= 4 ? 'položky' : 'položek'}`;
 const nestihlo = (n) => (n === 1 ? 'nestihla' : n >= 2 && n <= 4 ? 'nestihly' : 'nestihlo');
 
