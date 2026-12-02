@@ -1,7 +1,7 @@
 // Service worker servisní appky – appka se otevře i bez signálu. VYGENEROVÁNO scripts/generuj_sw.mjs, ručně neměnit.
 // Soubory appky: nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase, kamer a počasí se tu neukládají
 // (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = 'ac0fab341fab';
+const VERZE = 'c26f66e1150c';
 const CACHE = `mycka-app-${VERZE}`;
 const SOUBORY = [
   "./",
@@ -22,6 +22,7 @@ const SOUBORY = [
   "js/obrazovky/dnes.js",
   "js/obrazovky/dochazka.js",
   "js/obrazovky/hlaseni.js",
+  "js/obrazovky/hledat.js",
   "js/obrazovky/kalendar.js",
   "js/obrazovky/kontakty.js",
   "js/obrazovky/motohodiny.js",

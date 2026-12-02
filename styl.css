@@ -21,8 +21,9 @@
   --modra-bg: #e8effd;
   --stin: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 14px rgba(16, 24, 40, .04);
   --r: 14px;
-  --nav-vyska: 58px;
-  font-size: 15px;
+  --nav-vyska: 62px;
+  /* Větší písmo všude (Michal 2. 12.): všechny velikosti v appce jsou v rem, takže stačí zvětšit základ. */
+  font-size: 17px;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -192,15 +193,17 @@ a { color: var(--modra); }
 
 /* ---------- Denní rutina ---------- */
 .sekce-rutiny { padding: 0; overflow: hidden; }
-.sekce-rutiny > summary {
+.sekce-rutiny > summary, .sekce-rutiny > .sekce-hlava {
   list-style: none; padding: 12px 14px; display: flex; align-items: center; gap: 8px; cursor: pointer;
   font-weight: 700; font-size: 1rem;
 }
+/* Malá sekce rutiny je pořád otevřená, hlavička se nedá rozkliknout. */
+.sekce-rutiny > .sekce-hlava { cursor: default; padding-bottom: 4px; }
 .sekce-rutiny > summary::-webkit-details-marker { display: none; }
-.sekce-rutiny > summary .pocet { margin-left: auto; font-size: .9rem; color: var(--text2); font-weight: 600; }
+.sekce-rutiny > summary .pocet, .sekce-rutiny > .sekce-hlava .pocet { margin-left: auto; font-size: .9rem; color: var(--text2); font-weight: 600; }
 .sekce-rutiny > summary .sipka { transition: transform .2s; color: var(--text3); }
 .sekce-rutiny[open] > summary .sipka { transform: rotate(90deg); }
-.sekce-rutiny.hotova > summary .pocet { color: var(--zelena); }
+.sekce-rutiny.hotova > summary .pocet, .sekce-rutiny.hotova > .sekce-hlava .pocet { color: var(--zelena); }
 .sekce-obsah { padding: 0 14px 8px; }
 .box-titulek {
   margin: 6px 0 2px; padding: 5px 10px; border-radius: 9px; background: var(--modra-bg); color: #1e3a8a;
@@ -1397,3 +1400,42 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .flotily-nastaveni label { display: grid; gap: 4px; font-weight: 600; font-size: .9rem; }
 .flotily-nastaveni small { color: var(--text2); font-weight: 400; }
 @media (max-width: 420px) { .flotily-souhrn { grid-template-columns: 1fr 1fr; } .flotily-souhrn > div:last-child { grid-column: span 2; } }
+
+/* ---------- Hledání v celé appce (Michal 2. 12.) ---------- */
+.hledat-tl { text-decoration: none; color: var(--text); }
+.hledat-pole { margin-bottom: 6px; }
+.vstup.hledat-velke { min-height: 52px; font-size: 1.12rem; border-radius: 14px; box-shadow: var(--stin); }
+.hledat-napoveda { text-align: center; margin: 18px 8px; line-height: 1.5; }
+.hledat-seznam > li { display: flex; align-items: center; gap: 8px; }
+.hledat-seznam > li > .radek { flex: 1; min-width: 0; }
+.hledat-seznam .radek-tl { font: inherit; color: inherit; }
+.hledat-seznam .radek > svg { color: var(--text3); flex: none; }
+.hledat-ikona { font-size: 1.25rem; flex: none; width: 1.6em; text-align: center; }
+.hledat-seznam .volat {
+  flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; text-decoration: none;
+  background: var(--zelena-bg); font-size: 1.2rem;
+}
+
+/* ---------- Servisní kniha: konkrétní box nebo vysavač (Michal 2. 12.) ---------- */
+.podvyber:not(:empty) { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--cara); }
+.kniha-datum { width: 4.4em; flex: none; color: var(--text2); font-size: .9rem; padding-top: 2px; }
+.souhrn-mista h2 { margin-bottom: 4px; }
+.souhrn-zavady { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--oranzova-bg); }
+.souhrn-zavady > b { color: var(--oranzova); }
+.souhrn-zavady .seznam > li { border-top-color: rgba(180, 83, 9, .18); }
+.souhrn-plany { margin-top: 12px; }
+.souhrn-plany > summary { cursor: pointer; font-weight: 700; padding: 6px 0; display: flex; align-items: center; flex-wrap: wrap; }
+.souhrn-plany .seznam { margin-top: 4px; }
+
+/* ---------- Denní rutina: co se nestihlo předchozí den (Michal 2. 12.) ---------- */
+.polozka.vcera:not(.ok):not(.problem) { box-shadow: inset 3px 0 0 var(--oranzova); padding-left: 10px; margin-left: -4px; }
+.vcera-stitek {
+  display: inline-flex; margin-top: 4px; padding: 1px 8px; border-radius: 999px;
+  background: var(--oranzova-bg); color: var(--oranzova); font-size: .8rem; font-weight: 700;
+}
+.vcera-stitek.hotovo { background: #eef0f3; color: var(--text3); }
+.vcera-pocet { margin-left: auto; color: var(--oranzova); font-size: .85rem; font-weight: 700; }
+.vcera-pocet:empty { display: none; }
+.vcera-pocet:not(:empty) + .pocet { margin-left: 8px; }
+.vcera-pruh.hotovo { background: var(--zelena-bg); color: var(--zelena); }
+.vcera-mimo { margin-top: 4px; font-size: .9rem; }

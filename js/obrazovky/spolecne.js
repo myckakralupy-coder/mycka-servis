@@ -25,12 +25,19 @@ export function dnyOdectu(ctx) {
   return Array.isArray(d) && d.length ? d.map(Number) : [1, 4];
 }
 
-export function hlavicka(ctx, titulek, { pod, zpet, vpravo } = {}) {
+/** Lupa v hlavičce: hledání v celé appce (Michal 2. 12.). Na počítači jde otevřít i klávesou „/“ nebo Ctrl+K. */
+export function tlacitkoHledat(ctx) {
+  if (!ctx.ja) return null;
+  return h('a', { class: 'zpet hledat-tl', href: '#/hledat', 'aria-label': 'Hledat v celé appce', title: 'Hledat (/)' }, ikona('hledat', 22));
+}
+
+export function hlavicka(ctx, titulek, { pod, zpet, vpravo, bezHledani } = {}) {
   return h('header', { class: 'hlava' },
     h('div', { class: 'hlava-vnitrek' },
       zpet ? h('button', { class: 'zpet', 'aria-label': 'Zpět', onclick: () => (typeof zpet === 'string' ? ctx.prejdi(zpet) : history.back()) }, ikona('zpet')) : null,
       h('h1', null, titulek, pod ? h('span', { class: 'pod' }, pod) : null),
-      vpravo || null));
+      vpravo || null,
+      bezHledani ? null : tlacitkoHledat(ctx)));
 }
 
 export function hlavickaDomu(ctx) {
@@ -45,6 +52,7 @@ export function hlavickaDomu(ctx) {
           h('div', { class: 'tlumene', style: { fontSize: '.88rem' } },
             h('span', { class: 'datum-hlava' }, `${nazevDne(ctx.dnes)} ${formatDatum(ctx.dnes)}`),
             h('span', { class: 'snih-hlava' })))),
+      tlacitkoHledat(ctx),
       h('button', {
         class: 'zpet', 'aria-label': 'Účet', style: { fontWeight: 800 },
         onclick: () => menuUctu(ctx),

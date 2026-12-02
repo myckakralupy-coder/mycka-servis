@@ -1,13 +1,36 @@
 // Denní rutina: ✓ = v pořádku, ! = problém (rovnou založí závadu do servisu).
 import { h, ikona, panel, toast, vyber, fotky } from '../ui.js';
-import { polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ, zimaUzDnes } from '../logika.js';
+import {
+  polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ, zimaUzDnes, nestihnuteZDne,
+} from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
+
+const MALA_SEKCE = 3; // sekce s nejvýš tolika položkami se nesbalují
+const pocetPolozek = (n) => `${n} ${n === 1 ? 'položka' : n >= 2 && n <= 4 ? 'položky' : 'položek'}`;
+const nestihlo = (n) => (n === 1 ? 'nestihla' : n >= 2 && n <= 4 ? 'nestihly' : 'nestihlo');
+
+/**
+ * Co se v rutině předchozího dne nestihlo (Michal 2. 12.): klíče „polozka|misto“. Když předchozí den rutinu nikdo
+ * ani neotevřel, vrací { nikdo: true } (a nic neoznačuje – jen pruh nahoře). Před prvním dnem appky nic.
+ */
+async function nestihnuteVcera(ctx, vcera) {
+  const [zapisy, zaznam, prvni] = await Promise.all([
+    ctx.data.rutina(vcera).catch(() => []), ctx.data.rutinaDen(vcera).catch(() => null), ctx.data.rutinaPrvniDen().catch(() => null),
+  ]);
+  if (!prvni || vcera < prvni) return { klice: new Set(), nikdo: false };
+  if (!zaznam?.polozky?.length && !zapisy.length) return { klice: new Set(), nikdo: true };
+  const vychozi = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: vcera, zimniProvoz: zimaUzDnes({ polozky: ctx.zaklad.rutina, zapisy }) })
+    .map((p) => p.klic);
+  return { klice: new Set(nestihnuteZDne({ denZaznam: zaznam, zapisy, vychozi })), nikdo: false };
+}
 
 export async function obrazovkaRutina(ctx) {
   const den = ctx.dnes;
   zimaPodlePocasi(ctx); // počasí se začne stahovat hned, souběžně se zápisy
-  const [radkyZapisu, denZaznam] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den)]);
+  const vcera = pridejDny(den, -1);
+  const [radkyZapisu, denZaznam, zVcera] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den), nestihnuteVcera(ctx, vcera)]);
+  const vcerejsi = zVcera.klice;
   // Zimní položky (topení, posyp) jen když má do 24 hodin mrznout; jednou ukázané zůstanou do konce dne.
   const zima = await zimaDnes(ctx, { denZaznam, zapisy: radkyZapisu });
   const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: zima.zima });
@@ -44,16 +67,44 @@ export async function obrazovkaRutina(ctx) {
     razitkoUzel.replaceChildren(...(razitko
       ? ['✓ Rutina hotová v ', h('b', null, formatCas(razitko.kdy)), ` · ${ctx.jmeno(razitko.kdo)}`] : []));
     for (const s of sekceUzly) s.aktualizuj();
+    aktualizujVcera();
   };
+
+  // Pruh nahoře: co se nestihlo předchozí den a kolik z toho dnes ještě zbývá.
+  const vceraPruh = h('div', { class: 'pruh varovani vcera-pruh', hidden: true });
+  const jmenoKlice = (k) => {
+    const [id, misto] = k.split('|');
+    const nazev = ctx.zaklad.rutina.find((x) => x.id === id)?.nazev || id;
+    return misto === 'mycka' ? nazev : `${ctx.misto(misto)} – ${nazev}`;
+  };
+  const vceraMimoDnes = [...vcerejsi].filter((k) => !polozky.some((p) => p.klic === k));
+  function aktualizujVcera() {
+    const kdy = `Včera (${nazevDne(vcera)} ${formatDatum(vcera)})`;
+    if (zVcera.nikdo) {
+      vceraPruh.hidden = false;
+      vceraPruh.replaceChildren('⏰', h('div', null, h('b', null, `${kdy} rutinu nikdo neodklikl.`)));
+      return;
+    }
+    vceraPruh.hidden = !vcerejsi.size;
+    if (!vcerejsi.size) return;
+    const zbyva = polozky.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic)).length;
+    const dnesTaky = vcerejsi.size - vceraMimoDnes.length;
+    vceraPruh.classList.toggle('hotovo', !zbyva);
+    vceraPruh.replaceChildren('⏰', h('div', null,
+      h('b', null, `${kdy} se ${nestihlo(vcerejsi.size)} ${pocetPolozek(vcerejsi.size)}.`), ' ',
+      dnesTaky ? (zbyva ? `V dnešní rutině jsou označené ⏰ – zbývá ${zbyva}.` : 'Dnes už jsou hotové ✓') : null,
+      vceraMimoDnes.length ? h('div', { class: 'vcera-mimo' }, `Dnes v rutině nejsou: ${vceraMimoDnes.map(jmenoKlice).join(', ')}.`) : null));
+  }
 
   function radekPolozky(p) {
     const el = h('div', { class: 'polozka' });
     const vykresli = () => {
       const z = zapisy.get(p.klic);
-      el.className = `polozka ${z ? z.vysledek : ''}`;
+      el.className = `polozka ${z ? z.vysledek : ''}${vcerejsi.has(p.klic) ? ' vcera' : ''}`;
       el.replaceChildren(
         h('div', { class: 'text' },
           h('div', { class: 'nazev' }, p.polozka.nazev),
+          vcerejsi.has(p.klic) ? h('div', { class: `vcera-stitek${z ? ' hotovo' : ''}` }, '⏰ včera se nestihlo') : null,
           p.napoveda ? h('div', {
             class: `napoveda ${p.upozorneni ? 'upozorneni' : ''} ${p.napoveda.length > 60 ? 'dlouha' : ''}`,
             onclick: (e) => e.currentTarget.classList.toggle('rozbalena'),
@@ -178,6 +229,7 @@ export async function obrazovkaRutina(ctx) {
     // Boxy po boxech: zaměstnanec obchází Box 1, pak Box 2…
     if (sekce.id === 'boxy') vSekci.sort((a, b) => a.misto_id.localeCompare(b.misto_id) || a.polozka.poradi - b.polozka.poradi);
     const pocet = h('span', { class: 'pocet' });
+    const vceraPocet = h('span', { class: 'vcera-pocet' });
     const obsah = h('div', { class: 'sekce-obsah' });
     const pocitadlaBoxu = [];
     let posledniBox = null;
@@ -196,27 +248,37 @@ export async function obrazovkaRutina(ctx) {
       radky.set(p.klic, r);
       obsah.append(r);
     }
-    const det = h('details', { class: 'karta sekce-rutiny' },
-      h('summary', null, h('span', null, sekce.ikona), h('span', null, sekce.nazev), pocet, h('span', { class: 'sipka' }, ikona('sipka', 20))),
-      obsah);
+    // Malé sekce (pár položek) jsou pořád otevřené a nejdou sbalit (Michal 2. 12.) – kvůli jedné položce se nemá klikat.
+    const mala = vSekci.length <= MALA_SEKCE;
+    const det = mala
+      ? h('section', { class: 'karta sekce-rutiny pevna' },
+        h('div', { class: 'sekce-hlava' }, h('span', null, sekce.ikona), h('span', null, sekce.nazev), vceraPocet, pocet),
+        obsah)
+      : h('details', { class: 'karta sekce-rutiny' },
+        h('summary', null, h('span', null, sekce.ikona), h('span', null, sekce.nazev), vceraPocet, pocet, h('span', { class: 'sipka' }, ikona('sipka', 20))),
+        obsah);
+    det.zVcera = () => vSekci.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic)).length;
     det.aktualizuj = () => {
       const hotovo = vSekci.filter((p) => zapisy.has(p.klic)).length;
+      const zbyvaZVcera = det.zVcera();
+      vceraPocet.textContent = zbyvaZVcera ? `⏰ ${zbyvaZVcera}` : '';
+      vceraPocet.title = zbyvaZVcera ? `Z toho, co se včera nestihlo, zbývá ${zbyvaZVcera}` : '';
       pocet.textContent = hotovo === vSekci.length ? `✓ ${hotovo}/${vSekci.length}` : `${hotovo}/${vSekci.length}`;
       det.classList.toggle('hotova', hotovo === vSekci.length);
       pocitadlaBoxu.forEach((f) => f());
     };
     const hotovo = vSekci.filter((p) => zapisy.has(p.klic)).length;
-    det.open = hotovo < vSekci.length;
+    if (!mala) det.open = hotovo < vSekci.length;
     sekceUzly.push(det);
   }
   aktualizujPostup();
-  // Otevřená zůstane jen první nedokončená sekce + všechny, kde už se začalo.
+  // Ze sbalovacích sekcí zůstane otevřená jen první nedokončená + všechny, kde už se začalo (malé jsou otevřené vždy).
   let prvniOtevrena = false;
   for (const s of sekceUzly) {
-    if (!s.open) continue;
+    if (s.tagName !== 'DETAILS' || !s.open) continue;
     if (!prvniOtevrena) { prvniOtevrena = true; continue; }
     const zacata = [...s.querySelectorAll('.polozka.ok, .polozka.problem')].length > 0;
-    s.open = zacata;
+    s.open = zacata || s.zVcera() > 0;   // co se včera nestihlo, má být vidět hned
   }
 
   const proZimu = popisZimy(zima);
@@ -224,6 +286,7 @@ export async function obrazovkaRutina(ctx) {
     obrazovka(
       pruhUkazky(ctx),
       proZimu ? h('div', { class: 'pruh info' }, proZimu) : null,
+      vceraPruh,
       sekceUzly,
       h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem' } },
         '✓ = v pořádku. ! = problém – rovnou se zapíše závada do Servisu.')));

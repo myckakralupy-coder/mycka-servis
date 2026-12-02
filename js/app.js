@@ -20,6 +20,7 @@ import { obrazovkaRim } from './obrazovky/rim.js';
 import { obrazovkaSklad } from './obrazovky/sklad.js';
 import { obrazovkaKalendar } from './obrazovky/kalendar.js';
 import { obrazovkaTrzby } from './obrazovky/trzby.js';
+import { obrazovkaHledat } from './obrazovky/hledat.js';
 
 const koren = document.getElementById('app');
 // Bez nastaveného Supabase běží ukázka; ukázková data (z Notionu) se přibalují jen do soukromého náhledu.
@@ -45,6 +46,7 @@ const TRASY = [
   [/^\/rim$/, obrazovkaRim],
   [/^\/sklad(?:\/(dily))?$/, obrazovkaSklad],
   [/^\/kalendar$/, obrazovkaKalendar],
+  [/^\/hledat$/, obrazovkaHledat],
   [/^\/trzby(?:\/(\d{4}-\d{1,2}|naklady|pocitadla|rozdeleni|vycetka|banka|ucet|flotily|srovnani))?$/, obrazovkaTrzby],
 ];
 
@@ -61,6 +63,7 @@ const NAV = [
 const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava', '/upozorneni'];
 // Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
 const NAV_PC = [
+  ['/hledat', '🔎 Hledat', () => true],
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
   ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění z webu', () => !ctx.nahled && !ctx.brigada],
@@ -197,7 +200,7 @@ async function vykresli() {
     if (oblast && !(oblast[1] && ctx.smi(oblast[1]))) c = '/';
   }
   // Brigádník: úvod, rutina, servis (bez zapisování úkonů), docházka a Více.
-  if (ctx.brigada && !/^\/(rutina(\/historie)?|servis(\/(?!zapsat)\w+)?|dochazka(\/[\w-]+)?|vice)?$/.test(c)) c = '/';
+  if (ctx.brigada && !/^\/(rutina(\/historie)?|servis(\/(?!zapsat)\w+)?|dochazka(\/[\w-]+)?|vice|hledat)?$/.test(c)) c = '/';
   const trasa = TRASY.find(([re]) => re.test(c)) || TRASY[0];
   const shoda = c.match(trasa[0]) || [];
   try {
@@ -219,6 +222,16 @@ async function nactiZaklad() {
 }
 
 window.addEventListener('hashchange', () => { vykresli(); window.scrollTo(0, 0); });
+// Hledání v celé appce: na počítači klávesa „/“ nebo Ctrl+K (⌘K), když se zrovna nepíše do pole.
+document.addEventListener('keydown', (e) => {
+  if (!data.ja || e.defaultPrevented || document.querySelector('.zaclona')) return;
+  const piseSe = e.target.closest?.('input, textarea, select, [contenteditable]');
+  const zkratka = (e.key === '/' && !piseSe && !e.ctrlKey && !e.metaKey && !e.altKey)
+    || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k');
+  if (!zkratka || cesta() === '/hledat') return;
+  e.preventDefault();
+  ctx.prejdi('/hledat');
+});
 data.priZmene(() => {
   const pruh = document.querySelector('.offline-pruh');
   const novy = offlinePruh();

@@ -3,6 +3,7 @@ import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
 import {
   kReseni, bezDiakritiky, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
   posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti, dnesISO,
+  LIMIT_KNIHY, zaznamProMisto,
 } from '../logika.js';
 import {
   hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
@@ -350,18 +351,33 @@ async function nahrajFotky(ctx, soubory, slozka) {
 }
 
 // ---------- Servisní kniha ----------
+// Michal 2. 12.: u Boxů jde vybrat konkrétní box, u Vysavačů konkrétní vysavač – a je vidět celá jeho údržba.
+// Výběr je v adrese (…/servis/kniha?misto=box3), takže na něj vede i hledání a zpět se vrátí na stejný výběr.
 async function kniha(ctx) {
-  const zaznamy = await ctx.data.zaznamy({ limit: 120 });
+  const zaznamy = await ctx.data.zaznamy({ limit: LIMIT_KNIHY });
   const plany = new Map(ctx.zaklad.plany.map((p) => [p.id, p]));
+  const boxy = ctx.zaklad.mista.filter((m) => m.id.startsWith('box'));
+  const vysavace = ctx.zaklad.mista.filter((m) => m.id.startsWith('vys'));
+  const zAdresy = ctx.parametry().get('misto') || '';
+  const druhZAdresy = ['box', 'vys', 'mycka'].find((d) => zAdresy.startsWith(d)) || 'vse';
   const seznam = h('ul', { class: 'seznam' });
-  const filtry = vyber([['vse', 'Vše'], ['box', 'Boxy'], ['vys', 'Vysavače'], ['mycka', 'Myčka']], { vybrane: ['vse'], jednaJedina: true });
+  const souhrn = h('div');
+  const podvyber = h('div', { class: 'podvyber' });
+  const filtry = vyber([['vse', 'Vše'], ['box', 'Boxy'], ['vys', 'Vysavače'], ['mycka', 'Myčka']], { vybrane: [druhZAdresy], jednaJedina: true });
+  const vyberBoxu = vyber([['box', 'Všechny boxy'], ...boxy.map((m) => [m.id, m.nazev])],
+    { vybrane: [zAdresy.startsWith('box') && boxy.some((m) => m.id === zAdresy) ? zAdresy : 'box'], jednaJedina: true });
+  const vyberVysavacu = vyber([['vys', 'Všechny vysavače'], ...vysavace.map((m) => [m.id, m.nazev])],
+    { vybrane: [zAdresy.startsWith('vys') && vysavace.some((m) => m.id === zAdresy) ? zAdresy : 'vys'], jednaJedina: true });
   const rokTed = ctx.dnes.slice(0, 4);
   const vykresli = () => {
     const f = filtry.hodnoty()[0];
-    const vybrane = zaznamy.filter((z) => f === 'vse' || z.mista.some((m) => m.startsWith(f)));
+    const misto = f === 'box' ? vyberBoxu.hodnoty()[0] : f === 'vys' ? vyberVysavacu.hodnoty()[0] : f;
+    podvyber.replaceChildren(...(f === 'box' ? [vyberBoxu.uzel] : f === 'vys' ? [vyberVysavacu.uzel] : []));
+    try { history.replaceState(null, '', `#/servis/kniha${misto === 'vse' ? '' : `?misto=${misto}`}`); } catch { /* bez historie */ }
+    const vybrane = zaznamy.filter((z) => zaznamProMisto(z, misto));
+    souhrn.replaceChildren(...(/\d$/.test(misto) ? [souhrnMista(ctx, misto, vybrane)] : []));
     seznam.replaceChildren(...vybrane.map((z) => h('li', null, h('div', { class: 'radek', style: { alignItems: 'flex-start' } },
-      h('div', { style: { width: '62px', flex: 'none', color: 'var(--text2)', fontSize: '.9rem', paddingTop: '2px' } },
-        formatDatum(z.datum, z.datum.slice(0, 4) !== rokTed)),
+      h('div', { class: 'kniha-datum' }, formatDatum(z.datum, z.datum.slice(0, 4) !== rokTed)),
       h('div', { class: 'hlavni' },
         h('div', { class: 'nazev' }, plany.get(z.plan_id)?.nazev || z.nazev),
         plany.get(z.plan_id) && z.nazev && !/–/.test(z.nazev) ? h('div', { class: 'vedlejsi' }, z.nazev) : null,
@@ -373,9 +389,55 @@ async function kniha(ctx) {
       z.naklady ? h('span', { class: 'stitek' }, formatKc(z.naklady)) : null))));
     if (!vybrane.length) seznam.replaceChildren(h('li', null, prazdne('📖', 'Nic tu není.')));
   };
-  filtry.uzel.addEventListener('change', vykresli);
+  for (const v of [filtry, vyberBoxu, vyberVysavacu]) v.uzel.addEventListener('change', vykresli);
   vykresli();
-  return h('div', null, h('div', { style: { marginBottom: '12px' } }, filtry.uzel), h('section', { class: 'karta' }, seznam));
+  return h('div', null, h('div', { style: { marginBottom: '12px' } }, filtry.uzel, podvyber), souhrn,
+    h('section', { class: 'karta' }, seznam));
+}
+
+/**
+ * Celá údržba jednoho boxu nebo vysavače: kolik úkonů a za kolik, otevřené závady a stav všech plánů servisu
+ * pro to místo (stav plánů se dotáhne, až je k dispozici).
+ */
+function souhrnMista(ctx, misto, zaznamy) {
+  const naklady = zaznamy.reduce((s, z) => s + (Number(z.naklady) || 0), 0);
+  const nejstarsi = zaznamy.at(-1)?.datum;
+  const zavady = h('div');
+  const planyMista = h('div');
+  ctx.data.ukoly().then((ukoly) => {
+    const otevrene = ukoly.filter((u) => u.stav !== 'hotovo' && (u.mista || []).includes(misto));
+    if (!otevrene.length) return;
+    zavady.replaceChildren(h('div', { class: 'souhrn-zavady' },
+      h('b', null, `⚠️ Otevřené závady (${otevrene.length})`),
+      h('ul', { class: 'seznam' }, otevrene.map((u) => h('li', null, h('button', { class: 'radek radek-tl', type: 'button', onclick: () => detailUkolu(ctx, u) },
+        h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, u.nazev),
+          h('div', { class: 'vedlejsi' }, formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes)))),
+        u.urgentni ? h('span', { class: 'stitek cerveny' }, 'urgentní') : null, ikona('sipka', 20)))))));
+  }).catch(() => {});
+  nactiStavy(ctx).then(({ stavy }) => {
+    const mista = stavy.filter((s) => s.misto_id === misto && s.plan.aktivni !== false)
+      .sort((a, b) => (PORADI_STAVU[a.stav] ?? 3) - (PORADI_STAVU[b.stav] ?? 3) || (a.zbyvaDni ?? 99999) - (b.zbyvaDni ?? 99999));
+    if (!mista.length) return;
+    const naRade = mista.filter((s) => NA_RADE.includes(s.stav)).length;
+    planyMista.replaceChildren(h('details', { class: 'souhrn-plany' },
+      h('summary', null, `🔧 Plány servisu (${mista.length})`,
+        naRade ? h('span', { class: 'stitek oranzovy', style: { marginLeft: '8px' } }, `${naRade} na řadě`) : null),
+      h('ul', { class: 'seznam' }, mista.map((s) => h('li', null, h('div', { class: 'radek' },
+        h('div', { class: 'hlavni' },
+          h('div', { class: 'nazev' }, teckaNarocnosti(s.plan.narocnost), s.plan.nazev),
+          h('div', { class: 'vedlejsi' }, s.posledni
+            ? [`naposledy ${formatDatum(s.posledni.datum, true)}`, terminMth(s)].filter(Boolean).join(' · ')
+            : 'zatím bez záznamu')),
+        stitekStavu(s)))))));
+  }).catch(() => {});
+  return h('section', { class: 'karta souhrn-mista' },
+    h('h2', null, `${misto.startsWith('vys') ? '🌀' : '🚿'} ${ctx.misto(misto)} – celá údržba`),
+    h('p', { class: 'popis' }, [
+      `${zaznamy.length} ${zaznamy.length === 1 ? 'záznam' : zaznamy.length >= 2 && zaznamy.length <= 4 ? 'záznamy' : 'záznamů'}`,
+      naklady ? `náklady ${formatKc(naklady)}` : null,
+      nejstarsi ? `od ${formatDatum(nejstarsi, true)}` : null,
+    ].filter(Boolean).join(' · ')),
+    zavady, planyMista);
 }
 
 const noveIdPlanu = (nazev) => `${nazev.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

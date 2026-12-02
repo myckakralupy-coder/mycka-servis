@@ -40,9 +40,11 @@ on conflict (id) do nothing;
 insert into public.rutina_polozka (id, sekce, nazev, poradi, napoveda, napoveda_mista, pro_kazdy_box, dny, jen_zima, moznosti, jednotka, aktivni) values
   ('qr', 'ctecky', 'QR čtečka + pětikoruna', 10, 'Všech 5 boxů a 4 vysavače. Načíst QR → bez chyby a ukáže částky = OK → šipka vlevo dole → zrušit načtení. Pak prohodit pětikorunu.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, array['Box 1', 'Box 2', 'Box 3', 'Box 4', 'Box 5', 'Vysavač 1', 'Vysavač 2', 'Vysavač 3', 'Vysavač 4']::text[], null, true),
   ('funkce', 'boxy', 'Funkce pistolí', 20, 'Červená pistole, pěna, RIM', '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, array['Červená pistole', 'Pěna', 'RIM']::text[], null, true),
-  ('tlak', 'boxy', 'Tlak pěna / oplach', 21, 'Pěna 130–140 bar, oplach 117–130 bar', '{"box4":"Pěna 130–135 bar, oplach 125–130 bar ⚠️ Box 4 má užší rozsah"}'::jsonb, true, array[1, 2, 4, 5]::int[], false, array['Pěna', 'Oplach']::text[], 'bar', true),
-  ('olej', 'boxy', 'Hladina oleje', 22, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
-  ('snek', 'boxy', 'Šneky se točí, padá prášek', 23, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
+  ('tlak', 'boxy', 'Tlak pěna / oplach', 21, 'Pěna 130–140 bar, oplach 117–130 bar', '{"box4":"Pěna 130–135 bar, oplach 125–130 bar ⚠️ Box 4 má užší rozsah"}'::jsonb, true, array[1, 2, 4, 5]::int[], false, array['Pěna', 'Oplach']::text[], 'bar', false),
+  ('tlak_pena', 'boxy', 'Test tlaku pěny', 21, 'Pěna 140 bar', '{"box4":"Pěna 130–135 bar ⚠️ Box 4 má užší rozsah"}'::jsonb, true, array[1, 2, 4, 5]::int[], false, null, 'bar', true),
+  ('tlak_oplach', 'boxy', 'Test tlaku oplachu', 22, 'Oplach 117–130 bar', '{"box4":"Oplach 125–130 bar ⚠️ Box 4 má užší rozsah"}'::jsonb, true, array[1, 2, 4, 5]::int[], false, null, 'bar', true),
+  ('olej', 'boxy', 'Hladina oleje', 23, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
+  ('snek', 'boxy', 'Šneky se točí, padá prášek', 24, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
   ('rim', 'technika', 'Tlak RIMu', 30, '5,8–6,5 bar bez zmáčknuté pistole, 4,3–4,8 bar se zmáčknutou. ⚠️ Ve vypnutém stavu nesmí kapalina padat z hadice zpět do barelu – hrozí zadření čerpadla!', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, 'bar', true),
   ('voda', 'technika', 'Tlak vody na přívodu', 31, 'Při mytí nesmí pod 1,5 bar. Jinak vyčistit filtr na vstupu a u vodoměru.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, 'bar', true),
   ('tepla', 'technika', 'Teplota teplé vody', 32, '41–50 °C', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, '°C', true),
@@ -70,5 +72,6 @@ insert into public.nastaveni (klic, hodnota) values
   ('limit_hodin_den', '8'::jsonb),
   ('narocnost_hlidani', '"upozornit"'::jsonb),
   ('vyplata', '{"tyden_konci":5,"zaokrouhleni_min":0,"potvrzeno":true}'::jsonb),
-  ('spravce_odkaz_report', '"https://myckacam.nextup.workers.dev/report"'::jsonb)
+  ('spravce_odkaz_report', '"https://myckacam.nextup.workers.dev/report"'::jsonb),
+  ('nocni_klid', '{"od":"20:00","do":"07:00"}'::jsonb)
 on conflict (klic) do nothing;

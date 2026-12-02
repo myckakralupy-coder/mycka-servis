@@ -1,0 +1,211 @@
+// Hledání v celé appce (Michal 2. 12.): jedno pole, výsledky ze servisu (plány, kniha, závady), Denní rutiny,
+// návodů, kontaktů, skladu a nákupu i odkazy na obrazovky. Každý vidí jen oblasti, ke kterým má přístup.
+// Dotaz je v adrese (…/hledat?q=sítko), takže se po návratu z výsledku zpátky ukáže totéž.
+import { h, ikona, prazdne } from '../ui.js';
+import { hlavicka, obrazovka, teckaNarocnosti } from './spolecne.js';
+import { slovaHledani, skoreHledani, textHledani, formatDatum, formatKc, LIMIT_KNIHY, SEKCE } from '../logika.js';
+import { detailUkolu } from './servis.js';
+
+const NA_ZACATKU = 5;   // v každé skupině se napřed ukáže jen pár nejlepších výsledků
+
+// Obrazovky appky: cesta, název, další slova, kdo ji vidí.
+const STRANKY = [
+  ['/', 'Dnes', 'úvod domů přehled počasí provoz posyp', () => true],
+  ['/rutina', 'Denní rutina', 'rutina kontrola odškrtnout', (c) => c.smi('rutina')],
+  ['/rutina/historie', 'Historie rutiny', 'rutina kdo kdy hotová', (c) => c.spravce],
+  ['/servis', 'Servis – K řešení', 'plány termíny po termínu olej motohodiny', (c) => c.smi('servis')],
+  ['/servis/zavady', 'Servis – Závady a úkoly', 'závady úkoly porucha mimo provoz', (c) => c.smi('servis')],
+  ['/servis/kniha', 'Servisní kniha', 'historie záznamy úkony údržba boxy vysavače', (c) => c.smi('servis')],
+  ['/servis/zapsat', 'Zapsat úkon', 'servis zápis hotovo', (c) => c.smi('servis') && !c.nahled && !c.brigada],
+  ['/servis/zavada', 'Nahlásit závadu', 'závada porucha úkol', (c) => c.smi('servis') && !c.nahled],
+  ['/motohodiny', 'Motohodiny', 'odečet počítadla mth', (c) => c.smi('servis') && !c.brigada],
+  ['/dochazka', 'Docházka', 'příchod odchod hodiny směna', (c) => !c.nahled],
+  ['/kalendar', 'Kalendář', 'směny akce plán servisu', (c) => c.smi('kalendar') && !c.brigada],
+  ['/navody', 'Návody', 'jak na to postup fotky', (c) => c.smi('navody') && !c.brigada],
+  ['/kontakty', 'Kontakty', 'telefon servis havárie', (c) => c.smi('navody') && !c.brigada],
+  ['/sklad', 'Nákup a sklad', 'nákupní seznam objednat koupit', (c) => c.smi('sklad') && !c.brigada],
+  ['/sklad/dily', 'Sklad dílů', 'díly zásoba skladem', (c) => c.smi('sklad') && !c.brigada],
+  ['/rim', 'Ředění RIMu', 'nemrzka kanystr sud refraktometr', (c) => c.smi('rutina') && !c.brigada],
+  ['/upozorneni', 'Upozornění z webu', 'firmy klub oznámení', (c) => !c.nahled && !c.brigada],
+  ['/trzby', 'Tržby', 'peníze měsíc', (c) => c.smi('trzby')],
+  ['/trzby/pocitadla', 'Tržby – Počítadla', 'panel odečet bot', (c) => c.smi('trzby')],
+  ['/trzby/naklady', 'Tržby – Náklady', 'výdaje proplatit', (c) => c.smi('trzby')],
+  ['/trzby/rozdeleni', 'Tržby – Rozdělení', 'podíly', (c) => c.smi('trzby')],
+  ['/trzby/vycetka', 'Tržby – Výčetka', 'hotovost mince bankovky', (c) => c.smi('trzby')],
+  ['/trzby/banka', 'Tržby – Banka', 'účet fio zůstatek platby', (c) => c.smi('trzby')],
+  ['/trzby/flotily', 'Tržby – Flotily', 'firmy faktury dluží', (c) => c.smi('trzby')],
+  ['/trzby/srovnani', 'Tržby – Srovnání', 'roky měsíce', (c) => c.smi('trzby')],
+  ['/sprava', 'Správa', 'nastavení lidé přístupy hesla záloha', (c) => c.spravce],
+];
+
+const nacti = (slib) => Promise.resolve().then(slib).catch(() => []);
+
+/** Všechno, v čem se hledá, jako položky { skupina, nazev, text, popis, href | akce, stitek }. */
+async function nactiPolozky(ctx) {
+  const servis = ctx.smi('servis');
+  const [zaznamy, ukoly, navody, kontakty, dily, nakup] = await Promise.all([
+    servis ? nacti(() => ctx.data.zaznamy({ limit: LIMIT_KNIHY })) : [],
+    servis ? nacti(() => ctx.data.ukoly({ vsechny: true })) : [],
+    ctx.smi('navody') && !ctx.brigada ? nacti(() => ctx.data.navody()) : [],
+    ctx.smi('navody') && !ctx.brigada ? nacti(() => ctx.data.kontakty()) : [],
+    ctx.smi('sklad') && !ctx.brigada ? nacti(() => ctx.data.dily()) : [],
+    ctx.smi('sklad') && !ctx.brigada ? nacti(() => ctx.data.nakup()) : [],
+  ]);
+  const mistaNazvy = (ids) => (ids || []).map((m) => ctx.misto(m)).join(' ');
+  const plany = new Map(ctx.zaklad.plany.map((p) => [p.id, p]));
+  const out = [];
+
+  for (const [cesta, nazev, slova, vidi] of STRANKY) {
+    if (vidi(ctx)) out.push({ skupina: 'Obrazovky', nazev, text: slova, href: `#${cesta}`, ikona: '📱' });
+  }
+  if (servis) {
+    for (const m of ctx.zaklad.mista.filter((x) => x.id !== 'mycka')) {
+      out.push({
+        skupina: 'Boxy a vysavače', nazev: `${m.nazev} – celá údržba`, text: 'servisní kniha údržba historie',
+        popis: 'Servisní kniha jen pro tohle místo', href: `#/servis/kniha?misto=${m.id}`, ikona: m.id.startsWith('vys') ? '🌀' : '🚿',
+      });
+    }
+    for (const p of ctx.zaklad.plany.filter((x) => x.aktivni !== false)) {
+      out.push({
+        skupina: 'Plány servisu', nazev: p.nazev, text: `${mistaNazvy(p.mista)} ${p.postup || ''}`,
+        popis: ctx.mistaText(p.mista), tecka: p.narocnost,
+        href: ctx.nahled || ctx.brigada ? '#/servis' : `#/servis/zapsat?plan=${p.id}`,
+        // „sítko box 3“: zápis rovnou s vybraným Boxem 3
+        hrefPro: ctx.nahled || ctx.brigada ? null
+          : (mista) => (p.mista.some((m) => mista.includes(m)) ? `#/servis/zapsat?plan=${p.id}&mista=${p.mista.filter((m) => mista.includes(m)).join(',')}` : null),
+      });
+    }
+    for (const u of ukoly) {
+      const hotovo = u.stav === 'hotovo';
+      out.push({
+        skupina: 'Závady a úkoly', nazev: u.nazev, text: `${mistaNazvy(u.mista)} ${u.popis || ''} ${u.druh === 'ukol' ? 'úkol' : 'závada'}`,
+        popis: [ctx.mistaText(u.mista), formatDatum(u.zalozeno.slice(0, 10), true)].filter(Boolean).join(' · '),
+        stitek: hotovo ? ['zeleny', 'vyřešeno'] : u.urgentni ? ['cerveny', 'urgentní'] : ['oranzovy', 'otevřená'],
+        poradi: hotovo ? 1 : 0,
+        ...(hotovo ? { href: u.mista?.[0] ? `#/servis/kniha?misto=${u.mista[0]}` : '#/servis/kniha' } : { akce: () => detailUkolu(ctx, u) }),
+      });
+    }
+    for (const z of zaznamy) {
+      const nazev = plany.get(z.plan_id)?.nazev || z.nazev || 'Úkon';
+      out.push({
+        skupina: 'Servisní kniha', nazev, text: `${z.nazev || ''} ${mistaNazvy(z.mista)} ${z.poznamka || ''} ${ctx.jmeno(z.provedl)}`,
+        popis: [formatDatum(z.datum, true), ctx.mistaText(z.mista), ctx.jmeno(z.provedl), z.naklady ? formatKc(z.naklady) : null,
+          z.poznamka].filter(Boolean).join(' · '),
+        href: `#/servis/kniha${z.mista?.[0] ? `?misto=${z.mista[0]}` : ''}`,
+      });
+    }
+  }
+  if (ctx.smi('rutina')) {
+    for (const p of ctx.zaklad.rutina.filter((x) => x.aktivni !== false)) {
+      const sekce = SEKCE.find((s) => s.id === p.sekce);
+      out.push({
+        skupina: 'Denní rutina', nazev: p.nazev, text: `${sekce?.nazev || ''} ${p.napoveda || ''} ${p.pro_kazdy_box ? 'box1 box2 box3 box4 box5' : ''}`,
+        popis: [sekce ? `${sekce.ikona} ${sekce.nazev}` : null, p.napoveda].filter(Boolean).join(' · '), href: '#/rutina',
+      });
+    }
+  }
+  for (const n of navody) {
+    out.push({
+      skupina: 'Návody', nazev: n.nazev,
+      text: `${n.obsah?.uvod || ''} ${(n.obsah?.kroky || []).map((k) => k.text).join(' ')}`,
+      popis: n.obsah?.uvod || '', href: n.obsah?.kalkulacka === 'rim' ? '#/rim' : `#/navody/${n.id}`, ikona: '📖',
+    });
+  }
+  for (const k of kontakty) {
+    out.push({
+      skupina: 'Kontakty', nazev: k.nazev, text: `${k.co_resi || ''} ${k.osoba || ''} ${k.poznamka || ''} ${k.telefon || ''} ${k.email || ''}`,
+      popis: [k.co_resi, k.osoba, k.telefon].filter(Boolean).join(' · '), href: '#/kontakty', ikona: '📇',
+      telefon: k.telefon || null,
+    });
+  }
+  for (const d of dily) {
+    out.push({
+      skupina: 'Sklad a nákup', nazev: d.nazev,
+      text: `${d.poznamka || ''} ${(d.nabidky || []).map((x) => `${x.dodavatel || ''} ${x.kod || ''}`).join(' ')} díl sklad`,
+      popis: `skladem ${d.skladem ?? 0} ${d.jednotka || 'ks'}`, href: `#/sklad/dily?dil=${d.id}`, ikona: '📦',
+    });
+  }
+  for (const n of nakup) {
+    const stav = { k_nakupu: 'k nákupu', objednano: 'objednáno', doruceno: 'doručeno' }[n.stav] || n.stav;
+    out.push({
+      skupina: 'Sklad a nákup', nazev: n.nazev, text: `${n.poznamka || ''} nákup ${stav}`,
+      popis: [stav, n.poznamka].filter(Boolean).join(' · '), href: '#/sklad', ikona: '🛒', poradi: n.stav === 'doruceno' ? 1 : 0,
+    });
+  }
+  return out;
+}
+
+const PORADI_SKUPIN = ['Obrazovky', 'Boxy a vysavače', 'Závady a úkoly', 'Plány servisu', 'Denní rutina', 'Servisní kniha',
+  'Návody', 'Kontakty', 'Sklad a nákup'];
+
+function radekVysledku(x, mistaVDotazu = []) {
+  const href = (mistaVDotazu.length && x.hrefPro?.(mistaVDotazu)) || x.href;
+  const obsah = [
+    x.ikona ? h('span', { class: 'hledat-ikona', 'aria-hidden': 'true' }, x.ikona) : null,
+    h('div', { class: 'hlavni' },
+      h('div', { class: 'nazev' }, x.tecka ? teckaNarocnosti(x.tecka) : null, x.nazev),
+      x.popis ? h('div', { class: 'vedlejsi' }, x.popis) : null),
+    x.stitek ? h('span', { class: `stitek ${x.stitek[0]}` }, x.stitek[1]) : null,
+    ikona('sipka', 20),
+  ];
+  const hlavni = x.akce
+    ? h('button', { class: 'radek radek-tl karta-odkaz', type: 'button', onclick: x.akce }, obsah)
+    : h('a', { class: 'radek karta-odkaz', href }, obsah);
+  return h('li', { class: x.telefon ? 's-telefonem' : null }, hlavni,
+    x.telefon ? h('a', { class: 'volat', href: `tel:${x.telefon.replace(/[^\d+]/g, '')}`, 'aria-label': `Zavolat: ${x.nazev}` }, '📞') : null);
+}
+
+export async function obrazovkaHledat(ctx) {
+  const vysledky = h('div', { class: 'hledat-vysledky' });
+  const pole = h('input', {
+    class: 'vstup hledat hledat-velke', type: 'search', placeholder: '🔎 Hledat v celé appce…', 'aria-label': 'Hledat v celé appce',
+    autocomplete: 'off', enterkeyhint: 'search', value: ctx.parametry().get('q') || '',
+  });
+  let polozky = null;
+  const rozbalene = new Set();
+
+  const vykresli = () => {
+    const dotaz = pole.value.trim();
+    try { history.replaceState(null, '', `#/hledat${dotaz ? `?q=${encodeURIComponent(dotaz)}` : ''}`); } catch { /* bez historie */ }
+    if (!dotaz) {
+      vysledky.replaceChildren(h('p', { class: 'tlumene hledat-napoveda' },
+        'Napiš, co hledáš: úkon, box nebo vysavač, závadu, položku rutiny, díl, kontakt, návod nebo obrazovku. ',
+        'Třeba „sítko box 3“, „olej“, „vysavač 2“ nebo „filtr“.'));
+      return;
+    }
+    if (!polozky) { vysledky.replaceChildren(h('p', { class: 'tlumene hledat-napoveda' }, 'Načítám…')); return; }
+    const slova = slovaHledani(dotaz);
+    const mistaVDotazu = ctx.zaklad.mista.filter((m) => slova.includes(textHledani(m.nazev).replace(/ /g, ''))).map((m) => m.id);
+    const nalezene = polozky.map((x) => ({ x, s: skoreHledani(slova, x) })).filter((v) => v.s > 0);
+    if (!nalezene.length) {
+      vysledky.replaceChildren(h('section', { class: 'karta' }, prazdne('🔎', `„${dotaz}“ jsem nikde nenašel. Zkus jiné slovo.`)));
+      return;
+    }
+    const skupiny = PORADI_SKUPIN.map((s) => [s, nalezene.filter((v) => v.x.skupina === s)
+      .sort((a, b) => (a.x.poradi || 0) - (b.x.poradi || 0) || b.s - a.s)]).filter(([, v]) => v.length);
+    vysledky.replaceChildren(...skupiny.flatMap(([skupina, v]) => {
+      const vse = rozbalene.has(skupina) || v.length <= NA_ZACATKU + 1;
+      return [
+        h('h2', { class: 'sekce-titulek' }, `${skupina} (${v.length})`),
+        h('section', { class: 'karta' }, h('ul', { class: 'seznam hledat-seznam' }, (vse ? v : v.slice(0, NA_ZACATKU)).map(({ x }) => radekVysledku(x, mistaVDotazu))),
+          vse ? null : h('button', {
+            class: 'tl svetle plne', type: 'button', style: { marginTop: '10px' },
+            onclick: () => { rozbalene.add(skupina); vykresli(); },
+          }, `Ukázat všech ${v.length}`)),
+      ];
+    }));
+  };
+  pole.addEventListener('input', () => { rozbalene.clear(); vykresli(); });
+  vykresli();
+  nactiPolozky(ctx).then((x) => { polozky = x; vykresli(); });
+  // Pole se zaměří, až je obrazovka vidět (v telefonu se rovnou ukáže klávesnice).
+  setTimeout(() => {
+    if (!pole.isConnected) return;
+    pole.focus({ preventScroll: true });
+    try { pole.setSelectionRange(pole.value.length, pole.value.length); } catch { /* pole bez výběru */ }
+  }, 60);
+
+  return h('div', null,
+    hlavicka(ctx, 'Hledat', { pod: 'v celé appce', zpet: true, bezHledani: true }),
+    obrazovka(h('div', { class: 'hledat-pole' }, pole), vysledky));
+}

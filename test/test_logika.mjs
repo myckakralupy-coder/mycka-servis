@@ -410,5 +410,41 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('stará výčetka s pětikorunami se spočítá celá', vypocetVycetky({ 100: '1', 5: '4', 1: '' }).celkem, 120);
 }
 
+// Hledání v celé appce a servisní kniha po místech (Michal 2. 12.)
+{
+  const { slovaHledani, skoreHledani, zaznamProMisto } = await import('../js/logika.js');
+  const sitko = { nazev: 'Čištění sítka u čerpadla', text: 'Box 3 Michal' };
+  over('„sítko box 3“ najde sítko u Boxu 3', skoreHledani(slovaHledani('sítko box 3'), sitko) > 0, true);
+  over('„box3“ bez mezery taky', skoreHledani(slovaHledani('box3 sitko'), sitko) > 0, true);
+  over('„sítko box 4“ ho nenajde', skoreHledani(slovaHledani('sítko box 4'), sitko), 0);
+  over('„vysavač 2“ nenajde „Vysavače 1, 2“ bez názvů míst', skoreHledani(slovaHledani('vysavač 2'), { nazev: 'Praní filtru', text: 'Vysavače 1, 2' }), 0);
+  over('…s názvy míst ano', skoreHledani(slovaHledani('vysavač 2'), { nazev: 'Praní filtru', text: 'Vysavač 1 Vysavač 2' }) > 0, true);
+  over('shoda v názvu má přednost', skoreHledani(slovaHledani('olej'), { nazev: 'Výměna oleje' }) > skoreHledani(slovaHledani('olej'), { nazev: 'Servis', text: 'olej' }), true);
+  over('prázdný dotaz nic nenajde', skoreHledani(slovaHledani('  '), sitko), 0);
+  const z = { mista: ['box1', 'box3'] };
+  over('kniha: konkrétní box', [zaznamProMisto(z, 'box3'), zaznamProMisto(z, 'box2'), zaznamProMisto(z, 'box'), zaznamProMisto(z, 'vys'), zaznamProMisto(z, 'vse')],
+    [true, false, true, false, true]);
+  over('kniha: konkrétní vysavač', [zaznamProMisto({ mista: ['vys1', 'vys2'] }, 'vys2'), zaznamProMisto({ mista: ['vys1'] }, 'vys2')], [true, false]);
+}
+
+// Denní rutina: tlak pěny a oplachu jako dva řádky (Michal 2. 12.)
+{
+  const ids = polozkyDne({ polozky: RUTINA, dnes: '2026-12-03', zimniProvoz: false }).filter((p) => p.misto_id === 'box4').map((p) => p.polozka.id);
+  over('čtvrtek: Box 4 má tlak pěny i oplachu zvlášť', ['tlak_pena', 'tlak_oplach'].every((id) => ids.includes(id)) && !ids.includes('tlak'), true);
+  over('pěna 140, oplach 117–130', [RUTINA.find((r) => r.id === 'tlak_pena').napoveda, RUTINA.find((r) => r.id === 'tlak_oplach').napoveda],
+    ['Pěna 140 bar', 'Oplach 117–130 bar']);
+  over('středa: tlak se neměří', polozkyDne({ polozky: RUTINA, dnes: '2026-12-02', zimniProvoz: false }).some((p) => p.polozka.id.startsWith('tlak')), false);
+}
+
+// Co se nestihlo předchozí den (Michal 2. 12.)
+{
+  const { nestihnuteZDne } = await import('../js/logika.js');
+  const zapisy = [{ polozka_id: 'kose', misto_id: 'mycka' }, { polozka_id: 'snek', misto_id: 'box1' }];
+  over('nestihnuté z uloženého seznamu dne', nestihnuteZDne({ denZaznam: { polozky: ['kose|mycka', 'snek|box1', 'snek|box3', 'panel|mycka'] }, zapisy }),
+    ['snek|box3', 'panel|mycka']);
+  over('bez uloženého seznamu podle výchozích položek', nestihnuteZDne({ zapisy, vychozi: ['kose|mycka', 'olej|box2'] }), ['olej|box2']);
+  over('i problém se počítá jako odkliknuté', nestihnuteZDne({ denZaznam: { polozky: ['kose|mycka'] }, zapisy: [{ polozka_id: 'kose', misto_id: 'mycka', vysledek: 'problem' }] }), []);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

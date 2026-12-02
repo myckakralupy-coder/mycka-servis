@@ -107,13 +107,25 @@ export const RUTINA = [
   r('funkce', 'boxy', 'Funkce pistolí', 20, {
     napoveda: 'Červená pistole, pěna, RIM', pro_kazdy_box: true, moznosti: ['Červená pistole', 'Pěna', 'RIM'],
   }),
+  // Tlak pěny a oplachu (Michal 2. 12.): dva řádky, každý se odškrtává zvlášť. Stará společná položka zůstává
+  // vypnutá, aby v historii rutiny šly dohledat dřívější dny.
   r('tlak', 'boxy', 'Tlak pěna / oplach', 21, {
     napoveda: 'Pěna 130–140 bar, oplach 117–130 bar',
     napoveda_mista: { box4: 'Pěna 130–135 bar, oplach 125–130 bar ⚠️ Box 4 má užší rozsah' },
-    pro_kazdy_box: true, dny: [1, 2, 4, 5], moznosti: ['Pěna', 'Oplach'], jednotka: 'bar',
+    pro_kazdy_box: true, dny: [1, 2, 4, 5], moznosti: ['Pěna', 'Oplach'], jednotka: 'bar', aktivni: false,
   }),
-  r('olej', 'boxy', 'Hladina oleje', 22, { pro_kazdy_box: true }),
-  r('snek', 'boxy', 'Šneky se točí, padá prášek', 23, { pro_kazdy_box: true }),
+  r('tlak_pena', 'boxy', 'Test tlaku pěny', 21, {
+    napoveda: 'Pěna 140 bar',
+    napoveda_mista: { box4: 'Pěna 130–135 bar ⚠️ Box 4 má užší rozsah' },
+    pro_kazdy_box: true, dny: [1, 2, 4, 5], jednotka: 'bar',
+  }),
+  r('tlak_oplach', 'boxy', 'Test tlaku oplachu', 22, {
+    napoveda: 'Oplach 117–130 bar',
+    napoveda_mista: { box4: 'Oplach 125–130 bar ⚠️ Box 4 má užší rozsah' },
+    pro_kazdy_box: true, dny: [1, 2, 4, 5], jednotka: 'bar',
+  }),
+  r('olej', 'boxy', 'Hladina oleje', 23, { pro_kazdy_box: true }),
+  r('snek', 'boxy', 'Šneky se točí, padá prášek', 24, { pro_kazdy_box: true }),
   r('rim', 'technika', 'Tlak RIMu', 30, {
     napoveda: '5,8–6,5 bar bez zmáčknuté pistole, 4,3–4,8 bar se zmáčknutou. ⚠️ Ve vypnutém stavu nesmí kapalina padat z hadice zpět do barelu – hrozí zadření čerpadla!',
     jednotka: 'bar',

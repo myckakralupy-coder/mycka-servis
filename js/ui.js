@@ -43,6 +43,7 @@ const CESTY = {
   zpet: '<path d="m15 18-6-6 6-6"/>',
   sipka: '<path d="m9 18 6-6-6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  hledat: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/>',
   foto: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   odhlasit: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
   trzby: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',

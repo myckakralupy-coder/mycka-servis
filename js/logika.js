@@ -259,6 +259,16 @@ export function zimaUzDnes({ polozky = [], denZaznam = null, zapisy = [] } = {})
     || zapisy.some((z) => zimni.has(z.polozka_id));
 }
 
+/**
+ * Co se v rutině předchozího dne nestihlo (Michal 2. 12.): klíče „polozka|misto“ ze seznamu toho dne, které nikdo
+ * neodklikl. Seznam dne je uložený (rutina_den); bez něj se vezme `vychozi` (položky, které do dne patřily podle plánu).
+ */
+export function nestihnuteZDne({ denZaznam = null, zapisy = [], vychozi = [] } = {}) {
+  const hotove = new Set(zapisy.map((z) => `${z.polozka_id}|${z.misto_id}`));
+  const seznam = denZaznam?.polozky?.length ? denZaznam.polozky : vychozi;
+  return [...new Set(seznam)].filter((k) => !hotove.has(k));
+}
+
 export function postupRutiny(polozky, zapisy) {
   const podle = new Map(zapisy.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
   let hotovo = 0;
@@ -765,6 +775,43 @@ export function doplnitDil(d) {
 
 /** Text pro hledání: bez diakritiky a malými písmeny („Čištění“ najde i „cisteni“). */
 export const bezDiakritiky = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// ---------- Hledání v celé appce (Michal 2. 12.) ----------
+// Servisní kniha se načítá celá (stovky řádků), aby šla vyfiltrovat celá údržba jednoho boxu nebo vysavače.
+export const LIMIT_KNIHY = 1000;
+
+/** Text, ve kterém se hledá: bez diakritiky, „Box 3“ = „box3“, „Vysavač 2“ = „vysavac2“. */
+export const textHledani = (s) => bezDiakritiky(s).replace(/([a-z])\s+(\d)/g, '$1$2').replace(/\s+/g, ' ');
+
+/** Slova dotazu bez koncovek (od 5 písmen), ať „sítko“ najde i „sítka“ a „výměna“ i „výměny“. */
+export function slovaHledani(dotaz) {
+  return textHledani(dotaz).split(/[\s,.;:/()–-]+/).filter(Boolean)
+    .map((w) => (w.length >= 5 ? w.replace(/[aeiouy]+$/, '') : w));
+}
+
+/**
+ * Odpovídá položka dotazu? Vrací skóre (0 = ne): každé slovo dotazu musí být v textu;
+ * víc bodů, když jsou slova přímo v názvu a když jimi začíná slovo názvu.
+ */
+export function skoreHledani(slova, { nazev = '', text = '' }) {
+  if (!slova.length) return 0;
+  const n = textHledani(nazev);
+  const vse = `${n} ${textHledani(text)}`;
+  if (!slova.every((w) => vse.includes(w))) return 0;
+  let skore = 1;
+  for (const w of slova) {
+    if (n.includes(w)) skore += 2;
+    if (n.startsWith(w) || n.includes(` ${w}`)) skore += 1;
+  }
+  return skore;
+}
+
+/** Záznam servisní knihy patří k místu: 'vse', druh ('box', 'vys', 'mycka') nebo konkrétní místo ('box3', 'vys2'). */
+export function zaznamProMisto(z, misto) {
+  if (!misto || misto === 'vse') return true;
+  const mista = z.mista || [];
+  return /\d$/.test(misto) ? mista.includes(misto) : mista.some((m) => m.startsWith(misto));
+}
 
 // ---------- Kalendář: směny, akce a servis ----------
 const minutyCasu = (t) => (t ? Number(String(t).slice(0, 2)) * 60 + Number(String(t).slice(3, 5)) : null);

@@ -8,7 +8,7 @@ import { vypnout as vypnoutOznameni } from './oznameni.js';
 import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
-  skoncilPristup, datumPristupu, smiOblast, bezHesla,
+  skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -862,7 +862,7 @@ function supabaseData({ url, klic }) {
     const dnes = dnesISO();
     const vysledky = await Promise.allSettled([
       d.zaklad(), d.posledni(), d.odecty({ od: pridejDny(dnes, -400) }), d.ukoly(), d.ukoly({ vsechny: true }),
-      d.zaznamy({ limit: 120 }), d.zaznamyOd(pridejDny(dnes, -62), dnes),
+      d.zaznamy({ limit: LIMIT_KNIHY }), d.zaznamyOd(pridejDny(dnes, -62), dnes),
       d.rutina(dnes), d.rutinaDen(dnes), d.rutinaOd(pridejDny(dnes, -31), dnes), d.rutinaDny(pridejDny(dnes, -62), dnes),
       d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
