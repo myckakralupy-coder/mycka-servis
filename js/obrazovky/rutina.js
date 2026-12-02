@@ -7,6 +7,9 @@ import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
 
 const MALA_SEKCE = 3; // sekce s nejvýš tolika položkami se nesbalují
+// Položky Boxů, které se odškrtávají v jednom řádku pro všechny boxy vedle sebe (Michal 2. 12.: hladina oleje).
+// Zápisy zůstávají po boxech (olej|box1 …), mění se jen zobrazení.
+const V_RADE = new Set(['olej']);
 const pocetPolozek = (n) => `${n} ${n === 1 ? 'položka' : n >= 2 && n <= 4 ? 'položky' : 'položek'}`;
 const nestihlo = (n) => (n === 1 ? 'nestihla' : n >= 2 && n <= 4 ? 'nestihly' : 'nestihlo');
 
@@ -127,6 +130,55 @@ export async function obrazovkaRutina(ctx) {
     return el;
   }
 
+  /** Jedna položka pro všechny boxy vedle sebe: u každého boxu ✓ a ! (na telefonu nad sebou, na počítači vedle sebe). */
+  function radekProBoxy(polozkyRadku) {
+    const prvni = polozkyRadku[0];
+    const el = h('div', { class: 'polozka polozka-boxy' });
+    const vykresli = () => {
+      const hotove = polozkyRadku.filter((p) => zapisy.has(p.klic));
+      const problemy = hotove.filter((p) => zapisy.get(p.klic).vysledek === 'problem');
+      const vceraBoxy = polozkyRadku.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic));
+      const vse = hotove.length === polozkyRadku.length;
+      el.className = `polozka polozka-boxy${vse ? (problemy.length ? ' problem' : ' ok') : ''}${vceraBoxy.length ? ' vcera' : ''}`;
+      const ok = hotove.filter((p) => zapisy.get(p.klic).vysledek === 'ok').map((p) => zapisy.get(p.klic));
+      el.replaceChildren(
+        h('div', { class: 'text' },
+          h('div', { class: 'nazev' }, prvni.polozka.nazev, h('span', { class: 'boxy-pocet' }, `${hotove.length}/${polozkyRadku.length}`)),
+          vceraBoxy.length ? h('div', { class: 'vcera-stitek' }, `⏰ včera se nestihlo: ${vceraBoxy.map((p) => ctx.misto(p.misto_id)).join(', ')}`) : null,
+          prvni.polozka.napoveda ? h('div', { class: 'napoveda' }, prvni.polozka.napoveda) : null,
+          ok.length ? h('div', { class: 'podpis ok' }, '✓ ', souhrnLidi(ok).map((x, i) => [i ? ', ' : '', h('b', null, ctx.jmeno(x.zapsal)),
+            ` v ${formatCas(x.od)}${formatCas(x.do) !== formatCas(x.od) ? `–${formatCas(x.do)}` : ''}`])) : null,
+          problemy.map((p) => {
+            const z = zapisy.get(p.klic);
+            return h('div', { class: 'podpis problem' }, '⚠️ ', h('b', null, ctx.misto(p.misto_id)),
+              ` · ${ctx.jmeno(z.zapsal)} ${casOdkliku(z)}${z.poznamka ? ` · ${z.poznamka}` : ''}`);
+          })),
+        h('div', { class: 'boxy-volby' }, polozkyRadku.map((p) => {
+          const z = zapisy.get(p.klic);
+          const box = ctx.misto(p.misto_id);
+          return h('div', {
+            class: `box-volba${z ? ` ${z.vysledek}` : ''}${vcerejsi.has(p.klic) && !z ? ' vcera' : ''}`,
+            title: z ? `${box}: ${ctx.jmeno(z.zapsal)} ${casOdkliku(z)}` : box,
+          },
+          h('div', { class: 'box-cislo' }, box),
+          h('div', { class: 'volba' },
+            h('button', {
+              class: `ano ${z?.vysledek === 'ok' ? 'zapnuto' : ''}`, 'aria-label': `${box} – ${p.polozka.nazev}: v pořádku`,
+              'aria-pressed': String(z?.vysledek === 'ok'),
+              onclick: () => (z?.vysledek === 'ok' ? zrus(p) : oznac(p, 'ok')),
+            }, '✓'),
+            h('button', {
+              class: `ne ${z?.vysledek === 'problem' ? 'zapnuto' : ''}`, 'aria-label': `${box} – ${p.polozka.nazev}: problém`,
+              'aria-pressed': String(z?.vysledek === 'problem'),
+              onclick: () => problem(p),
+            }, '!')));
+        })));
+    };
+    el.vykresli = vykresli;
+    vykresli();
+    return el;
+  }
+
   const radky = new Map();
   async function oznac(p, vysledek, navic = {}) {
     const predtim = zapisy.get(p.klic);
@@ -233,10 +285,19 @@ export async function obrazovkaRutina(ctx) {
     const obsah = h('div', { class: 'sekce-obsah' });
     const pocitadlaBoxu = [];
     let posledniBox = null;
-    for (const p of vSekci) {
+    // Položky pro všechny boxy v jednom řádku (hladina oleje) jsou nahoře, pod nimi zbytek po boxech.
+    const vRade = sekce.id === 'boxy' ? vSekci.filter((p) => V_RADE.has(p.polozka.id)) : [];
+    for (const id of new Set(vRade.map((p) => p.polozka.id))) {
+      const polozkyRadku = vRade.filter((p) => p.polozka.id === id).sort((a, b) => a.misto_id.localeCompare(b.misto_id));
+      const r = radekProBoxy(polozkyRadku);
+      polozkyRadku.forEach((p) => radky.set(p.klic, r));
+      obsah.append(r);
+    }
+    const poBoxech = vSekci.filter((p) => !vRade.includes(p));
+    for (const p of poBoxech) {
       if (sekce.id === 'boxy' && p.misto_id !== posledniBox) {
         posledniBox = p.misto_id;
-        const vBoxu = vSekci.filter((x) => x.misto_id === p.misto_id);
+        const vBoxu = poBoxech.filter((x) => x.misto_id === p.misto_id);
         const pb = h('span');
         pocitadlaBoxu.push(() => {
           const hotovo = vBoxu.filter((x) => zapisy.has(x.klic)).length;
