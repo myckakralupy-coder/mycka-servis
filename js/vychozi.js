@@ -127,7 +127,7 @@ export const RUTINA = [
   r('olej', 'boxy', 'Hladina oleje', 23, { pro_kazdy_box: true }),
   r('snek', 'boxy', 'Šneky se točí, padá prášek', 24, { pro_kazdy_box: true }),
   r('rim', 'technika', 'Tlak RIMu', 30, {
-    napoveda: '5,8–6,5 bar bez zmáčknuté pistole, 4,3–4,8 bar se zmáčknutou. ⚠️ Ve vypnutém stavu nesmí kapalina padat z hadice zpět do barelu – hrozí zadření čerpadla!',
+    napoveda: '5,8 bar bez zmáčknuté pistole, 4,3–4,8 bar se zmáčknutou. ⚠️ Ve vypnutém stavu nesmí kapalina padat z hadice zpět do barelu – hrozí zadření čerpadla!',
     jednotka: 'bar',
   }),
   r('voda', 'technika', 'Tlak vody na přívodu', 31, {

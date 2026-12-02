@@ -45,7 +45,7 @@ insert into public.rutina_polozka (id, sekce, nazev, poradi, napoveda, napoveda_
   ('tlak_oplach', 'boxy', 'Test tlaku oplachu', 22, 'Oplach 117–130 bar', '{"box4":"Oplach 125–130 bar ⚠️ Box 4 má užší rozsah"}'::jsonb, true, array[1, 2, 4, 5]::int[], false, null, 'bar', true),
   ('olej', 'boxy', 'Hladina oleje', 23, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
   ('snek', 'boxy', 'Šneky se točí, padá prášek', 24, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
-  ('rim', 'technika', 'Tlak RIMu', 30, '5,8–6,5 bar bez zmáčknuté pistole, 4,3–4,8 bar se zmáčknutou. ⚠️ Ve vypnutém stavu nesmí kapalina padat z hadice zpět do barelu – hrozí zadření čerpadla!', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, 'bar', true),
+  ('rim', 'technika', 'Tlak RIMu', 30, '5,8 bar bez zmáčknuté pistole, 4,3–4,8 bar se zmáčknutou. ⚠️ Ve vypnutém stavu nesmí kapalina padat z hadice zpět do barelu – hrozí zadření čerpadla!', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, 'bar', true),
   ('voda', 'technika', 'Tlak vody na přívodu', 31, 'Při mytí nesmí pod 1,5 bar. Jinak vyčistit filtr na vstupu a u vodoměru.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, 'bar', true),
   ('tepla', 'technika', 'Teplota teplé vody', 32, '41–50 °C', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, '°C', true),
   ('osmoza_displej', 'technika', 'Svítí displej osmózy', 33, 'Když nesvítí, často hoří pojistka.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
