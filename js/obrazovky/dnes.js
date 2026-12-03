@@ -5,7 +5,7 @@ import { kartaZapisniku } from './zapisnik.js';
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
-  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne, odDne, textOdkladu,
+  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne, odDne, textOdkladu, prahyServisu,
 } from '../logika.js';
 import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
@@ -21,10 +21,7 @@ import { kartaInstalace } from '../instalace.js';
 
 export async function nactiStavy(ctx) {
   const [posledni, odecty] = await Promise.all([ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) })]);
-  const stavy = stavyPlanu({
-    plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes,
-    bliziSeDni: Number(ctx.zaklad.nastaveni.blizi_se_dni ?? 7),
-  });
+  const stavy = stavyPlanu({ plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes, ...prahyServisu(ctx.zaklad.nastaveni) });
   return { stavy, odecty, posledni };
 }
 
@@ -119,6 +116,11 @@ export async function obrazovkaDnes(ctx) {
       h('div', { class: 'hlavni' }, h('h2', null, '🔧 K řešení',
         skupiny.length + urgentni.length ? h('span', { class: 'stitek' }, String(skupiny.length + urgentni.length)) : null)),
       h('a', { class: 'tl text', href: '#/servis' }, 'Vše', ikona('sipka', 20))),
+    // správce vidí, s jakým předstihem se servis ukazuje, a může to změnit (Michal 3. 12.)
+    ctx.spravce ? h('a', { class: 'predstih-odkaz', href: '#/sprava/nastaveni' }, (() => {
+      const p = prahyServisu(ctx.zaklad.nastaveni);
+      return `⚙️ ukazuje se ${p.bliziSeDni} ${p.bliziSeDni === 1 ? 'den' : p.bliziSeDni < 5 ? 'dny' : 'dní'}${p.bliziSeMth != null ? ` / ${p.bliziSeMth} mth` : ''} dopředu`;
+    })()) : null,
     // Všechny servisy na řadě (po termínu a do týdne) v rolovacím seznamu, urgentní úkoly navrchu.
     skupiny.length || urgentni.length ? h('div', { class: 'rolovaci' }, h('ul', { class: 'seznam' },
       urgentni.map((u) => h('li', null, h('a', { class: 'radek karta-odkaz', href: '#/servis/zavady' },

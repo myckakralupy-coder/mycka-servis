@@ -7,7 +7,7 @@ import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny,
 import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
 import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
 import { trendTeploty } from '../js/logika.js';
-import { stavyPlanu, zbyvaMthText, textOdkladu } from '../js/logika.js';
+import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
 
 let chyb = 0;
@@ -543,6 +543,22 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('po termínu v motohodinách', zbyvaMthText({ plan: { typ: 'mth' }, zbyvaMth: -80 }), '80 mth po termínu');
   over('plán na dny motohodiny nemá', zbyvaMthText(vys1), '');
   over('odklad o den', textOdkladu({ odlozeno: { dni: 1 } }), 'odloženo o 1 den');
+}
+
+
+// ---------- Předstih servisu v K řešení (dny i motohodiny dopředu) ----------
+{
+  over('výchozí předstih', prahyServisu({}), { bliziSeDni: 7, bliziSeMth: null });
+  over('nastavený předstih', prahyServisu({ blizi_se_dni: '14', blizi_se_mth: 50 }), { bliziSeDni: 14, bliziSeMth: 50 });
+  over('nesmysl = výchozí, motohodiny podle dní', prahyServisu({ blizi_se_dni: 'x', blizi_se_mth: '' }), { bliziSeDni: 7, bliziSeMth: null });
+  const plany = [{ id: 'olej', typ: 'mth', interval_hodnota: 450, mista: ['box1', 'box2'] }];
+  const odecty = [{ misto_id: 'box1', datum: '2026-11-23', mth: 1300 }, { misto_id: 'box1', datum: '2026-12-03', mth: 1400 },
+    { misto_id: 'box2', datum: '2026-11-23', mth: 1300 }, { misto_id: 'box2', datum: '2026-12-03', mth: 1400 }];
+  const posledni = [{ plan_id: 'olej', misto_id: 'box1', datum: '2026-11-01', mth: 1000 }, { plan_id: 'olej', misto_id: 'box2', datum: '2026-11-01', mth: 900 }];
+  const st = (p) => stavyPlanu({ plany, posledni, odecty, dnes: '2026-12-03', ...p }).map((s) => [s.misto_id, s.zbyvaMth, s.stav]);
+  over('podle motohodin: 50 zbývá → blíží se (práh 60)', st({ bliziSeDni: 1, bliziSeMth: 60 }), [['box1', 50, 'blizi_se'], ['box2', -50, 'po_terminu']]);
+  over('podle motohodin: práh 30 → ještě v pořádku', st({ bliziSeDni: 30, bliziSeMth: 30 })[0], ['box1', 50, 'ok']);
+  over('bez prahu motohodin podle dní (odhad z tempa)', st({ bliziSeDni: 7 })[0], ['box1', 50, 'blizi_se']);
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

@@ -657,6 +657,30 @@ function ukazKlicBota(klic) {
   });
 }
 
+/** Volba předstihu: rychlé volby a vlastní číslo (u motohodin i „podle dní“ = null). Ukládá se hned. */
+function predstih({ hodnota, predvolby, jednotka, max, podleDni = false, ulozit }) {
+  const vstup = h('input', { class: 'vstup', type: 'number', inputmode: 'numeric', min: '0', max: String(max), value: hodnota ?? '',
+    placeholder: podleDni ? 'podle dní' : '', style: { maxWidth: '130px' }, 'aria-label': `Vlastní počet (${jednotka})` });
+  const tlacitka = h('div', { class: 'vyber' });
+  const vykresli = () => {
+    const v = vstup.value === '' ? null : Number(vstup.value);
+    const popisek = (x) => `${x} ${jednotka === 'dní' ? (x === 1 ? 'den' : x >= 2 && x <= 4 ? 'dny' : 'dní') : jednotka}`;
+    tlacitka.replaceChildren(...[...(podleDni ? [[null, 'Podle dní']] : []), ...predvolby.map((x) => [x, popisek(x)])].map(([x, popis]) =>
+      h('button', { type: 'button', class: v === x ? 'zapnuto' : '', 'aria-pressed': String(v === x), onclick: () => { vstup.value = x ?? ''; uloz(); } }, popis)));
+  };
+  const uloz = () => {
+    const v = vstup.value === '' ? null : Math.round(Number(vstup.value));
+    if (v == null && !podleDni) { toast('Zadej počet.', 'chyba'); return; }
+    if (v != null && !(v >= 0 && v <= max)) { toast(`Zadej 0 až ${max}.`, 'chyba'); return; }
+    ulozit(v);
+    vykresli();
+  };
+  vstup.addEventListener('change', uloz);
+  vykresli();
+  return h('div', null, tlacitka,
+    h('div', { class: 'radek-vstup', style: { marginTop: '8px' } }, h('span', { class: 'jednotka' }, 'nebo'), vstup, h('span', { class: 'jednotka' }, jednotka)));
+}
+
 function nastaveni(ctx) {
   const n = ctx.zaklad.nastaveni;
   const { obed_placeny: _bezObeda, ...v } = { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: false, ...(n.vyplata || {}) };
@@ -691,8 +715,11 @@ function nastaveni(ctx) {
   klidOd.addEventListener('change', ulozKlid);
   klidDo.addEventListener('change', ulozKlid);
   ukazKlid();
-  const blizi = vyber([[3, '3 dny'], [7, '7 dní'], [14, '14 dní']], { vybrane: [Number(n.blizi_se_dni ?? 7)], jednaJedina: true });
-  blizi.uzel.addEventListener('change', () => ulozit('blizi_se_dni', blizi.hodnoty()[0]));
+  // S jakým předstihem se servis ukáže v K řešení na úvodu i v Servisu (Michal 3. 12.: dny i motohodiny dopředu)
+  const predstihDni = predstih({ hodnota: n.blizi_se_dni ?? 7, predvolby: [3, 7, 14, 30], jednotka: 'dní', max: 365,
+    ulozit: (x) => ulozit('blizi_se_dni', x) });
+  const predstihMth = predstih({ hodnota: n.blizi_se_mth ?? null, predvolby: [25, 50, 100, 200], jednotka: 'mth', max: 100000, podleDni: true,
+    ulozit: (x) => ulozit('blizi_se_mth', x) });
   const limit = vyber([[6, '6 h'], [7, '7 h'], [8, '8 h'], [9, '9 h'], [10, '10 h']],
     { vybrane: [Number(n.limit_hodin_den ?? 8)], jednaJedina: true });
   limit.uzel.addEventListener('change', () => ulozit('limit_hodin_den', limit.hodnoty()[0]));
@@ -737,7 +764,11 @@ function nastaveni(ctx) {
           'V noci nevyskočí hláška o sněhu, posypu ani o závadě od zákazníka a telefon nezavibruje. '
           + 'Karty na úvodu svítí dál potichu a hláška se ukáže ráno, když bude pořád potřeba.')),
       h('div', { class: 'oddelovac' }),
-      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Upozornit na servis dopředu'), blizi.uzel),
+      h('div', { class: 'pole predstih' }, h('div', { class: 'label' }, 'Servis v K řešení (i na úvodu) – kolik dopředu'),
+        h('div', { class: 'predstih-nadpis' }, 'Úkony na dny'), predstihDni,
+        h('div', { class: 'predstih-nadpis' }, 'Úkony na motohodiny (olej, trysky, osmóza…)'), predstihMth,
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+          '„Podle dní“ = podle odhadu, za kolik dní motohodiny dojdou (stejně jako u úkonů na dny). Po termínu se úkon ukáže vždycky.')),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Dny odečtu motohodin (připomínka)'), odecet.uzel),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Denní limit hodin – všichni zaměstnanci dohromady'), limit.uzel,
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },

@@ -1531,3 +1531,6 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 /* ---------- Tržby: obousměrně s Google tabulkami (Michal 3. 12.) ---------- */
 .trzby-obousmerne { font-size: .88rem; color: var(--zelena); font-weight: 600; margin: 8px 0 0; }
 .trzby-obousmerne.vypnuto { color: var(--oranzova); font-weight: 500; }
+/* předstih servisu v K řešení (Michal 3. 12.) */
+.predstih-nadpis { font-weight: 600; font-size: .9rem; margin: 10px 0 6px; color: var(--text2); }
+.predstih-odkaz { display: block; font-size: .82rem; color: var(--text2); margin: -2px 0 8px; text-decoration: none; }

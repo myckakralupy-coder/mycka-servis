@@ -5,7 +5,7 @@ import { h, panel, potvrd, toast, vyber, nahrad } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky, stitekStavu, teckaNarocnosti } from './spolecne.js';
 import {
   dnyTydne, kalendarDni, hotovyServis, formatRozsah, minutySmeny, stavyPlanu, pridejDny, formatDatum, nazevDne, dnesISO,
-  formatZbyva, terminMth, okamzikVPraze, narocnost, smiNarocnost, rozplanujServis,
+  formatZbyva, terminMth, okamzikVPraze, narocnost, smiNarocnost, rozplanujServis, prahyServisu,
 } from '../logika.js';
 
 const BARVY = ['#d0202e', '#1d4ed8', '#15803d', '#b45309', '#7c3aed', '#0e7490', '#be185d', '#4d7c0f'];
@@ -38,9 +38,7 @@ async function nactiKalendar(ctx, dny) {
     ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) }),
     od <= ctx.dnes ? ctx.data.zaznamyOd(od, do_ < ctx.dnes ? do_ : ctx.dnes) : [],
   ]);
-  const stavy = stavyPlanu({
-    plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes, bliziSeDni: Number(ctx.zaklad.nastaveni.blizi_se_dni ?? 7),
-  });
+  const stavy = stavyPlanu({ plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes, ...prahyServisu(ctx.zaklad.nastaveni) });
   return { smeny, akce, posledni, stavy, zaznamy };
 }
 
@@ -300,7 +298,7 @@ async function formularAkce(ctx, { akce = null, den = ctx.dnes, servis = false, 
   if (jeServis) {
     try {
       const [posledni, odecty] = await Promise.all([ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) })]);
-      stavy = stavyPlanu({ plany, posledni, odecty, dnes: ctx.dnes, bliziSeDni: Number(ctx.zaklad.nastaveni.blizi_se_dni ?? 7) });
+      stavy = stavyPlanu({ plany, posledni, odecty, dnes: ctx.dnes, ...prahyServisu(ctx.zaklad.nastaveni) });
     } catch { /* bez stavů se plány jen neseřadí */ }
   }
   const nejdriv = (p) => stavy.filter((s) => s.plan.id === p.id && s.zbyvaDni != null).reduce((m, s) => Math.min(m, s.zbyvaDni), Infinity);
@@ -400,9 +398,7 @@ export async function rozplanovatServis(ctx) {
       ctx.data.akce(pridejDny(ctx.dnes, -60), pridejDny(ctx.dnes, 180)),
       ctx.data.smeny(ctx.dnes, pridejDny(ctx.dnes, HORIZONT_ROZPLANOVANI + 2)),
     ]);
-    const stavy = stavyPlanu({
-      plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes, bliziSeDni: Number(ctx.zaklad.nastaveni.blizi_se_dni ?? 7),
-    });
+    const stavy = stavyPlanu({ plany: ctx.zaklad.plany, posledni, odecty, dnes: ctx.dnes, ...prahyServisu(ctx.zaklad.nastaveni) });
     vysledek = rozplanujServis({
       stavy, smeny, osoby: ctx.zaklad.osoby, akce, posledni, dnes: ctx.dnes, horizont: HORIZONT_ROZPLANOVANI,
     });

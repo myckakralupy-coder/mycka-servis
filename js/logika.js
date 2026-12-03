@@ -106,7 +106,7 @@ export function neobvyklyOdecet(rada, datum, mth) {
  * @param posledni  řádky pohledu plan_posledni {plan_id, misto_id, datum, mth}
  * @param odecty    řádky tabulky odecet {misto_id, datum, mth}
  */
-export function stavyPlanu({ plany, posledni, odecty, dnes, bliziSeDni = 7 }) {
+export function stavyPlanu({ plany, posledni, odecty, dnes, bliziSeDni = 7, bliziSeMth = null }) {
   const rady = radyOdectu(odecty);
   const posl = new Map(posledni.map((p) => [`${p.plan_id}|${p.misto_id}`, p]));
   const vysledek = [];
@@ -151,7 +151,10 @@ export function stavyPlanu({ plany, posledni, odecty, dnes, bliziSeDni = 7 }) {
           if (s.zbyvaMth <= 0) s.zbyvaDni = Math.min(s.zbyvaDni ?? -1, -1);
         }
       }
-      if (s.zbyvaDni != null && s.stav === 'ok') {
+      if (plan.typ === 'mth' && bliziSeMth != null && s.zbyvaMth != null && s.stav === 'ok') {
+        // Michal 3. 12.: úkony na motohodiny se ukážou X motohodin dopředu (po termínu i podle odhadu z tempa)
+        s.stav = s.zbyvaMth <= 0 || (s.zbyvaDni != null && s.zbyvaDni < 0) ? 'po_terminu' : s.zbyvaMth <= bliziSeMth ? 'blizi_se' : 'ok';
+      } else if (s.zbyvaDni != null && s.stav === 'ok') {
         s.stav = s.zbyvaDni < 0 ? 'po_terminu' : s.zbyvaDni <= bliziSeDni ? 'blizi_se' : 'ok';
       }
       vysledek.push(s);
@@ -175,6 +178,19 @@ export function terminMth(s) {
   const cil = Number(s.mthTed) + z;
   // „další při“: počítadlo, při kterém je úkon na řadě příště (ne stav při posledním úkonu).
   return `další při ${mth(cil)} (${z >= 0 ? `zbývá ${mth(z)}` : `${mth(-z)} po termínu`})`;
+}
+
+/**
+ * S jakým předstihem se servis ukáže v K řešení (na úvodu i v Servisu) – z nastavení správce:
+ * úkony na dny X dní dopředu (výchozí 7), úkony na motohodiny X motohodin dopředu (bez nastavení podle odhadu dní).
+ */
+export function prahyServisu(nastaveni = {}) {
+  const dni = Number(nastaveni.blizi_se_dni ?? 7);
+  const mth = nastaveni.blizi_se_mth == null || nastaveni.blizi_se_mth === '' ? null : Number(nastaveni.blizi_se_mth);
+  return {
+    bliziSeDni: Number.isFinite(dni) ? Math.min(Math.max(Math.round(dni), 0), 365) : 7,
+    bliziSeMth: mth != null && Number.isFinite(mth) ? Math.min(Math.max(Math.round(mth), 0), 100000) : null,
+  };
 }
 
 /** Zbývající motohodiny krátce: „zbývá 340 mth“ / „80 mth po termínu“ (jen plány na motohodiny). */
