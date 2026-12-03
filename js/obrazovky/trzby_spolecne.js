@@ -1,5 +1,6 @@
 // Společné kousky záložky Tržby (jen správce): formáty, přepínání sekcí a propisování do Google tabulek.
-// Appka je zdroj čísel; do Google posílá měsíc (výčetka + náklady), rozdělení a srovnání let, a zvlášť odvozy do banky.
+// Do Google posílá měsíc (výčetka + náklady), rozdělení a srovnání let, a zvlášť odvozy do banky. Obousměrně
+// (Michal 3. 12.): výčetku, náklady a rozdělení jde přepsat i v tabulce – skript tabulky pošle změny do appky.
 // Každá tabulka si čísla spočítá vlastními vzorci a vrátí, jestli jí vyšlo totéž (kontrola).
 import { h, toast } from '../ui.js';
 import {
@@ -83,6 +84,7 @@ export function teloMesice(ctx, radek, naklady) {
     telo: {
       akce: 'mesic', rok, mesic, nazev: nazevMesice(rok, mesic), vstup: vycetka,
       naklady: mesicni.map((n) => ({
+        id: n.id || null,   // obousměrně: tabulka si id pamatuje a úpravu řádku pošle zpátky k tomu správnému nákladu
         datum: n.datum || null, druh: n.druh, popis: n.popis || '', komu: n.komu || '', castka: n.castka,
         zeSvych: Boolean(n.ze_svych), proplaceno: n.proplaceno || null,
       })),

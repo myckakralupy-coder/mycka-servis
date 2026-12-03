@@ -18,7 +18,8 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `020_zapisnik.sql` (zápisník: úkoly a poznámky každého, sdílení s vybranými nebo se všemi, připomínky každou minutu přes pg_cron),
   `021_zapisnik_otisk.sql` (otisk kdo a kdy zadal sdílenou položku i v oznámení do telefonu),
   `022_odklad_servisu.sql` (odložení servisního úkonu o dny / motohodiny, plan_posledni nese odklady),
-  `023_trzby_google.sql` (výčetka se ukládá sama – verze se slijí; úpravy výčetky v Google tabulce zpátky do appky)
+  `023_trzby_google.sql` (výčetka se ukládá sama – verze se slijí; úpravy výčetky v Google tabulce zpátky do appky),
+  `024_trzby_google_naklady.sql` (z Google tabulek i náklady a rozdělení; posílá se jen změněné pole, sloučí se do hloubky)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).

@@ -166,9 +166,11 @@ function kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno }) {
       ? 'Každé uložení se propíše do tvých tabulek (výčetka, Rozdělení financí, Srovnání let). Tabulky počítají vlastními vzorci a hlídají, že jim vyšlo totéž co appce.'
       : 'Appka bude při každém uložení propisovat do tvých skutečných tabulek: výčetku měsíce, rozdělení, odvozy do banky a srovnání let.'),
     pripojeno && google.posledni ? h('p', { class: 'vedlejsi' }, `Naposledy propsáno ${kdy(google.posledni)}`) : null,
-    pripojeno ? (google.obousmerne
-      ? h('p', { class: 'trzby-obousmerne' }, '↔️ Obousměrně: když výčetku přepíšeš přímo v listu měsíce, hned se propíše sem.')
-      : h('p', { class: 'trzby-obousmerne vypnuto' }, '↔️ Úpravy v Google tabulce se zatím do appky nepropisují. V Nastavení zkopíruj nový kód skriptu, nasaď novou verzi a spusť funkci zapnoutObousmerne.')) : null,
+    pripojeno ? (google.obousmerne && Number(google.verze) >= 3
+      ? h('p', { class: 'trzby-obousmerne' }, '↔️ Obousměrně: výčetku a náklady v listu měsíce i „tržbu minus náklad“ a odečet v Rozdělení financí můžeš přepsat přímo v tabulce – hned se propíše sem.')
+      : google.obousmerne
+        ? h('p', { class: 'trzby-obousmerne vypnuto' }, '↔️ Z tabulky se zatím propisuje jen výčetka. Aby šly i náklady a rozdělení: v Nastavení zkopíruj nový kód skriptu, nasaď novou verzi a spusť znovu funkci zapnoutObousmerne.')
+        : h('p', { class: 'trzby-obousmerne vypnuto' }, '↔️ Úpravy v Google tabulce se zatím do appky nepropisují. V Nastavení zkopíruj nový kód skriptu, nasaď novou verzi a spusť funkci zapnoutObousmerne.')) : null,
     h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
       pripojeno && radky.length ? h('button', {
         class: `tl ${cekaji.length ? 'plne' : 'svetle'}`, type: 'button',
@@ -231,7 +233,7 @@ async function nastaveniGoogle(ctx, rok) {
         || !sablona.includes('const SUPABASE = __SUPABASE__;')) {
         throw new Error('soubor se skriptem chybí (signál?)');
       }
-      // obousměrně: skript posílá úpravy výčetky z tabulky do databáze appky (adresa a veřejný klíč – veřejné z principu)
+      // obousměrně: skript posílá úpravy z tabulek do databáze appky (adresa a veřejný klíč – veřejné z principu)
       const db = { url: window.MYCKA_CONFIG?.supabaseUrl || '', klic: window.MYCKA_CONFIG?.supabaseKlic || '' };
       const kod = sablona.replace("'__KLIC__'", () => `'${klic}'`).replace('__TABULKY__', () => JSON.stringify(t))
         .replace('__SUPABASE__', () => JSON.stringify(db));
@@ -276,7 +278,7 @@ async function nastaveniGoogle(ctx, rok) {
           h('br'), h('small', null, 'Skript už máš nasazený? Stačí vložit nový kód a dát ', h('b', null, 'Implementovat → Spravovat implementace → ✎ → Verze: Nová verze → Implementovat'),
             ' – adresa zůstane stejná.')),
         h('li', null, 'Obousměrně: v editoru skriptu nahoře vyber funkci ', h('b', null, 'zapnoutObousmerne'), ' a dej ', h('b', null, '▶ Spustit'),
-          ' (jen jednou, Google se zeptá na povolení). Pak se úpravy výčetky v listu měsíce samy propíšou do appky.'),
+          ' (jen jednou, Google se zeptá na povolení). Pak se úpravy výčetky a nákladů v listu měsíce i úpravy v Rozdělení financí samy propíšou do appky.'),
         h('li', null, 'Zkopíruj adresu webové aplikace a vlož ji sem:')),
       h('div', { class: 'pole' }, adresa),
       zprava,

@@ -10,15 +10,15 @@
  *    (podíly spočítají její vlastní vzorce),
  *  - odvozy do banky → seznam „Do banky“ v listu roku tabulky „Myčka rozdělení financí“.
  * Pokaždé si tabulky spočítají své vzorce a skript vrátí, jestli jim vyšlo totéž co appce (kontrola).
- * Obousměrně (Michal 3. 12. 2026): výčetku měsíce (bankovky, mince, terminál, panel, pokladničky, zásobníky, poznámku)
- * můžeš přepsat i přímo v listu měsíce – skript ji hned pošle do appky (funkce trzba_z_google v databázi appky).
- * Náklady a rozdělení se dál mění jen v appce. Jednou po vložení kódu spusť v editoru funkci zapnoutObousmerne (▶).
+ * Obousměrně (Michal 3. 12. 2026): výčetku měsíce, náklady (i nové a smazané řádky) a v Rozdělení financí „tržbu minus
+ * náklad“ a odečet můžeš přepsat i přímo v tabulce – skript pošle do appky jen to, co se změnilo (funkce
+ * trzba_z_google a naklady_z_google v databázi appky). Jednou po vložení kódu spusť v editoru zapnoutObousmerne (▶).
  * KLIC je tajný klíč, TABULKY odkazy na tvoje tabulky a SUPABASE adresa databáze appky – vložila je appka při kopírování.
  */
 const KLIC = '__KLIC__';
 const TABULKY = __TABULKY__;
 const SUPABASE = __SUPABASE__;
-const VERZE = 2;
+const VERZE = 3;
 
 const MESICE = ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'];
 const BANKOVKY = [100, 200, 500, 1000, 2000, 5000];
@@ -131,7 +131,7 @@ function propisMesic(data) {
   const ss = tabulkaMesicu(rok, upozorneni);
   // úpravy listu měsíce → appka (spouštěč „při úpravě“ pro tuhle tabulku, i pro nově založenou)
   try {
-    zajistiSpoustec(ss.getId());
+    zajistiSpoustece(ss.getId());
   } catch (err) {
     upozorneni.push('Obousměrné propojení ještě není povolené: v editoru skriptu jednou spusť funkci zapnoutObousmerne (▶).');
   }
@@ -177,7 +177,7 @@ function zapisMesic(ss, data, upozorneni) {
   const formaty = [];  // [rozsah, format]
 
   nastav(1, 1, 'KD - Kralupy nad Vltavou – ' + nazev);
-  nastav(1, 8, 'Z appky ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' – výčetku můžeš měnit tady i v appce');
+  nastav(1, 8, 'Z appky ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' – výčetku i náklady můžeš měnit tady i v appce');
 
   // Měnička – bankovky k odvozu (A3:C11)
   nadpisy.push('A3'); nastav(3, 1, 'MĚNIČKA – BANKOVKY K ODVOZU');
@@ -261,7 +261,7 @@ function zapisMesic(ss, data, upozorneni) {
   formaty.push(['B47:C50', KC], ['A53:A54', KC], ['B53:B54', KS], ['C53:C55', KC]);
 
   // Náklady měsíce po položkách (od A57): ze sekce Náklady v appce, u starších dat výdaje z výčetky
-  nadpisy.push('A57'); nastav(57, 1, 'NÁKLADY');
+  nadpisy.push('A57'); nastav(57, 1, 'NÁKLADY'); nastav(57, 3, 'nový náklad: vlož řádek nad „Náklady celkem“');
   ['datum', 'druh', 'za co', 'komu / kdo', 'zaplaceno', 'částka'].forEach((t, i) => nastav(58, i + 1, t));
   const polozky = Array.isArray(data.naklady) ? data.naklady : (Array.isArray(v.vydaje) ? v.vydaje : []);
   const naklady = polozky.length ? polozky : [{ druh: '', popis: '', castka: '' }];
@@ -276,7 +276,8 @@ function zapisMesic(ss, data, upozorneni) {
   });
   const posledni = 58 + naklady.length;
   const rVydaje = posledni + 1;
-  nastav(rVydaje, 1, 'Náklady celkem'); nastav(rVydaje, 6, '=SUM(F59:F' + posledni + ')');
+  // součet až po řádek nad sebou: sečte i řádky vložené nad „Náklady celkem“
+  nastav(rVydaje, 1, 'Náklady celkem'); nastav(rVydaje, 6, '=SUM(F59:INDEX(F:F,ROW()-1))');
   formaty.push(['F59:F' + rVydaje, KC], ['A59:A' + posledni, 'd. M. yyyy']);
   const rPozn = rVydaje + 2;
   nadpisy.push('A' + rPozn); nastav(rPozn, 1, 'POZNÁMKA');
@@ -297,7 +298,7 @@ function zapisMesic(ss, data, upozorneni) {
   });
   Object.keys(DRUHY).forEach((k, i) => {
     const r = 13 + i;
-    nastav(r, 8, DRUHY[k]); nastav(r, 9, '=SUMIF(B59:B' + posledni + ',"' + DRUHY[k] + '",F59:F' + posledni + ')');
+    nastav(r, 8, DRUHY[k]); nastav(r, 9, '=SUMIF(B59:B' + rVydaje + ',"' + DRUHY[k] + '",F59:F' + rVydaje + ')');
   });
   nastav(19, 8, 'Kontrola');
   nastav(19, 9, '=IF(COUNTIF(K4:K11,"✓")=8,"✓ Sedí s appkou","✗ Nesedí s appkou")');
@@ -310,12 +311,24 @@ function zapisMesic(ss, data, upozorneni) {
   for (let r = 0; r < maxR + 1; r++) mrizka.push(new Array(maxC).fill(''));
   radky.forEach(([r, c, hodnota]) => { mrizka[r - 1][c - 1] = hodnota; });
   sh.getRange(1, 1, mrizka.length, maxC).setValues(mrizka);
+  // Obousměrně: u každého nákladu jeho id z appky (poznámka buňky s datem) a v poznámce nadpisu NÁKLADY všechna id,
+  // která tabulka zná – smazat z appky jde jen náklad, který tu byl (nově přidaný v appce se nesmaže).
+  sh.clearNotes();
+  const ids = naklady.map((x) => (x.id ? String(x.id) : ''));
+  sh.getRange(59, 1, naklady.length, 1).setNotes(ids.map((id) => [id ? 'id:' + id : '']));
+  sh.getRange('A57').setNote('ids:' + ids.filter(Boolean).join(','));
+  try {
+    sh.getRange(59, 2, Math.max(1, sh.getMaxRows() - 58), 1).clearDataValidations();
+    const druhy = SpreadsheetApp.newDataValidation().requireValueInList(Object.keys(DRUHY).map((k) => DRUHY[k]), true).setAllowInvalid(true).build();
+    sh.getRange(59, 2, naklady.length, 1).setDataValidation(druhy);
+  } catch (err) { /* nabídka druhů je jen pomůcka */ }
 
   // Vzhled
   sh.getRange('A1').setFontWeight('bold').setFontSize(13);
   sh.getRange('H1').setFontColor('#6b7280').setFontStyle('italic');
   nadpisy.forEach((a) => sh.getRange(a).setFontWeight('bold').setFontColor('#ffffff').setBackground('#d0202e'));
   ['A4:C4', 'A14:F14', 'A21:E21', 'A30:F30', 'A58:F58', 'B46:C46', 'H3:K3'].forEach((a) => sh.getRange(a).setFontWeight('bold').setBackground('#eef0f3'));
+  sh.getRange('C57').setFontColor('#6b7280').setFontStyle('italic');
   ['A11:C11', 'A18:F18', 'A25:E25', 'A34:F34', 'A43:B43', 'A50:B50', 'A55:C55', 'A' + rVydaje + ':F' + rVydaje, 'H6:K6', 'H8:K8', 'H9:K9']
     .forEach((a) => sh.getRange(a).setFontWeight('bold'));
   formaty.forEach(([a, f]) => sh.getRange(a).setNumberFormat(f));
@@ -488,15 +501,17 @@ function propisBanku(data) {
 }
 
 // =====================================================================
-// Obousměrně: úprava výčetky v listu měsíce → appka
+// Obousměrně: úpravy v tabulkách → appka (jen to, co se v tabulce změnilo)
 // =====================================================================
 
 /** Jednou spusť v editoru (vyber zapnoutObousmerne a ▶ Spustit). Google se zeptá na povolení – je to tvůj skript. */
 function zapnoutObousmerne() {
   if (!SUPABASE || !SUPABASE.url) throw new Error('Skript nemá adresu appky – zkopíruj kód z appky znovu.');
   const ids = idTabulekMesicu();
-  ids.forEach(zajistiSpoustec);
-  const zprava = 'Obousměrné propojení je zapnuté pro ' + ids.length + (ids.length === 1 ? ' tabulku' : ids.length < 5 ? ' tabulky' : ' tabulek') + ' tržeb.';
+  ids.forEach(zajistiSpoustece);
+  if (TABULKY.rozdeleni) zajistiSpoustec(TABULKY.rozdeleni, 'priUpraveRozdeleni', 'upravy');
+  const zprava = 'Obousměrné propojení je zapnuté pro ' + ids.length + (ids.length === 1 ? ' tabulku' : ids.length < 5 ? ' tabulky' : ' tabulek')
+    + ' tržeb' + (TABULKY.rozdeleni ? ' a Rozdělení financí.' : '.');
   Logger.log(zprava);
   return zprava;
 }
@@ -508,16 +523,28 @@ function idTabulekMesicu() {
   return ids.filter((id, i) => ids.indexOf(id) === i);
 }
 
-function zajistiSpoustec(id) {
+/** Tabulka tržeb roku: úpravy buněk (priUprave) a smazané řádky nákladů (priZmene). */
+function zajistiSpoustece(id) {
+  zajistiSpoustec(id, 'priUprave', 'upravy');
+  zajistiSpoustec(id, 'priZmene', 'zmeny');
+  if (TABULKY.rozdeleni) zajistiSpoustec(TABULKY.rozdeleni, 'priUpraveRozdeleni', 'upravy');
+}
+
+function zajistiSpoustec(id, funkce, druh) {
   if (!SUPABASE || !SUPABASE.url || !id) return false;
-  const uz = ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'priUprave' && t.getTriggerSourceId() === id);
-  if (!uz) ScriptApp.newTrigger('priUprave').forSpreadsheet(id).onEdit().create();
+  const uz = ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === funkce && t.getTriggerSourceId() === id);
+  if (!uz) {
+    const s = ScriptApp.newTrigger(funkce).forSpreadsheet(id);
+    (druh === 'zmeny' ? s.onChange() : s.onEdit()).create();
+  }
   return true;
 }
 
 function obousmerneZapnute() {
   try {
-    return Boolean(SUPABASE && SUPABASE.url) && ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'priUprave');
+    const fce = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
+    return Boolean(SUPABASE && SUPABASE.url) && fce.indexOf('priUprave') >= 0 && fce.indexOf('priZmene') >= 0
+      && (!TABULKY.rozdeleni || fce.indexOf('priUpraveRozdeleni') >= 0);
   } catch (err) {
     return false;
   }
@@ -535,79 +562,278 @@ function rokTabulky(ss, sh) {
   return m ? Number(m[1]) : 0;
 }
 
-/** Spouštěč „při úpravě“ tabulky tržeb roku: ruční úprava výčetky v listu měsíce se hned pošle do appky. */
+/** Je list opravdu list měsíce z appky? (oddíly na svých místech – jinak se nic neposílá) */
+function jeListMesice(sh) {
+  const oddily = [['A3', 'MĚNIČKA – BANKOVKY K ODVOZU'], ['A13', 'TREZOR – MINCE Z BOXŮ'], ['A20', 'VYSAVAČE'],
+    ['A27', 'DOBÍJECÍ TERMINÁL'], ['A29', 'DROBNÉ A POŠKOZENÉ'], ['A36', 'PANEL MYČKY – CELKOVÁ TRŽBA'],
+    ['A45', 'POKLADNIČKY (jen přehled)'], ['A52', 'ZÁSOBNÍKY MĚNIČKY (cca stav)'], ['A57', 'NÁKLADY']];
+  if (sh.getLastRow() < 57) return false;
+  const a = sh.getRange(1, 1, 57, 1).getValues();
+  return !oddily.some(([bunka, t]) => bezDiakritiky(a[Number(bunka.slice(1)) - 1][0]) !== bezDiakritiky(t));
+}
+/** List měsíce, který založila appka (podle nadpisu) – jen do něj skript píše upozornění. */
+function jeListZAppky(sh) {
+  return /^KD - Kralupy nad Vltavou – /.test(String(sh.getRange('A1').getValue()));
+}
+
+/** Kde ve výčetce je které pole appky: [řádek, sloupec, cesta, záporné]. Stejné buňky, kam ho zapisuje zapisMesic. */
+function mapaVycetky() {
+  const m = [];
+  BANKOVKY.forEach((n, i) => m.push([5 + i, 2, ['bankovky', n]]));
+  MINCE.forEach((n, i) => { const r = 15 + i; m.push([r, 2, ['trezor', n, 'pocet']], [r, 3, ['trezor', n, 'kasa']], [r, 4, ['trezor', n, 'menicka']]); });
+  MINCE.forEach((n, i) => { const r = 22 + i; m.push([r, 2, ['vysavace', n, 'pocet']], [r, 3, ['vysavace', n, 'kasa']]); });
+  m.push([27, 2, ['terminal']]);
+  DROBNE.forEach((n, i) => {
+    const r = 31 + i;
+    m.push([r, 2, ['drobne', n, 'kasa']], [r, 3, ['drobne', n, 'trezor']], [r, 4, ['drobne', n, 'vysavace']], [r, 5, ['drobne', n, 'poskozene']]);
+  });
+  m.push([37, 2, ['pocitadla', 'cash']], [38, 2, ['pocitadla', 'karty']], [40, 2, ['pocitadla', 'vysavace_cash']],
+    [41, 2, ['pocitadla', 'vysavace_karty']], [42, 2, ['pocitadla', 'flotily']]);
+  [['kasa1', 2], ['kasa2', 3]].forEach(([k, c]) => {
+    m.push([47, c, ['kasy', k, 'soucet']], [48, c, ['kasy', k, 'utraty']], [49, c, ['kasy', k, 'chybelo'], true]);
+  });
+  m.push([53, 2, ['zasobniky', 20]], [54, 2, ['zasobniky', 50]]);
+  return m;
+}
+
+/** Počet z buňky jako v appce: „47+4+44“ (vzorec =47+4+44 nebo číslo); jiný vzorec (=E25) = nevyplněno, nula = prázdné. */
+function pocetZBunky(vzorec, hodnota, zaporne) {
+  const v = String(vzorec || '');
+  if (v) {
+    const s = v.replace(/^=/, '').replace(/\s/g, '');
+    return (zaporne ? /^[+-]?\d+([+-]\d+)*$/ : /^\d+(\+\d+)*$/).test(s) ? s : '';
+  }
+  if (hodnota === '' || hodnota == null) return '';
+  if (typeof hodnota === 'number') return hodnota === 0 ? '' : String(hodnota);
+  return String(hodnota).trim();
+}
+
+function nastavCestu(o, cesta, hodnota) {
+  let x = o;
+  for (let i = 0; i < cesta.length - 1; i++) { x[cesta[i]] = x[cesta[i]] || {}; x = x[cesta[i]]; }
+  x[cesta[cesta.length - 1]] = hodnota;
+}
+
+/** Výčetka z listu měsíce: celá, nebo jen buňky v oblasti [r1, r2, c1, c2] (to, co se právě změnilo). */
+function ctiVycetku(sh, oblast) {
+  if (!jeListMesice(sh)) return null;
+  const posledni = Math.max(sh.getLastRow(), 56);
+  const rozsah = sh.getRange(1, 1, posledni, 6);
+  const vzorce = rozsah.getFormulas();
+  const hodnoty = rozsah.getValues();
+  const v = {};
+  const uvnitr = (r, c) => !oblast || (r >= oblast[0] && r <= oblast[1] && c >= oblast[2] && c <= oblast[3]);
+  mapaVycetky().forEach(([r, c, cesta, zaporne]) => {
+    if (uvnitr(r, c)) nastavCestu(v, cesta, pocetZBunky(vzorce[r - 1][c - 1], hodnoty[r - 1][c - 1], zaporne));
+  });
+  const rPoznamky = najdiRadek(sh, 'POZNÁMKA', posledni);
+  if (rPoznamky > 0 && rPoznamky < posledni && uvnitr(rPoznamky + 1, 1)) {
+    v.poznamka = String(hodnoty[rPoznamky][0] == null ? '' : hodnoty[rPoznamky][0]);
+  }
+  return v;
+}
+
+// ---------- Náklady v listu měsíce ----------
+const DRUH_Z_TEXTU = Object.keys(DRUHY).reduce((o, k) => { o[bezDiakritiky(DRUHY[k])] = k; o[k] = k; return o; }, {});
+
+/** Řádky nákladů (od 59 po „Náklady celkem“): { od, do, radky: [{radek, id, datum, druh, popis, komu, castka, ze_svych, proplaceno, chyba}] }. */
+function ctiNaklady(sh, tz) {
+  if (!jeListMesice(sh)) return null;
+  const rCelkem = najdiRadek(sh, 'Náklady celkem', 1000);
+  if (!rCelkem || rCelkem < 59) return null;
+  const n = rCelkem - 59;
+  const vysledek = { od: 59, do: rCelkem - 1, radky: [], prazdne: [], rozepsane: [], znama: znamaIdNakladu(sh) };
+  if (n <= 0) return vysledek;
+  const rozsah = sh.getRange(59, 1, n, 6);
+  const hodnoty = rozsah.getValues();
+  const vzorce = rozsah.getFormulas();
+  const poznamky = sh.getRange(59, 1, n, 1).getNotes();
+  const videna = {};
+  for (let i = 0; i < n; i++) {
+    const x = hodnoty[i];
+    const castka = pocetZBunky(vzorce[i][5], x[5], false);
+    const prazdny = !String(x[1] || '').trim() && !String(x[2] || '').trim() && !String(x[3] || '').trim() && castka === '';
+    let id = (/^id:([0-9a-f-]{36})$/i.exec(String(poznamky[i][0] || '').trim()) || [])[1] || null;
+    if (prazdny) {
+      if (id) vysledek.prazdne.push({ radek: 59 + i, id });   // vymazaný řádek nákladu = smazat
+      continue;
+    }
+    if (id && videna[id]) id = null;   // zkopírovaný řádek = nový náklad
+    if (id) videna[id] = true;
+    if (!id && castka === '') {        // nový řádek se teprve vyplňuje: pošle se, až bude mít částku
+      vysledek.rozepsane.push(59 + i);
+      continue;
+    }
+    const zaplaceno = String(x[4] || '');
+    const proplaceno = /(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/.exec(zaplaceno);
+    const datum = x[0] instanceof Date ? Utilities.formatDate(x[0], tz, 'yyyy-MM-dd') : datumZTextu(x[0]);
+    const radek = {
+      radek: 59 + i, id, datum, druh: DRUH_Z_TEXTU[bezDiakritiky(x[1])] || 'mimoradne',
+      popis: String(x[2] == null ? '' : x[2]).trim(), komu: String(x[3] == null ? '' : x[3]).trim(), castka,
+      ze_svych: /ze\s*sv/i.test(zaplaceno),
+      proplaceno: proplaceno && /ze\s*sv/i.test(zaplaceno) ? proplaceno[3] + '-' + ('0' + proplaceno[2]).slice(-2) + '-' + ('0' + proplaceno[1]).slice(-2) : null,
+    };
+    if (!/^\d{1,9}(\+\d{1,9}){0,29}$/.test(castka)) radek.chyba = 'Náklad na řádku ' + (59 + i) + ': částka musí být číslo (nebo součet jako 1150+1100).';
+    vysledek.radky.push(radek);
+  }
+  return vysledek;
+}
+
+function datumZTextu(x) {
+  const m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/.exec(String(x || '').trim());
+  return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : null;
+}
+
+/** Id nákladů, o kterých tabulka ví (poznámka nadpisu NÁKLADY) – jen ty jde z tabulky smazat. */
+function znamaIdNakladu(sh) {
+  return String(sh.getRange('A57').getNote() || '').replace(/^ids:/, '').split(',').filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+}
+function ulozZnamaId(sh, ids) {
+  sh.getRange('A57').setNote('ids:' + ids.filter((x, i) => x && ids.indexOf(x) === i).join(','));
+}
+
+// ---------- Spouštěče ----------
+/** Úprava buněk v tabulce tržeb roku: změněná pole výčetky a změněné řádky nákladů → appka. */
 function priUprave(e) {
   if (!e || !e.range || !SUPABASE || !SUPABASE.url) return;
   const sh = e.range.getSheet();
   const mesic = MESICE.indexOf(sh.getName()) + 1;
   if (!mesic) return;
-  const rPoznamky = najdiRadek(sh, 'POZNÁMKA', 500);
-  const r1 = e.range.getRow();
-  const r2 = e.range.getLastRow();
-  const vPoznamce = rPoznamky > 0 && r1 <= rPoznamky + 1 && r2 >= rPoznamky + 1;
-  // jen výčetka: sloupce A–F nad náklady (souhrn vpravo a náklady přepíše appka), nebo poznámka
-  if (!vPoznamce && (e.range.getColumn() > 6 || r1 >= 57)) return;
+  const oblast = [e.range.getRow(), e.range.getLastRow(), e.range.getColumn(), e.range.getLastColumn ? e.range.getLastColumn() : e.range.getColumn()];
+  if (oblast[2] > 6) return;   // souhrn vpravo přepíše appka
+  if (!jeListMesice(sh)) {
+    if (jeListZAppky(sh)) {
+      sh.getRange('H1').setValue('⚠️ Ve výčetce přibyl nebo zmizel řádek – do appky se nic neposílá. Vrať to zpět (Ctrl+Z); nový náklad vkládej jen nad „Náklady celkem“.');
+    }
+    return;
+  }
   const rok = rokTabulky(e.source, sh);
   if (!(rok >= 2020 && rok <= 2100)) return;
-  const vstup = ctiVycetku(sh);
-  if (!vstup) return;
   const zamek = LockService.getScriptLock();
   zamek.waitLock(25000);
   try {
-    posliDoAppky(rok, mesic, vstup);
-    sh.getRange('H1').setValue('Výčetka poslaná do appky ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' ✓');
+    const zpravy = [];
+    const vycetka = ctiVycetku(sh, oblast);
+    if (vycetka && Object.keys(vycetka).length) {
+      posliDoAppky('trzba_z_google', { p_klic: KLIC, p_rok: rok, p_mesic: mesic, p_vstup: vycetka });
+      zpravy.push('výčetka');
+    }
+    const naklady = ctiNaklady(sh, e.source.getSpreadsheetTimeZone());
+    const vOblasti = (x) => x.radek >= oblast[0] && x.radek <= oblast[1];
+    const zmenene = naklady ? naklady.radky.filter(vOblasti) : [];
+    const vymazane = naklady ? naklady.prazdne.filter(vOblasti).map((x) => x.id).filter((id) => naklady.znama.indexOf(id) >= 0) : [];
+    if (zmenene.length || vymazane.length) {
+      const chyba = zmenene.filter((x) => x.chyba)[0];
+      if (chyba) throw new Error(chyba.chyba);
+      const odpoved = posliDoAppky('naklady_z_google', { p_klic: KLIC, p_rok: rok, p_mesic: mesic, p_polozky: zmenene, p_smazat: vymazane });
+      // nově založené náklady dostanou id z appky, ať se příště upraví (a ne založí znovu); vymazané id ztratí
+      (odpoved.nove || []).forEach((x) => sh.getRange(Number(x.radek), 1).setNote('id:' + x.id));
+      naklady.prazdne.filter(vOblasti).forEach((x) => sh.getRange(x.radek, 1).setNote(''));
+      ulozZnamaId(sh, naklady.znama.filter((id) => vymazane.indexOf(id) < 0).concat((odpoved.nove || []).map((x) => x.id)));
+      zpravy.push('náklady');
+    }
+    const rozepsany = naklady ? naklady.rozepsane.filter((r) => r >= oblast[0] && r <= oblast[1])[0] : 0;
+    if (zpravy.length) sh.getRange('H1').setValue('Do appky poslané (' + zpravy.join(', ') + ') ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' ✓');
+    else if (rozepsany) sh.getRange('H1').setValue('Náklad na řádku ' + rozepsany + ': doplň částku, pak se pošle do appky.');
   } catch (err) {
     sh.getRange('H1').setValue('⚠️ Do appky se nepodařilo poslat: ' + String((err && err.message) || err).slice(0, 150));
   } finally {
+    SpreadsheetApp.flush();
     zamek.releaseLock();
   }
 }
 
-/** Výčetka z listu měsíce (stejné buňky, kam ji zapisuje zapisMesic). Jiné rozložení listu = null (nic se nepošle). */
-function ctiVycetku(sh) {
-  const oddily = [['A3', 'MĚNIČKA – BANKOVKY K ODVOZU'], ['A13', 'TREZOR – MINCE Z BOXŮ'], ['A20', 'VYSAVAČE'],
-    ['A27', 'DOBÍJECÍ TERMINÁL'], ['A29', 'DROBNÉ A POŠKOZENÉ'], ['A36', 'PANEL MYČKY – CELKOVÁ TRŽBA'],
-    ['A45', 'POKLADNIČKY (jen přehled)'], ['A52', 'ZÁSOBNÍKY MĚNIČKY (cca stav)']];
-  if (oddily.some(([a, t]) => bezDiakritiky(sh.getRange(a).getValue()) !== bezDiakritiky(t))) return null;
-  const posledni = Math.max(sh.getLastRow(), 56);
-  const rozsah = sh.getRange(1, 1, posledni, 6);
-  const vzorce = rozsah.getFormulas();
-  const hodnoty = rozsah.getValues();
-  // počet jako v appce: „47+4+44“ (vzorec =47+4+44 nebo číslo); jiný vzorec (=E25) = nevyplněno, nula = prázdné
-  const cti = (r, c, zaporne) => {
-    const vzorec = String(vzorce[r - 1][c - 1] || '');
-    if (vzorec) {
-      const s = vzorec.replace(/^=/, '').replace(/\s/g, '');
-      return (zaporne ? /^[+-]?\d+([+-]\d+)*$/ : /^\d+(\+\d+)*$/).test(s) ? s : '';
+/** Smazané řádky v listu měsíce: náklady, které tabulka znala a už v ní nejsou, se smažou i v appce. */
+function priZmene(e) {
+  if (!e || !SUPABASE || !SUPABASE.url || String(e.changeType) !== 'REMOVE_ROW') return;
+  const ss = e.source;
+  const sh = ss.getActiveSheet();
+  const mesic = MESICE.indexOf(sh.getName()) + 1;
+  if (!mesic) return;
+  if (!jeListMesice(sh)) {
+    if (jeListZAppky(sh)) {
+      sh.getRange('H1').setValue('⚠️ Ve výčetce přibyl nebo zmizel řádek – do appky se nic neposílá. Vrať to zpět (Ctrl+Z); nový náklad vkládej jen nad „Náklady celkem“.');
     }
-    const x = hodnoty[r - 1][c - 1];
-    if (x === '' || x == null) return '';
-    if (typeof x === 'number') return x === 0 ? '' : String(x);
-    return String(x).trim();
-  };
-  const v = { bankovky: {}, trezor: {}, vysavace: {}, drobne: {}, zasobniky: {} };
-  BANKOVKY.forEach((n, i) => { v.bankovky[n] = cti(5 + i, 2); });
-  MINCE.forEach((n, i) => { const r = 15 + i; v.trezor[n] = { pocet: cti(r, 2), kasa: cti(r, 3), menicka: cti(r, 4) }; });
-  MINCE.forEach((n, i) => { const r = 22 + i; v.vysavace[n] = { pocet: cti(r, 2), kasa: cti(r, 3) }; });
-  v.terminal = cti(27, 2);
-  DROBNE.forEach((n, i) => { const r = 31 + i; v.drobne[n] = { kasa: cti(r, 2), trezor: cti(r, 3), vysavace: cti(r, 4), poskozene: cti(r, 5) }; });
-  v.pocitadla = { cash: cti(37, 2), karty: cti(38, 2), vysavace_cash: cti(40, 2), vysavace_karty: cti(41, 2), flotily: cti(42, 2) };
-  v.kasy = {
-    kasa1: { soucet: cti(47, 2), utraty: cti(48, 2), chybelo: cti(49, 2, true) },
-    kasa2: { soucet: cti(47, 3), utraty: cti(48, 3), chybelo: cti(49, 3, true) },
-  };
-  [20, 50].forEach((n, i) => { v.zasobniky[n] = cti(53 + i, 2); });
-  const rPoznamky = najdiRadek(sh, 'POZNÁMKA', posledni);
-  if (rPoznamky > 0 && rPoznamky < posledni) v.poznamka = String(hodnoty[rPoznamky][0] == null ? '' : hodnoty[rPoznamky][0]).replace(/^'/, '');
-  return v;
+    return;
+  }
+  const naklady = ctiNaklady(sh, ss.getSpreadsheetTimeZone());
+  if (!naklady) return;
+  const zbyva = naklady.radky.map((x) => x.id).filter(Boolean);
+  const smazat = naklady.znama.filter((id) => zbyva.indexOf(id) < 0);
+  if (!smazat.length) return;
+  const rok = rokTabulky(ss, sh);
+  if (!(rok >= 2020 && rok <= 2100)) return;
+  const zamek = LockService.getScriptLock();
+  zamek.waitLock(25000);
+  try {
+    posliDoAppky('naklady_z_google', { p_klic: KLIC, p_rok: rok, p_mesic: mesic, p_polozky: [], p_smazat: smazat });
+    ulozZnamaId(sh, zbyva);
+    sh.getRange('H1').setValue('Do appky poslané (smazané náklady: ' + smazat.length + ') ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' ✓');
+  } catch (err) {
+    sh.getRange('H1').setValue('⚠️ Do appky se nepodařilo poslat: ' + String((err && err.message) || err).slice(0, 150));
+  } finally {
+    SpreadsheetApp.flush();
+    zamek.releaseLock();
+  }
 }
 
-function posliDoAppky(rok, mesic, vstup) {
-  const r = UrlFetchApp.fetch(String(SUPABASE.url).replace(/\/$/, '') + '/rest/v1/rpc/trzba_z_google', {
+/** Rozdělení financí, list roku: „tržba minus náklad“ (sloupec B) a odečet ve vzorci 15 % (sloupec C) → appka. */
+function priUpraveRozdeleni(e) {
+  if (!e || !e.range || !SUPABASE || !SUPABASE.url) return;
+  const sh = e.range.getSheet();
+  if (!/^\d{4}$/.test(sh.getName())) return;
+  const rok = Number(sh.getName());
+  const r1 = e.range.getRow();
+  const r2 = e.range.getLastRow();
+  const c1 = e.range.getColumn();
+  const c2 = e.range.getLastColumn ? e.range.getLastColumn() : c1;
+  if (c1 > 3 || c2 < 2 || r1 > 20) return;
+  const zamek = LockService.getScriptLock();
+  zamek.waitLock(25000);
+  const poslano = [];
+  try {
+    for (let r = r1; r <= Math.min(r2, 20); r++) {
+      const mesic = MESICE.map(bezDiakritiky).indexOf(bezDiakritiky(sh.getRange(r, 1).getValue())) + 1;
+      if (!mesic) continue;
+      const roz = {};
+      if (c1 <= 2 && c2 >= 2) {
+        const b = sh.getRange(r, 2).getValue();
+        const zaklad = b === '' || b == null ? '' : typeof b === 'number' ? String(Math.round(b)) : String(b).replace(/[\s\u00a0]/g, '').replace(/Kč$/i, '');
+        if (/^(-?\d{1,12})?$/.test(zaklad)) { roz.zaklad = zaklad; upozorni(sh.getRange(r, 2), ''); }
+        else upozorni(sh.getRange(r, 2), '⚠️ Do appky jde jen celé číslo (tržba minus náklad v Kč).');
+      }
+      if (c1 <= 3 && c2 >= 3) {
+        const m = /^=B\d+\*[\d.]+(?:-(\d+))?$/.exec(String(sh.getRange(r, 3).getFormula() || '').replace(/\s/g, ''));
+        if (m) { roz.odecet = m[1] || ''; upozorni(sh.getRange(r, 3), ''); }
+        else upozorni(sh.getRange(r, 3), '⚠️ Do appky se odečet posílá jen ze vzorce =B' + r + '*0.15-ČÁSTKA (procento se mění v appce).');
+      }
+      if (Object.keys(roz).length) {
+        posliDoAppky('trzba_z_google', { p_klic: KLIC, p_rok: rok, p_mesic: mesic, p_vstup: { rozdeleni: roz } });
+        poslano.push(MESICE[mesic - 1]);
+      }
+    }
+    if (poslano.length) e.source.toast('Rozdělení (' + poslano.join(', ') + ') je v appce ✓', 'Myčka', 4);
+  } catch (err) {
+    upozorni(e.range, '⚠️ Do appky se nepodařilo poslat: ' + String((err && err.message) || err).slice(0, 150));
+    e.source.toast('Do appky se nepodařilo poslat – víc v poznámce buňky.', 'Myčka', 6);
+  } finally {
+    SpreadsheetApp.flush();
+    zamek.releaseLock();
+  }
+}
+
+/** Poznámka s upozorněním skriptu u buňky (prázdný text = smazat naše upozornění, cizí poznámku nechat). */
+function upozorni(rozsah, textUpozorneni) {
+  if (textUpozorneni) { rozsah.setNote(textUpozorneni); return; }
+  if (/^⚠️/.test(String(rozsah.getNote() || ''))) rozsah.setNote('');
+}
+
+function posliDoAppky(funkce, telo) {
+  const r = UrlFetchApp.fetch(String(SUPABASE.url).replace(/\/$/, '') + '/rest/v1/rpc/' + funkce, {
     method: 'post',
     contentType: 'application/json',
     headers: { apikey: SUPABASE.klic },
-    payload: JSON.stringify({ p_klic: KLIC, p_rok: rok, p_mesic: mesic, p_vstup: vstup }),
+    payload: JSON.stringify(telo),
     muteHttpExceptions: true,
   });
   if (r.getResponseCode() >= 300) {
