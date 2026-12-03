@@ -139,7 +139,7 @@ async function nactiPolozky(ctx) {
     const cizi = z.osoba_id !== ctx.ja?.id;
     out.push({
       skupina: 'Zápisník', nazev: nadpis, text: `${zbytek.join(' ')} ${z.ukol ? 'úkol' : 'poznámka'} ${cizi ? ctx.jmeno(z.osoba_id) : ''}`,
-      popis: [zbytek.join(' ').trim(), cizi ? `Od: ${ctx.jmeno(z.osoba_id)}` : null].filter(Boolean).join(' · '),
+      popis: [zbytek.join(' ').trim(), cizi || z.viditelnost !== 'ja' ? `✍️ ${ctx.jmeno(z.osoba_id)}` : null].filter(Boolean).join(' · '),
       href: `#/zapisnik?polozka=${z.id}`, ikona: z.ukol ? (z.hotovo ? '✅' : '☐') : '📝', poradi: z.hotovo ? 1 : 0,
     });
   }

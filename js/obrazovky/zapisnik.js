@@ -6,7 +6,7 @@
 import { h, panel, potvrd, toast, prazdne, vyber } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes,
-  formatDatum, okamzikVPraze, dnesISO, casPole } from '../logika.js';
+  formatDatum, formatCas, okamzikVPraze, dnesISO, casPole } from '../logika.js';
 
 const MAX_TEXT = 4000;
 const VIDITELNOST = [['ja', '🔒 Jen já'], ['vybrani', '👤 Vybraní'], ['vsichni', '👥 Všichni']];
@@ -17,6 +17,16 @@ const jeMoje = (ctx, z) => z.osoba_id === ctx.ja?.id;
 const lideKVyberu = (ctx) => (ctx.zaklad?.osoby || [])
   .filter((o) => o.id !== ctx.ja?.id && o.aktivni !== false && ['spravce', 'zamestnanec', 'brigada'].includes(o.role))
   .sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
+
+// Otisk u sdílených položek a připomínek (Michal 3. 12.: „ať je u sdílené poznámky a upozornění otisk, kdo ho zadal“):
+// kdo položku zadal a kdy – vidí ho všichni, i autor. U soukromých není potřeba (jsou jen moje).
+const sdilena = (z) => z.viditelnost === 'vsichni' || z.viditelnost === 'vybrani';
+function textOtisku(ctx, z) {
+  const den = dnesISO(new Date(z.vytvoreno));
+  return `✍️ ${ctx.jmeno(z.osoba_id)} · ${formatDatum(den, den.slice(0, 4) !== dnesISO().slice(0, 4))} ${formatCas(z.vytvoreno)}`;
+}
+const otisk = (ctx, z) => (sdilena(z) || !jeMoje(ctx, z)
+  ? h('span', { class: 'zapis-otisk', title: 'Kdo to zadal a kdy' }, textOtisku(ctx, z)) : null);
 
 /** Kdo položku vidí, krátce: „Jen já“, „Všichni“, „Radek, Jana“. */
 function textViditelnosti(ctx, z) {
@@ -32,7 +42,7 @@ function stitkyZapisu(ctx, z) {
   return h('span', { class: 'zapis-stitky' },
     z.pripomenout && !z.hotovo ? h('span', { class: `stitek ${zmeskana ? 'cerveny' : 'modry'}` }, `⏰ ${textPripominky(z.pripomenout, ted)}`) : null,
     z.viditelnost !== 'ja' ? h('span', { class: 'stitek' }, `${z.viditelnost === 'vsichni' ? '👥' : '👤'} ${textViditelnosti(ctx, z)}`) : null,
-    !jeMoje(ctx, z) ? h('span', { class: 'stitek oranzovy' }, `Od: ${ctx.jmeno(z.osoba_id)}`) : null,
+    otisk(ctx, z),
     z.hotovo ? h('span', { class: 'stitek zeleny' }, `✓ ${ctx.jmeno(z.hotovo_kdo || z.osoba_id)} ${formatDatum(dnesISO(new Date(z.hotovo)))}`) : null,
     z.vFronte ? h('span', { class: 'stitek' }, '⏳ čeká na signál') : null);
 }
@@ -189,7 +199,7 @@ async function otevriZapis(ctx, z, poZmene = () => ctx.obnov()) {
     const f = formularZapisu(ctx, z);
     const akce = await panel({
       titulek: z.ukol ? 'Úkol' : 'Poznámka',
-      podtitulek: `Zapsáno ${formatDatum(dnesISO(new Date(z.vytvoreno)), true)}`,
+      podtitulek: sdilena(z) ? textOtisku(ctx, z) : `Zapsáno ${formatDatum(dnesISO(new Date(z.vytvoreno)), true)}`,
       obsah: (zavrit) => h('div', null, f.uzel, stitkyZapisu(ctx, { ...z, pripomenout: null, viditelnost: 'ja' }),
         h('div', { class: 'tlacitka', style: { marginTop: '14px' } },
           h('button', { class: 'tl svetle', style: { color: 'var(--cervena)' }, type: 'button', onclick: () => zavrit('smazat') }, 'Smazat'),
@@ -208,7 +218,7 @@ async function otevriZapis(ctx, z, poZmene = () => ctx.obnov()) {
   }
   const akce = await panel({
     titulek: prvniRadek(z.text),
-    podtitulek: `Od: ${ctx.jmeno(z.osoba_id)} · ${formatDatum(dnesISO(new Date(z.vytvoreno)), true)}`,
+    podtitulek: textOtisku(ctx, z),
     obsah: (zavrit) => h('div', null,
       zbytekTextu(z.text) ? h('p', { class: 'zapis-cely' }, zbytekTextu(z.text)) : null,
       stitkyZapisu(ctx, z),
@@ -357,7 +367,7 @@ async function ukazPripominku(ctx, z, dalsich) {
   const moje = jeMoje(ctx, z);
   const akce = await panel({
     titulek: `⏰ ${prvniRadek(z.text)}`,
-    podtitulek: [moje ? null : `Od: ${ctx.jmeno(z.osoba_id)}`, textPripominky(z.pripomenout),
+    podtitulek: [sdilena(z) || !moje ? textOtisku(ctx, z) : null, `⏰ ${textPripominky(z.pripomenout)}`,
       dalsich ? `a ${dalsich} ${dalsich === 1 ? 'další připomínka' : dalsich < 5 ? 'další připomínky' : 'dalších připomínek'}` : null]
       .filter(Boolean).join(' · '),
     obsah: (zavrit) => h('div', { class: 'pripominka-okno' },

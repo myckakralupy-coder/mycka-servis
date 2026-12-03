@@ -1505,3 +1505,6 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .zapisnik-dnes { border-left: 4px solid var(--modra); }
 .zapisnik-dnes .tl { margin-top: 10px; }
 .pripominka-okno .tlacitka { flex-wrap: wrap; }
+/* otisk kdo položku zadal (sdílené položky a připomínky) */
+.zapis-otisk { display: inline-flex; align-items: center; font-size: .8rem; font-weight: 600; color: var(--text2);
+  border: 1.5px dashed #b9c0c9; border-radius: 6px; padding: 1px 7px; line-height: 1.5; transform: rotate(-1deg); }
