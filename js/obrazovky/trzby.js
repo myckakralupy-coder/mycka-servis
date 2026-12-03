@@ -1,8 +1,9 @@
 // Tržby – jen pro správce (databáze je nikomu jinému nevydá). Sekce: Měsíce (výčetka jako Michalův Excel),
 // Náklady, Rozdělení financí, Výčetka (výčetka do banky a odvozy), Banka (bankovní účet Fio), Flotily (kdo zaplatil)
 // a Srovnání let.
-// Počítá se v celých korunách; uložené se propíše do Michalových Google tabulek (ty počítají svými vzorci
-// a vrátí, jestli jim vyšlo totéž). Rozpracované počítání se průběžně drží v telefonu, nic se neztratí.
+// Počítá se v celých korunách. Výčetka a náklady jsou jen v appce; do Michalových Google tabulek se propíše
+// rozdělení a tržba do Srovnání let (tabulky počítají svými vzorci a vrátí, jestli jim vyšlo totéž).
+// Rozpracované počítání se průběžně drží v telefonu, nic se neztratí.
 import { h, panel, potvrd, toast, nahrad } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import {
@@ -163,20 +164,18 @@ function kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno }) {
   return h('section', { class: 'karta trzby-google' },
     h('h2', null, '☁️ Google tabulky', pripojeno ? h('span', { class: 'stitek zeleny' }, 'připojené') : h('span', { class: 'stitek' }, 'nepřipojené')),
     h('p', { class: 'popis' }, pripojeno
-      ? 'Každé uložení se propíše do tvých tabulek (výčetka, Rozdělení financí, Srovnání let). Tabulky počítají vlastními vzorci a hlídají, že jim vyšlo totéž co appce.'
-      : 'Appka bude při každém uložení propisovat do tvých skutečných tabulek: výčetku měsíce, rozdělení, odvozy do banky a srovnání let.'),
+      ? 'Každé uložení se propíše do Rozdělení financí (tržba minus náklad, 15 %) a Srovnání let, odvozy do seznamu Do banky. Výčetka a náklady zůstávají jen v appce. Do tabulek jdou jen čísla, nic jiného se v nich nemění.'
+      : 'Appka bude propisovat do tvých tabulek Rozdělení financí (tržba minus náklad, 15 %, odvozy do banky) a Srovnání let – jen čísla do tvých řádků. Výčetka a náklady zůstanou jen v appce.'),
     pripojeno && google.posledni ? h('p', { class: 'vedlejsi' }, `Naposledy propsáno ${kdy(google.posledni)}`) : null,
-    pripojeno ? (google.obousmerne && Number(google.verze) >= 3
-      ? h('p', { class: 'trzby-obousmerne' }, '↔️ Obousměrně: výčetku a náklady v listu měsíce i „tržbu minus náklad“ a odečet v Rozdělení financí můžeš přepsat přímo v tabulce – hned se propíše sem.')
-      : google.obousmerne
-        ? h('p', { class: 'trzby-obousmerne vypnuto' }, '↔️ Z tabulky se zatím propisuje jen výčetka. Aby šly i náklady a rozdělení: v Nastavení zkopíruj nový kód skriptu, nasaď novou verzi a spusť znovu funkci zapnoutObousmerne.')
-        : h('p', { class: 'trzby-obousmerne vypnuto' }, '↔️ Úpravy v Google tabulce se zatím do appky nepropisují. V Nastavení zkopíruj nový kód skriptu, nasaď novou verzi a spusť funkci zapnoutObousmerne.')) : null,
+    pripojeno ? (google.obousmerne && Number(google.verze) >= 4
+      ? h('p', { class: 'trzby-obousmerne' }, '↔️ Obousměrně: „tržbu minus náklad“ a odečet v Rozdělení financí můžeš přepsat přímo v tabulce – hned se propíše sem.')
+      : h('p', { class: 'trzby-obousmerne vypnuto' }, '↔️ Úpravy v Rozdělení financí se zatím do appky nepropisují. V Nastavení zkopíruj nový kód skriptu, nasaď novou verzi a spusť funkci zapnoutObousmerne.')) : null,
     h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
       pripojeno && radky.length ? h('button', {
         class: `tl ${cekaji.length ? 'plne' : 'svetle'}`, type: 'button',
         onclick: (e) => propsatVse(ctx, rok, radky, naklady, e.currentTarget),
       }, cekaji.length ? `Propsat ${cekaji.length} ${cekaji.length === 1 ? 'měsíc' : cekaji.length < 5 ? 'měsíce' : 'měsíců'}` : 'Propsat celý rok znovu') : null,
-      h('button', { class: 'tl svetle', type: 'button', onclick: () => nastaveniGoogle(ctx, rok) }, pripojeno ? 'Nastavení' : 'Připojit tabulky')));
+      h('button', { class: 'tl svetle', type: 'button', onclick: () => nastaveniGoogle(ctx) }, pripojeno ? 'Nastavení' : 'Připojit tabulky')));
 }
 
 async function propsatVse(ctx, rok, radky, naklady, tlacitko) {
@@ -205,27 +204,24 @@ function novyKlic() {
 const idTabulky = (text) => (/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(text || '') || /^\s*([A-Za-z0-9_-]{25,})\s*$/.exec(text || '') || [])[1] || '';
 const odkazTabulky = (id) => (id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '');
 
-async function nastaveniGoogle(ctx, rok) {
+async function nastaveniGoogle(ctx) {
   const ulozene = googleNastaveni(ctx);
   const klic = ulozene.klic || novyKlic();
   const tab = ulozene.tabulky || {};
   const policko = (hodnota, popis, napoveda) => h('label', { class: 'pole' }, h('span', null, popis),
     h('input', { class: 'vstup', type: 'url', value: odkazTabulky(hodnota), placeholder: 'https://docs.google.com/spreadsheets/d/…', 'aria-label': popis }),
     napoveda ? h('small', { class: 'vedlejsi' }, napoveda) : null);
-  const poleMesice = policko(tab.mesice?.[rok], `Tržby ${rok} – výčetka po měsících`, 'Převedená na tabulku Google (ne .xlsx). Pro další rok si skript založí novou sám.');
   const poleSrovnani = policko(tab.srovnani, 'Tržby myčka – srovnání let', 'Do listu Zápis zapíše tržbu z počítadel každého měsíce.');
-  const poleRozdeleni = policko(tab.rozdeleni, 'Myčka rozdělení financí', 'Do listu roku zapíše „tržba minus náklad“ každého měsíce a seznam Do banky.');
+  const poleRozdeleni = policko(tab.rozdeleni, 'Myčka rozdělení financí', 'Do listu roku zapíše „tržba minus náklad“ a 15 % každého měsíce a seznam Do banky – jen čísla do tvých řádků.');
   const hodnotaPole = (p) => p.querySelector('input').value;
-  const tabulky = () => ({
-    mesice: { ...(tab.mesice || {}), [rok]: idTabulky(hodnotaPole(poleMesice)) },
-    srovnani: idTabulky(hodnotaPole(poleSrovnani)), rozdeleni: idTabulky(hodnotaPole(poleRozdeleni)),
-  });
+  // výčetka zůstává jen v appce – tabulka tržeb po měsících se už nepropojuje
+  const tabulky = () => ({ srovnani: idTabulky(hodnotaPole(poleSrovnani)), rozdeleni: idTabulky(hodnotaPole(poleRozdeleni)) });
   const adresa = h('input', { class: 'vstup', type: 'url', value: ulozene.url || '', placeholder: 'https://script.google.com/macros/s/…/exec', 'aria-label': 'Adresa webové aplikace' });
   const zprava = h('div', { class: 'popis', 'aria-live': 'polite' });
   const chybaZpravy = (text) => nahrad(zprava, h('span', { class: 'chyba-text' }, text));
   const kopirovat = async () => {
     const t = tabulky();
-    if (!t.mesice[rok] || !t.srovnani || !t.rozdeleni) { chybaZpravy('Nejdřív vlož odkazy na všechny tři tabulky (nahoře).'); return; }
+    if (!t.srovnani || !t.rozdeleni) { chybaZpravy('Nejdřív vlož odkazy na obě tabulky (nahoře).'); return; }
     try {
       const r = await fetch('google/trzby.gs.txt', { cache: 'no-store' });
       const sablona = r.ok ? await r.text() : '';
@@ -255,20 +251,21 @@ async function nastaveniGoogle(ctx, rok) {
       const odpoved = await poslat({ url, klic }, { akce: 'test' });
       const t = tabulky();
       const ve = odpoved.tabulky || {};
-      const jine = (ve.mesice?.[rok]?.id && ve.mesice[rok].id !== t.mesice[rok]) || (ve.srovnani?.id || '') !== t.srovnani || (ve.rozdeleni?.id || '') !== t.rozdeleni;
+      const jine = (ve.srovnani?.id || '') !== t.srovnani || (ve.rozdeleni?.id || '') !== t.rozdeleni;
       if (jine) throw new Error('skript má jiné tabulky, než jsou tady nahoře – zkopíruj kód znovu a nasaď novou verzi.');
       await ulozGoogle(ctx, { url, klic, tabulky: t, verze: Number(odpoved.verze) || 1, obousmerne: odpoved.obousmerne === true });
-      const nazvy = [ve.mesice?.[rok]?.nazev, ve.srovnani?.nazev, ve.rozdeleni?.nazev].filter(Boolean);
+      const nazvy = [ve.srovnani?.nazev, ve.rozdeleni?.nazev].filter(Boolean);
       toast(`Připojeno: ${nazvy.map((n) => `„${n}“`).join(', ')} ✓${odpoved.obousmerne ? ' · obousměrně' : ''}`);
-      if (!odpoved.obousmerne) toast('Obousměrné propojení ještě neběží: ve skriptu spusť jednou funkci zapnoutObousmerne (▶).', 'chyba');
+      if (Number(odpoved.verze) < 4) toast('Skript je starší verze – zkopíruj nový kód, vlož ho a nasaď novou verzi.', 'chyba');
+      else if (!odpoved.obousmerne) toast('Obousměrné propojení ještě neběží: ve skriptu spusť jednou funkci zapnoutObousmerne (▶).', 'chyba');
       zavrit(true);
     } catch (e) { chybaZpravy(`Nepovedlo se: ${e.message}`); }
   };
   const ok = await panel({
     titulek: '☁️ Připojit Google tabulky',
-    podtitulek: 'Jednou, nejlépe na počítači. Appka pak bude sama propisovat do tvých skutečných tabulek.',
+    podtitulek: 'Jednou, nejlépe na počítači. Appka pak bude sama propisovat čísla do Rozdělení financí a Srovnání let.',
     obsah: (zavrit) => h('div', { class: 'google-navod' },
-      poleMesice, poleSrovnani, poleRozdeleni,
+      poleSrovnani, poleRozdeleni,
       h('ol', null,
         h('li', null, 'Otevři ', h('b', null, 'script.google.com'), ' (stejný Google účet, který má k tabulkám přístup) a dej ', h('b', null, 'Nový projekt'), '.'),
         h('li', null, 'Smaž, co tam je, a vlož kód: ',
@@ -278,7 +275,7 @@ async function nastaveniGoogle(ctx, rok) {
           h('br'), h('small', null, 'Skript už máš nasazený? Stačí vložit nový kód a dát ', h('b', null, 'Implementovat → Spravovat implementace → ✎ → Verze: Nová verze → Implementovat'),
             ' – adresa zůstane stejná.')),
         h('li', null, 'Obousměrně: v editoru skriptu nahoře vyber funkci ', h('b', null, 'zapnoutObousmerne'), ' a dej ', h('b', null, '▶ Spustit'),
-          ' (jen jednou, Google se zeptá na povolení). Pak se úpravy výčetky a nákladů v listu měsíce i úpravy v Rozdělení financí samy propíšou do appky.'),
+          ' (jen jednou, Google se zeptá na povolení). Pak se úpravy „tržby minus náklad“ a odečtu v Rozdělení financí samy propíšou do appky.'),
         h('li', null, 'Zkopíruj adresu webové aplikace a vlož ji sem:')),
       h('div', { class: 'pole' }, adresa),
       zprava,
@@ -513,7 +510,7 @@ async function mesicTrzeb(ctx, rok, mesic) {
           : zmeneno && konceptZMinula ? 'Rozepsané z minula – ulož nebo zahoď nahoře'
             : zmeneno ? 'Rozepsané – uloží se samo'
               : vTelefonu ? 'Uloženo v telefonu – odešle se, až bude signál'
-                : ulozenoKdy ? `${zGoogle ? 'Upraveno v Google tabulce' : 'Uloženo'} ${kdy(ulozenoKdy)} ✓` : 'Zatím nic';
+                : ulozenoKdy ? `${zGoogle ? 'Rozdělení upravené v Google tabulce' : 'Uloženo'} ${kdy(ulozenoKdy)} ✓` : 'Zatím nic';
   }
   let casovacUlozeni = null;
   let casovacGoogle = null;
@@ -557,7 +554,7 @@ async function mesicTrzeb(ctx, rok, mesic) {
     }
   };
   ulozitTl.addEventListener('click', ulozit);
-  // Do Google až chvilku po posledním uložení (propsání trvá pár sekund a přepisuje celý list měsíce).
+  // Do Google až chvilku po posledním uložení (propsání rozdělení a srovnání trvá pár sekund).
   const naplanujGoogle = (vstup) => {
     if (!googlePripojeno(ctx) || ctx.data.rezim === 'ukazka') return;
     clearTimeout(casovacGoogle);
@@ -610,7 +607,7 @@ async function mesicTrzeb(ctx, rok, mesic) {
   const googleStav = h('p', { class: 'trzby-google-stav', 'aria-live': 'polite', hidden: !googlePripojeno(ctx) },
     !ulozeny ? '' : ulozeny.google_odeslano
       ? `☁️ V Google tabulkách od ${kdy(ulozeny.google_odeslano)} – vzorce tabulek vyšly stejně ✓`
-      : ulozeny.z_google ? '☁️ Upraveno v Google tabulce – kontrola v tabulce se obnoví, až otevřeš přehled roku.' : '☁️ Čeká na propsání do Google tabulek.');
+      : ulozeny.z_google ? '☁️ Rozdělení upravené v Google tabulce – kontrola se obnoví, až otevřeš přehled roku.' : '☁️ Čeká na propsání do Google tabulek.');
 
   const obsah = h('div', null,
     hlavicka(ctx, nazevMesice(rok, mesic), { zpet: `/trzby?rok=${rok}`, pod: 'Tržby – jen pro tebe' }),

@@ -177,7 +177,7 @@ export async function formularNakladu(ctx, { naklad = null, rok = null, mesic = 
 
   return Boolean(await panel({
     titulek: naklad ? 'Upravit náklad' : 'Nový náklad',
-    podtitulek: 'Propíše se do výdajů výčetky, do rozdělení a do Google tabulek.',
+    podtitulek: 'Propíše se do výdajů výčetky a do rozdělení (i do Google tabulky Rozdělení financí).',
     obsah: (zavrit) => h('div', { class: 'trzby-formular-nakladu' },
       druhy,
       h('label', { class: 'pole' }, komuPopis, komu), komuSeznam,

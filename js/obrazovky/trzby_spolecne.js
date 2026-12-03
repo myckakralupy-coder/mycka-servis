@@ -1,7 +1,8 @@
 // Společné kousky záložky Tržby (jen správce): formáty, přepínání sekcí a propisování do Google tabulek.
-// Do Google posílá měsíc (výčetka + náklady), rozdělení a srovnání let, a zvlášť odvozy do banky. Obousměrně
-// (Michal 3. 12.): výčetku, náklady a rozdělení jde přepsat i v tabulce – skript tabulky pošle změny do appky.
-// Každá tabulka si čísla spočítá vlastními vzorci a vrátí, jestli jí vyšlo totéž (kontrola).
+// Do Google jde jen rozdělení (tržba minus náklad, 15 %) a tržba do Srovnání let, zvlášť odvozy do banky; výčetka
+// a náklady zůstávají jen v appce (Michal 3. 12. 2026). Skript píše jen čísla do Michalových řádků, nic jiného
+// v tabulkách nemění. Obousměrně: tržbu minus náklad a odečet jde přepsat i v Rozdělení financí – skript je pošle
+// do appky. Každá tabulka si čísla spočítá vlastními vzorci a vrátí, jestli jí vyšlo totéž (kontrola).
 import { h, toast } from '../ui.js';
 import {
   vypocetTrzby, vypocetRozdeleni, nakladyMesice, VYCHOZI_ROZDELENI, NAZVY_MESICU, formatDatum, formatCas, dnesISO,
@@ -71,27 +72,15 @@ export async function poslat(google, telo) {
   return odpoved;
 }
 
-/** Co se o měsíci posílá do Google: výčetka, její náklady, výsledky appky, rozdělení a tržba pro srovnání let. */
+/** Co se o měsíci posílá do Google: jen rozdělení a tržba pro srovnání let (výčetka a náklady zůstávají v appce). */
 export function teloMesice(ctx, radek, naklady) {
   const { rok, mesic, vstup } = radek;
-  const mesicni = nakladyMesice(naklady, rok, mesic)
-    .sort((a, b) => String(a.datum || '').localeCompare(String(b.datum || '')));
-  const v = vypocetTrzby(vstup, { naklady: mesicni });
-  const roz = vypocetRozdeleni(v, vstup.rozdeleni, nastaveniRozdeleni(ctx));
-  const { vydaje: _stare, rozdeleni: _roz, ...vycetka } = vstup || {};
+  const v = vypocetTrzby(vstup, { naklady: nakladyMesice(naklady, rok, mesic) });
+  const roz = vypocetRozdeleni(v, (vstup || {}).rozdeleni, nastaveniRozdeleni(ctx));
   return {
     v,
     telo: {
-      akce: 'mesic', rok, mesic, nazev: nazevMesice(rok, mesic), vstup: vycetka,
-      naklady: mesicni.map((n) => ({
-        id: n.id || null,   // obousměrně: tabulka si id pamatuje a úpravu řádku pošle zpátky k tomu správnému nákladu
-        datum: n.datum || null, druh: n.druh, popis: n.popis || '', komu: n.komu || '', castka: n.castka,
-        zeSvych: Boolean(n.ze_svych), proplaceno: n.proplaceno || null,
-      })),
-      vysledek: {
-        bankovky: v.bankovkyCelkem, mince: v.minceCelkem, trzba: v.trzbaCelkem, vydaje: v.vydaje.celkem,
-        poVydajich: v.poVydajich, pocitadla: v.pocitadla.celkem, karty: v.pocitadla.karty, flotily: v.pocitadla.flotily,
-      },
+      akce: 'mesic', rok, mesic, nazev: nazevMesice(rok, mesic),
       rozdeleni: roz.pot == null ? null : {
         zaklad: roz.zaklad, procentoPpm: roz.procentoPpm, odecet: roz.odecet, pot: roz.pot,
         podily: roz.podily.map((p) => ({ jmeno: p.jmeno, castka: p.castka })),
