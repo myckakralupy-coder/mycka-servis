@@ -1,9 +1,9 @@
 // Servis: co je k řešení, závady a úkoly, servisní kniha, plány. Zápis úkonu a nahlášení závady.
-import { h, ikona, panel, toast, vyber, fotky, prazdne } from '../ui.js';
+import { h, ikona, panel, toast, vyber, fotky, prazdne, potvrd } from '../ui.js';
 import {
   kReseni, bezDiakritiky, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
   posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti, dnesISO,
-  LIMIT_KNIHY, zaznamProMisto,
+  LIMIT_KNIHY, zaznamProMisto, zbyvaMthText, textOdkladu, formatZbyva,
 } from '../logika.js';
 import {
   hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
@@ -126,7 +126,9 @@ function kartaPlanu(ctx, p, stavy, otevrena, naplanovane = []) {
         h('div', { class: 'tlumene', style: { fontWeight: 500, fontSize: '.88rem' } },
           p.aktivni === false ? 'vypnutý' : `${popisIntervalu(p)} · ${stavy.length} ${stavy.length === 1 ? 'místo' : stavy.length < 5 ? 'místa' : 'míst'}`),
         naplanovane.length ? h('div', { class: 'naplanovano-radek' }, `📅 naplánováno ${kdyDen(naplanovane[0].den, ctx.dnes)}`
-          + `${naplanovane[0].osoba_id ? ` · ${ctx.jmeno(naplanovane[0].osoba_id)}` : ''}`) : null),
+          + `${naplanovane[0].osoba_id ? ` · ${ctx.jmeno(naplanovane[0].osoba_id)}` : ''}`) : null,
+        // Michal 3. 12.: v tabulce K řešení i kolik zbývá motohodin (u nejnaléhavějšího místa) a o kolik je úkon odložený
+        souhrnMth(ctx, stavy), souhrnOdkladu(ctx, stavy)),
       nejnalehavejsi ? h('span', { class: 'pocet' }, stitekStavu(nejnalehavejsi)) : null),
     h('div', { class: 'sekce-obsah' },
       h('div', { class: 'narocnost-radek' }, stitekNarocnosti(p.narocnost), odkazNavodu(p)),
@@ -145,7 +147,131 @@ function kartaPlanu(ctx, p, stavy, otevrena, naplanovane = []) {
           class: 'tl svetle', type: 'button',
           onclick: () => naplanovatServis(ctx, { plan: p, mista: (naRade.length ? naRade : []).map((s) => s.misto_id), den: ctx.dnes }),
         }, '📅 Naplánovat'),
+        ctx.spravce && p.aktivni !== false && p.typ !== 'potreba' && stavy.some((s) => s.posledni)
+          ? h('button', { class: 'tl svetle', type: 'button', onclick: () => odlozitUkon(ctx, p, stavy) }, '⏸️ Odložit') : null,
+        ctx.spravce && p.typ !== 'potreba' ? h('button', { class: 'tl svetle', type: 'button', onclick: () => zmenitInterval(ctx, p) }, '✎ Interval') : null,
         ctx.spravce ? h('button', { class: 'tl svetle', onclick: () => upravPlan(ctx, p) }, 'Upravit plán') : null)));
+}
+
+/** Souhrn plánu na motohodiny: kolik zbývá u nejnaléhavějšího místa (u více míst i které). */
+function souhrnMth(ctx, stavy) {
+  const s = stavy.filter((x) => x.plan.typ === 'mth' && x.zbyvaMth != null).sort((a, b) => a.zbyvaMth - b.zbyvaMth)[0];
+  if (!s) return null;
+  return h('div', { class: `zbyva-mth${s.zbyvaMth < 0 ? ' po-terminu' : ''}` },
+    `⏱️ ${stavy.length > 1 ? `${ctx.misto(s.misto_id)}: ` : ''}${zbyvaMthText(s)}${s.plan.soucet_boxu ? ' (součet boxů)' : ''}`);
+}
+
+/** Odklad v souhrnu plánu: „⏸️ odloženo o 14 dní“, u různých míst po místech. */
+function souhrnOdkladu(ctx, stavy) {
+  const odlozene = stavy.filter((s) => s.odlozeno);
+  if (!odlozene.length) return null;
+  const vsudeStejne = odlozene.length === stavy.length && new Set(odlozene.map((s) => textOdkladu(s))).size === 1;
+  const text = vsudeStejne ? textOdkladu(odlozene[0])
+    : `odloženo: ${odlozene.map((s) => `${ctx.misto(s.misto_id)} ${textOdkladu(s).replace('odloženo ', '')}`).join(', ')}`;
+  return h('div', { class: 'odlozeno-radek' }, `⏸️ ${text}`);
+}
+
+/** Kdo, kdy, o kolik a proč odložil (řádky pod místem). */
+function detailOdkladu(ctx, s) {
+  if (!s.odlozeno) return null;
+  const jednotka = (o) => (o.o_mth ? `${cislo(o.o_mth)} mth` : `${o.o_dni} ${o.o_dni === 1 ? 'den' : o.o_dni < 5 ? 'dny' : 'dní'}`);
+  return h('div', { class: 'odklad-detail' }, `⏸️ ${textOdkladu(s)}`,
+    (s.odlozeno.seznam || []).map((o) => h('div', { class: 'odklad-polozka' },
+      `+${jednotka(o)} · ${ctx.jmeno(o.kdo)} ${o.kdy ? formatDatum(dnesISO(new Date(o.kdy))) : ''}${o.duvod ? ` · „${o.duvod}“` : ''}`)));
+}
+
+/**
+ * Odložit úkon (Michal 3. 12.): na vybraných místech o X dní, u plánů na motohodiny o X motohodin. Platí do dalšího zápisu
+ * úkonu; víc odkladů se sčítá. Tady jde odklad i zrušit. Jen správce (databáze to hlídá taky).
+ */
+async function odlozitUkon(ctx, p, stavy) {
+  const naMth = p.typ === 'mth';
+  const jednotka = (n) => (naMth ? 'mth' : n === 1 ? 'den' : n >= 2 && n <= 4 ? 'dny' : 'dní');
+  const sZapisem = stavy.filter((s) => s.posledni);
+  const naRade = sZapisem.filter((s) => NA_RADE.includes(s.stav));
+  // předvybraná místa na řadě, jinak to nejnaléhavější (stavy jsou seřazené od nejnaléhavějšího)
+  const mista = vyber(sZapisem.map((s) => [s.misto_id, ctx.misto(s.misto_id)]),
+    { vybrane: (naRade.length ? naRade : sZapisem.slice(0, 1)).map((s) => s.misto_id) });
+  const rychle = naMth ? [50, 100, 200] : [7, 14, 30];
+  const kolik = h('input', { class: 'vstup velky', type: 'number', inputmode: 'numeric', min: '1', value: String(rychle[0]), 'aria-label': `O kolik ${naMth ? 'motohodin' : 'dní'}` });
+  const volby = vyber(rychle.map((n) => [String(n), `${n} ${jednotka(n)}`]), { vybrane: [String(rychle[0])], jednaJedina: true });
+  volby.uzel.addEventListener('change', () => { kolik.value = volby.hodnoty()[0]; nahled(); });
+  const duvod = h('input', { class: 'vstup', type: 'text', maxlength: 300, placeholder: 'Proč (nepovinné), např. filtr je ještě čistý' });
+  const nahledText = h('p', { class: 'napoveda' });
+  const chyba = h('div', { class: 'chyba-text' });
+  function nahled() {
+    const n = Math.round(Number(kolik.value));
+    const vybrana = new Set(mista.hodnoty());
+    nahledText.textContent = n >= 1 && vybrana.size ? `Nový termín: ${sZapisem.filter((s) => vybrana.has(s.misto_id)).map((s) => {
+      if (naMth) return `${ctx.misto(s.misto_id)} ${s.zbyvaMth != null ? (s.zbyvaMth + n >= 0 ? `zbývá ${cislo(s.zbyvaMth + n)} mth` : `${cislo(-(s.zbyvaMth + n))} mth po termínu`) : `+${n} mth`}`;
+      return `${ctx.misto(s.misto_id)} ${s.zbyvaDni != null ? formatZbyva(s.zbyvaDni + n) : `+${n} ${jednotka(n)}`}`;
+    }).join(', ')}.` : '';
+  }
+  kolik.addEventListener('input', nahled);
+  mista.uzel.addEventListener('change', nahled);
+  nahled();
+  const aktivni = sZapisem.filter((s) => s.odlozeno);
+  const vysledek = await panel({
+    titulek: `⏸️ Odložit: ${p.nazev}`,
+    podtitulek: `Termín se posune o zadaný počet ${naMth ? 'motohodin' : 'dní'}. Platí do dalšího zápisu úkonu, pak se počítá zase od něj.`,
+    obsah: (zavrit) => h('div', null,
+      aktivni.length ? h('div', { class: 'pruh info odklad-aktivni' }, '⏸️', h('div', null,
+        h('b', null, 'Už odloženo:'), aktivni.map((s) => h('div', null, `${ctx.misto(s.misto_id)} – `, detailOdkladu(ctx, s))),
+        h('button', { class: 'tl svetle', type: 'button', style: { marginTop: '8px' }, onclick: () => zavrit({ zrusit: true }) }, 'Zrušit odklad'))) : null,
+      sZapisem.length > 1 ? h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Kde'), mista.uzel) : null,
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, `O kolik ${naMth ? 'motohodin' : 'dní'}`), volby.uzel,
+        h('div', { class: 'radek-vstup', style: { marginTop: '10px' } }, kolik, h('span', { class: 'jednotka' }, naMth ? 'mth' : 'dní')), nahledText),
+      h('div', { class: 'pole' }, duvod),
+      chyba,
+      h('button', { class: 'tl plne velke', type: 'button', style: { width: '100%' }, onclick: () => {
+        const n = Math.round(Number(kolik.value));
+        if (!mista.hodnoty().length) { chyba.textContent = 'Vyber, kde úkon odložit.'; return; }
+        if (!(n >= 1) || n > (naMth ? 100000 : 3650)) { chyba.textContent = `Zadej, o kolik ${naMth ? 'motohodin' : 'dní'} (aspoň 1).`; return; }
+        zavrit({ n, mista: mista.hodnoty(), duvod: duvod.value.trim() || null });
+      } }, 'Odložit')),
+  });
+  if (!vysledek) return;
+  try {
+    if (vysledek.zrusit) {
+      if (!await potvrd('Zrušit odklad?', `Termíny se zase budou počítat od posledního zápisu úkonu (${p.nazev}).`, { ano: 'Zrušit odklad' })) return;
+      await ctx.data.zrusitOdklad(aktivni.flatMap((s) => (s.odlozeno.seznam || []).map((o) => o.id)).filter(Boolean));
+      toast('Odklad zrušen');
+    } else {
+      const r = await ctx.data.odlozitUkon({ plan_id: p.id, mista: vysledek.mista, o_dni: naMth ? null : vysledek.n, o_mth: naMth ? vysledek.n : null,
+        duvod: vysledek.duvod });
+      toast(r?.vFronte ? 'Uloženo v telefonu, odešle se, až bude signál.' : `Odloženo o ${naMth ? cislo(vysledek.n) : vysledek.n} ${jednotka(vysledek.n)}`);
+    }
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
+}
+
+/** Rychlá změna intervalu plánu (jinak celé „Upravit plán“). Termíny se přepočítají z posledního záznamu. */
+async function zmenitInterval(ctx, p) {
+  const naMth = p.typ === 'mth';
+  const pole = h('input', { class: 'vstup velky', type: 'number', inputmode: 'numeric', min: '1', value: String(p.interval_hodnota ?? ''),
+    'aria-label': 'Nový interval' });
+  const chyba = h('div', { class: 'chyba-text' });
+  const hodnota = await panel({
+    titulek: `✎ Interval: ${p.nazev}`,
+    podtitulek: `Teď ${popisIntervalu(p)}. Termíny se po uložení přepočítají z posledního záznamu.`,
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'pole' }, h('div', { class: 'radek-vstup' }, h('span', { class: 'jednotka' }, 'každých'), pole,
+        h('span', { class: 'jednotka' }, naMth ? `mth${p.soucet_boxu ? ' (součet boxů)' : ''}` : 'dní'))),
+      chyba,
+      h('button', { class: 'tl plne velke', type: 'button', style: { width: '100%' }, onclick: () => {
+        const n = Math.round(Number(pole.value));
+        if (!(n >= 1)) { chyba.textContent = 'Zadej číslo větší než 0.'; return; }
+        zavrit(n);
+      } }, 'Uložit')),
+  });
+  if (!hodnota || hodnota === Number(p.interval_hodnota)) return;
+  const ulozeny = { ...p, interval_hodnota: hodnota };
+  try {
+    await ctx.data.ulozPlan(ulozeny);
+    ctx.zaklad.plany = ctx.zaklad.plany.map((x) => (x.id === p.id ? ulozeny : x));
+    toast(`Interval: každých ${cislo(hodnota)} ${naMth ? 'mth' : 'dní'}`);
+    ctx.obnov();
+  } catch (e) { ctx.chyba(e); }
 }
 
 function kartaMist(ctx, stavy) {
@@ -155,10 +281,12 @@ function kartaMist(ctx, stavy) {
       h('div', { class: 'vedlejsi' }, s.posledni
         ? [`naposledy ${formatDatum(s.posledni.datum, true)}${s.plan.typ === 'mth' && !s.plan.soucet_boxu && s.posledni.mth != null
           ? ` při ${cislo(s.posledni.mth)} mth` : ''}`, terminMth(s)].filter(Boolean).join(' · ')
-        : 'zatím bez záznamu')),
+        : 'zatím bez záznamu'),
+      detailOdkladu(ctx, s)),
     s.stav === 'nezname' && ctx.spravce
       ? h('button', { class: 'tl svetle', onclick: () => vychoziStav(ctx, s) }, 'Zadat')
-      : stitekStavu(s))))) : null;
+      : h('div', { class: 'stitky-stavu' }, stitekStavu(s),
+        s.plan.typ === 'mth' && s.zbyvaMth != null ? h('span', { class: `stitek ${s.zbyvaMth < 0 ? 'cerveny' : 'modry'}` }, zbyvaMthText(s)) : null))))) : null;
 }
 
 // ---------- Závady a úkoly ----------

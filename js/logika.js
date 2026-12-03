@@ -114,14 +114,18 @@ export function stavyPlanu({ plany, posledni, odecty, dnes, bliziSeDni = 7 }) {
     if (plan.aktivni === false) continue;
     for (const misto_id of plan.mista) {
       const p = posl.get(`${plan.id}|${misto_id}`) || null;
-      const s = { plan, misto_id, posledni: p, stav: 'ok', zbyvaDni: null, zbyvaMth: null, dniOd: null };
+      const s = { plan, misto_id, posledni: p, stav: 'ok', zbyvaDni: null, zbyvaMth: null, dniOd: null, odlozeno: null };
       if (p) s.dniOd = rozdilDni(p.datum, dnes);
+      // Odklad (db/022): o kolik dní / motohodin správce úkon od posledního zápisu odložil.
+      const odlozenoDni = plan.typ === 'dny' ? Number(p?.odlozeno_dni) || 0 : 0;
+      const odlozenoMth = plan.typ === 'mth' ? Number(p?.odlozeno_mth) || 0 : 0;
+      if (odlozenoDni || odlozenoMth) s.odlozeno = { dni: odlozenoDni || null, mth: odlozenoMth || null, seznam: p.odklady || [] };
       if (plan.typ === 'potreba') {
         s.stav = 'potreba';
       } else if (!p) {
         s.stav = 'nezname';
       } else if (plan.typ === 'dny') {
-        s.zbyvaDni = Number(plan.interval_hodnota) - s.dniOd;
+        s.zbyvaDni = Number(plan.interval_hodnota) + odlozenoDni - s.dniOd;
       } else if (plan.typ === 'mth') {
         const boxy = plan.soucet_boxu ? BOXY : [misto_id];
         let ted = 0;
@@ -141,7 +145,7 @@ export function stavyPlanu({ plany, posledni, odecty, dnes, bliziSeDni = 7 }) {
         } else {
           s.mthTed = ted;
           s.mthOd = ted - posledniMth;
-          s.zbyvaMth = Math.round(Number(plan.interval_hodnota) - s.mthOd);
+          s.zbyvaMth = Math.round(Number(plan.interval_hodnota) + odlozenoMth - s.mthOd);
           s.tempo = rychlost;
           if (rychlost > 0) s.zbyvaDni = Math.floor(s.zbyvaMth / rychlost - rozdilDni(datumOdectu, dnes));
           if (s.zbyvaMth <= 0) s.zbyvaDni = Math.min(s.zbyvaDni ?? -1, -1);
@@ -171,6 +175,20 @@ export function terminMth(s) {
   const cil = Number(s.mthTed) + z;
   // „další při“: počítadlo, při kterém je úkon na řadě příště (ne stav při posledním úkonu).
   return `další při ${mth(cil)} (${z >= 0 ? `zbývá ${mth(z)}` : `${mth(-z)} po termínu`})`;
+}
+
+/** Zbývající motohodiny krátce: „zbývá 340 mth“ / „80 mth po termínu“ (jen plány na motohodiny). */
+export function zbyvaMthText(s) {
+  if (s?.plan?.typ !== 'mth' || s.zbyvaMth == null) return '';
+  return s.zbyvaMth >= 0 ? `zbývá ${mth(s.zbyvaMth)}` : `${mth(-s.zbyvaMth)} po termínu`;
+}
+
+/** Odklad krátce: „odloženo o 14 dní“ / „odloženo o 200 mth“. */
+export function textOdkladu(s) {
+  const o = s?.odlozeno;
+  if (!o) return '';
+  if (o.mth) return `odloženo o ${mth(o.mth)}`;
+  return `odloženo o ${o.dni} ${o.dni === 1 ? 'den' : o.dni < 5 ? 'dny' : 'dní'}`;
 }
 
 /**
@@ -2237,4 +2255,22 @@ export function zapisnikNaDnes(polozky, osobaId, ted = new Date()) {
   return polozky.filter((z) => z.ukol && !z.hotovo && vidiZapis(z, osobaId)
     && ((z.pripomenout && dnesISO(new Date(z.pripomenout)) <= dnes) || (z.osoba_id !== osobaId && z.vytvoreno >= nedavno)))
     .sort((a, b) => String(a.pripomenout || '9').localeCompare(String(b.pripomenout || '9')) || (a.vytvoreno < b.vytvoreno ? 1 : -1));
+}
+
+/**
+ * Trend naměřené teploty (Michal 3. 12.): šipka a o kolik se změnila za hodinu (a za 3 hodiny, když je to víc vidět).
+ * Pod 0,3 °C za hodinu je teplota stálá. Bez údaje o změně null.
+ */
+export function trendTeploty(n) {
+  const z1 = Number.isFinite(n?.zmena_1h) ? n.zmena_1h : null;
+  const z3 = Number.isFinite(n?.zmena_3h) ? n.zmena_3h : null;
+  if (z1 == null && z3 == null) return null;
+  const zmena = (z) => `${z > 0 ? '+' : z < 0 ? '−' : '±'}${Math.abs(z).toFixed(1).replace('.', ',')} °C`;
+  const hlavni = z1 ?? z3 / 3;
+  const smer = Math.abs(hlavni) < 0.3 ? 'stala' : hlavni > 0 ? 'roste' : 'klesa';
+  const sipka = { stala: '→', roste: '↗', klesa: '↘' }[smer];
+  const casti = [];
+  if (z1 != null) casti.push(smer === 'stala' ? `drží se (${zmena(z1)} za hodinu)` : `${zmena(z1)} za hodinu`);
+  if (z3 != null && (z1 == null || Math.abs(z3) >= 1)) casti.push(`${zmena(z3)} za 3 h`);
+  return { smer, sipka, text: casti.join(' · ') };
 }

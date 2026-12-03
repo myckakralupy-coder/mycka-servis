@@ -152,6 +152,21 @@ over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.include
   over('fronta zápisníku prázdná', d.fronta.pocet(), 0);
 }
 
+// 8c) Odklad úkonu bez signálu: hned se přičte k poslednímu úkonu, po signálu odejde do tabulky odklad.
+{
+  signal = true;
+  await d.posledni();
+  signal = false;
+  await d.odlozitUkon({ plan_id: 'prasek', mista: ['box1'], o_dni: 14, duvod: 'Čeká se na díl' });
+  const p = (await d.posledni()).find((x) => x.plan_id === 'prasek' && x.misto_id === 'box1');
+  over('odklad bez signálu je hned vidět', [p.odlozeno_dni, p.odklady?.[0]?.duvod, !!p.vFronte], [14, 'Čeká se na díl', true]);
+  signal = true;
+  prijato.length = 0;
+  await d.fronta.odesli();
+  over('po signálu odklad do tabulky', prijato, ['POST /rest/v1/odklad']);
+  over('fronta odkladu prázdná', d.fronta.pocet(), 0);
+}
+
 // 9) Hlášení zákazníka na serveru webu (odměna, Nebyla to závada): token v hlavičce, chyby serveru česky, bez signálu nic.
 const puvodniFetch = globalThis.fetch;
 const web = [];

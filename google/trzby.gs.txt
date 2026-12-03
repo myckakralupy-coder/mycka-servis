@@ -10,11 +10,15 @@
  *    (podíly spočítají její vlastní vzorce),
  *  - odvozy do banky → seznam „Do banky“ v listu roku tabulky „Myčka rozdělení financí“.
  * Pokaždé si tabulky spočítají své vzorce a skript vrátí, jestli jim vyšlo totéž co appce (kontrola).
- * Listy měsíců jsou zamčené s upozorněním – čísla se mění v appce, tabulka se pak přepíše.
- * KLIC je tajný klíč a TABULKY odkazy na tvoje tabulky – vložila je appka při kopírování.
+ * Obousměrně (Michal 3. 12. 2026): výčetku měsíce (bankovky, mince, terminál, panel, pokladničky, zásobníky, poznámku)
+ * můžeš přepsat i přímo v listu měsíce – skript ji hned pošle do appky (funkce trzba_z_google v databázi appky).
+ * Náklady a rozdělení se dál mění jen v appce. Jednou po vložení kódu spusť v editoru funkci zapnoutObousmerne (▶).
+ * KLIC je tajný klíč, TABULKY odkazy na tvoje tabulky a SUPABASE adresa databáze appky – vložila je appka při kopírování.
  */
 const KLIC = '__KLIC__';
 const TABULKY = __TABULKY__;
+const SUPABASE = __SUPABASE__;
+const VERZE = 2;
 
 const MESICE = ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'];
 const BANKOVKY = [100, 200, 500, 1000, 2000, 5000];
@@ -39,7 +43,7 @@ function doPost(e) {
     const zamek = LockService.getScriptLock();
     zamek.waitLock(25000);
     try {
-      if (data.akce === 'test') return odpoved({ ok: true, tabulky: infoTabulek() });
+      if (data.akce === 'test') return odpoved({ ok: true, tabulky: infoTabulek(), verze: VERZE, obousmerne: obousmerneZapnute() });
       if (data.akce === 'mesic') return odpoved(propisMesic(data));
       if (data.akce === 'banka') return odpoved(propisBanku(data));
       return odpoved({ ok: false, chyba: 'Neznámá akce.' });
@@ -125,6 +129,12 @@ function propisMesic(data) {
   if (!(rok >= 2020 && rok <= 2100 && mesic >= 1 && mesic <= 12)) throw new Error('Špatný měsíc.');
   const upozorneni = [];
   const ss = tabulkaMesicu(rok, upozorneni);
+  // úpravy listu měsíce → appka (spouštěč „při úpravě“ pro tuhle tabulku, i pro nově založenou)
+  try {
+    zajistiSpoustec(ss.getId());
+  } catch (err) {
+    upozorneni.push('Obousměrné propojení ještě není povolené: v editoru skriptu jednou spusť funkci zapnoutObousmerne (▶).');
+  }
   const rozdily = zapisMesic(ss, data, upozorneni);
   prehledRoku(ss, rok);
   if (data.srovnani && TABULKY.srovnani) rozdily.push.apply(rozdily, zapisSrovnani(rok, mesic, Number(data.srovnani.castka), upozorneni));
@@ -167,7 +177,7 @@ function zapisMesic(ss, data, upozorneni) {
   const formaty = [];  // [rozsah, format]
 
   nastav(1, 1, 'KD - Kralupy nad Vltavou – ' + nazev);
-  nastav(1, 8, 'Vygenerováno z appky ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' – čísla měň v appce');
+  nastav(1, 8, 'Z appky ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' – výčetku můžeš měnit tady i v appce');
 
   // Měnička – bankovky k odvozu (A3:C11)
   nadpisy.push('A3'); nastav(3, 1, 'MĚNIČKA – BANKOVKY K ODVOZU');
@@ -312,7 +322,7 @@ function zapisMesic(ss, data, upozorneni) {
   sh.getRange('I19').setFontWeight('bold');
   sh.setColumnWidth(1, 190); sh.setColumnWidths(2, 5, 110); sh.setColumnWidth(8, 190); sh.setColumnWidths(9, 3, 110);
   sh.getRange('A' + (rPozn + 1)).setWrap(true);
-  sh.protect().setDescription('Vygenerováno z appky – čísla měň v appce.').setWarningOnly(true);
+  // Výčetka se dá upravovat i tady (obousměrně) – list měsíce se už nezamyká. Souhrn a náklady přepíše appka.
 
   // Pořadí listů: přehled, pak měsíce podle data
   seradListy(ss);
@@ -475,4 +485,135 @@ function propisBanku(data) {
   const v = Number(sh.getRange(r0, 2).getValue());
   const rozdily = v === Number(data.soucet) ? [] : ['Do banky: tabulka ' + kc(v) + ', appka ' + kc(data.soucet)];
   return { ok: true, kontrola: { ok: rozdily.length === 0, rozdily: rozdily }, upozorneni: [] };
+}
+
+// =====================================================================
+// Obousměrně: úprava výčetky v listu měsíce → appka
+// =====================================================================
+
+/** Jednou spusť v editoru (vyber zapnoutObousmerne a ▶ Spustit). Google se zeptá na povolení – je to tvůj skript. */
+function zapnoutObousmerne() {
+  if (!SUPABASE || !SUPABASE.url) throw new Error('Skript nemá adresu appky – zkopíruj kód z appky znovu.');
+  const ids = idTabulekMesicu();
+  ids.forEach(zajistiSpoustec);
+  const zprava = 'Obousměrné propojení je zapnuté pro ' + ids.length + (ids.length === 1 ? ' tabulku' : ids.length < 5 ? ' tabulky' : ' tabulek') + ' tržeb.';
+  Logger.log(zprava);
+  return zprava;
+}
+
+function idTabulekMesicu() {
+  const ids = Object.keys(TABULKY.mesice || {}).map((rok) => TABULKY.mesice[rok]).filter(Boolean);
+  const vlastnosti = PropertiesService.getScriptProperties().getProperties();
+  Object.keys(vlastnosti).forEach((k) => { if (/^mesice_\d{4}$/.test(k)) ids.push(vlastnosti[k]); });
+  return ids.filter((id, i) => ids.indexOf(id) === i);
+}
+
+function zajistiSpoustec(id) {
+  if (!SUPABASE || !SUPABASE.url || !id) return false;
+  const uz = ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'priUprave' && t.getTriggerSourceId() === id);
+  if (!uz) ScriptApp.newTrigger('priUprave').forSpreadsheet(id).onEdit().create();
+  return true;
+}
+
+function obousmerneZapnute() {
+  try {
+    return Boolean(SUPABASE && SUPABASE.url) && ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'priUprave');
+  } catch (err) {
+    return false;
+  }
+}
+
+/** Rok tabulky: podle odkazů od appky nebo tabulek, které skript založil; jinak z nadpisu listu („… – Září 2026“). */
+function rokTabulky(ss, sh) {
+  const id = ss.getId();
+  const zAppky = Object.keys(TABULKY.mesice || {}).filter((rok) => TABULKY.mesice[rok] === id)[0];
+  if (zAppky) return Number(zAppky);
+  const vlastnosti = PropertiesService.getScriptProperties().getProperties();
+  const zSkriptu = Object.keys(vlastnosti).filter((k) => /^mesice_\d{4}$/.test(k) && vlastnosti[k] === id)[0];
+  if (zSkriptu) return Number(zSkriptu.slice(7));
+  const m = /(\d{4})\s*$/.exec(String(sh.getRange('A1').getValue()));
+  return m ? Number(m[1]) : 0;
+}
+
+/** Spouštěč „při úpravě“ tabulky tržeb roku: ruční úprava výčetky v listu měsíce se hned pošle do appky. */
+function priUprave(e) {
+  if (!e || !e.range || !SUPABASE || !SUPABASE.url) return;
+  const sh = e.range.getSheet();
+  const mesic = MESICE.indexOf(sh.getName()) + 1;
+  if (!mesic) return;
+  const rPoznamky = najdiRadek(sh, 'POZNÁMKA', 500);
+  const r1 = e.range.getRow();
+  const r2 = e.range.getLastRow();
+  const vPoznamce = rPoznamky > 0 && r1 <= rPoznamky + 1 && r2 >= rPoznamky + 1;
+  // jen výčetka: sloupce A–F nad náklady (souhrn vpravo a náklady přepíše appka), nebo poznámka
+  if (!vPoznamce && (e.range.getColumn() > 6 || r1 >= 57)) return;
+  const rok = rokTabulky(e.source, sh);
+  if (!(rok >= 2020 && rok <= 2100)) return;
+  const vstup = ctiVycetku(sh);
+  if (!vstup) return;
+  const zamek = LockService.getScriptLock();
+  zamek.waitLock(25000);
+  try {
+    posliDoAppky(rok, mesic, vstup);
+    sh.getRange('H1').setValue('Výčetka poslaná do appky ' + Utilities.formatDate(new Date(), 'Europe/Prague', 'd. M. yyyy H:mm') + ' ✓');
+  } catch (err) {
+    sh.getRange('H1').setValue('⚠️ Do appky se nepodařilo poslat: ' + String((err && err.message) || err).slice(0, 150));
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+/** Výčetka z listu měsíce (stejné buňky, kam ji zapisuje zapisMesic). Jiné rozložení listu = null (nic se nepošle). */
+function ctiVycetku(sh) {
+  const oddily = [['A3', 'MĚNIČKA – BANKOVKY K ODVOZU'], ['A13', 'TREZOR – MINCE Z BOXŮ'], ['A20', 'VYSAVAČE'],
+    ['A27', 'DOBÍJECÍ TERMINÁL'], ['A29', 'DROBNÉ A POŠKOZENÉ'], ['A36', 'PANEL MYČKY – CELKOVÁ TRŽBA'],
+    ['A45', 'POKLADNIČKY (jen přehled)'], ['A52', 'ZÁSOBNÍKY MĚNIČKY (cca stav)']];
+  if (oddily.some(([a, t]) => bezDiakritiky(sh.getRange(a).getValue()) !== bezDiakritiky(t))) return null;
+  const posledni = Math.max(sh.getLastRow(), 56);
+  const rozsah = sh.getRange(1, 1, posledni, 6);
+  const vzorce = rozsah.getFormulas();
+  const hodnoty = rozsah.getValues();
+  // počet jako v appce: „47+4+44“ (vzorec =47+4+44 nebo číslo); jiný vzorec (=E25) = nevyplněno, nula = prázdné
+  const cti = (r, c, zaporne) => {
+    const vzorec = String(vzorce[r - 1][c - 1] || '');
+    if (vzorec) {
+      const s = vzorec.replace(/^=/, '').replace(/\s/g, '');
+      return (zaporne ? /^[+-]?\d+([+-]\d+)*$/ : /^\d+(\+\d+)*$/).test(s) ? s : '';
+    }
+    const x = hodnoty[r - 1][c - 1];
+    if (x === '' || x == null) return '';
+    if (typeof x === 'number') return x === 0 ? '' : String(x);
+    return String(x).trim();
+  };
+  const v = { bankovky: {}, trezor: {}, vysavace: {}, drobne: {}, zasobniky: {} };
+  BANKOVKY.forEach((n, i) => { v.bankovky[n] = cti(5 + i, 2); });
+  MINCE.forEach((n, i) => { const r = 15 + i; v.trezor[n] = { pocet: cti(r, 2), kasa: cti(r, 3), menicka: cti(r, 4) }; });
+  MINCE.forEach((n, i) => { const r = 22 + i; v.vysavace[n] = { pocet: cti(r, 2), kasa: cti(r, 3) }; });
+  v.terminal = cti(27, 2);
+  DROBNE.forEach((n, i) => { const r = 31 + i; v.drobne[n] = { kasa: cti(r, 2), trezor: cti(r, 3), vysavace: cti(r, 4), poskozene: cti(r, 5) }; });
+  v.pocitadla = { cash: cti(37, 2), karty: cti(38, 2), vysavace_cash: cti(40, 2), vysavace_karty: cti(41, 2), flotily: cti(42, 2) };
+  v.kasy = {
+    kasa1: { soucet: cti(47, 2), utraty: cti(48, 2), chybelo: cti(49, 2, true) },
+    kasa2: { soucet: cti(47, 3), utraty: cti(48, 3), chybelo: cti(49, 3, true) },
+  };
+  [20, 50].forEach((n, i) => { v.zasobniky[n] = cti(53 + i, 2); });
+  const rPoznamky = najdiRadek(sh, 'POZNÁMKA', posledni);
+  if (rPoznamky > 0 && rPoznamky < posledni) v.poznamka = String(hodnoty[rPoznamky][0] == null ? '' : hodnoty[rPoznamky][0]).replace(/^'/, '');
+  return v;
+}
+
+function posliDoAppky(rok, mesic, vstup) {
+  const r = UrlFetchApp.fetch(String(SUPABASE.url).replace(/\/$/, '') + '/rest/v1/rpc/trzba_z_google', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { apikey: SUPABASE.klic },
+    payload: JSON.stringify({ p_klic: KLIC, p_rok: rok, p_mesic: mesic, p_vstup: vstup }),
+    muteHttpExceptions: true,
+  });
+  if (r.getResponseCode() >= 300) {
+    let zprava = r.getContentText();
+    try { zprava = JSON.parse(zprava).message || zprava; } catch (err) { /* text */ }
+    throw new Error('appka odpověděla ' + r.getResponseCode() + ': ' + String(zprava).slice(0, 160));
+  }
+  return JSON.parse(r.getContentText() || '{}');
 }

@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -219,6 +219,8 @@ over(r.rows?.[0]?.zmenil === S, 'správce zapíše tržbu', r.chyba);
 await jako(S, "update public.trzba set google_odeslano = now() where rok = 2026 and mesic = 11");
 r = await jako(S, "select count(*)::int as n from public.trzba_historie");
 over(r.rows?.[0]?.n === 0, 'značka Google historii nevytváří');
+// (verze z dřívějška – rozepsané uložení do 15 minut by se slilo, db/023)
+await db.exec("alter table public.trzba disable trigger trzba_zmena; update public.trzba set zmeneno = now() - interval '1 hour' where rok = 2026 and mesic = 11; alter table public.trzba enable trigger trzba_zmena;");
 await jako(S, "update public.trzba set vstup = '{\"a\":2}' where rok = 2026 and mesic = 11");
 r = await jako(S, "select (select count(*)::int from public.trzba_historie) as n, google_odeslano from public.trzba where rok = 2026 and mesic = 11");
 over(r.rows?.[0]?.n === 1 && r.rows[0].google_odeslano === null, 'změna měsíce: verze do historie, znovu do Google');
@@ -779,7 +781,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -1193,6 +1195,89 @@ ok++;
   over(r.pocet === 1, 'autor svůj zápis smaže', JSON.stringify(r));
   r = await jako(A, "insert into public.zapisnik (osoba_id, text) values ($1, '   ')", [A]);
   over(r.chyba, 'prázdný zápis nejde', JSON.stringify(r));
+}
+
+
+// ---------- Odložení servisního úkonu (db/022) ----------
+{
+  const pp = async (plan, misto) => (await db.query('select * from public.plan_posledni where plan_id = $1 and misto_id = $2', [plan, misto])).rows[0];
+  const odloz = async (kdo, radek) => jako(kdo, 'insert into public.odklad (plan_id, misto_id, o_dni, o_mth, duvod) values ($1, $2, $3, $4, $5) returning *',
+    [radek.plan, radek.misto, radek.dni ?? null, radek.mth ?? null, radek.duvod ?? null]);
+  await db.query("delete from public.zaznam where plan_id in ('vys_filtr', 'olej') and 'vys3' = any (mista) or (plan_id = 'olej' and 'box5' = any (mista))");
+  let r = await jako(S, "insert into public.zaznam (plan_id, mista, datum) values ('vys_filtr', '{vys3}', public.dnes() - 20) returning id");
+  const Z1 = r.rows?.[0]?.id;
+  over(Z1 && (await pp('vys_filtr', 'vys3'))?.odlozeno_dni === null, 'bez odkladu: odloženo nic', JSON.stringify(r));
+  r = await odloz(A, { plan: 'vys_filtr', misto: 'vys3', dni: 7 });
+  over(r.chyba, 'zaměstnanec úkon neodloží', JSON.stringify(r));
+  r = await odloz(S, { plan: 'vys_filtr', misto: 'vys3', dni: 7, duvod: '  Filtr je ještě čistý  ' });
+  const o1 = r.rows?.[0];
+  over(o1?.zaznam_id === Z1 && o1.kdo === S && o1.duvod === 'Filtr je ještě čistý', 'správce odloží: k poslednímu zápisu, podepsaný', JSON.stringify(r));
+  await odloz(S, { plan: 'vys_filtr', misto: 'vys3', dni: 3 });
+  let p = await pp('vys_filtr', 'vys3');
+  over(p.odlozeno_dni === 10 && p.odlozeno_mth === null && p.odklady?.length === 2 && p.odklady[0].duvod === 'Filtr je ještě čistý',
+    'odklady se sčítají a jsou vidět i s důvodem', JSON.stringify(p));
+  r = await jako(A, "select odlozeno_dni, odklady from public.plan_posledni where plan_id = 'vys_filtr' and misto_id = 'vys3'");
+  over(r.rows?.[0]?.odlozeno_dni === 10, 'zaměstnanec odklad vidí', JSON.stringify(r));
+  over((await odloz(S, { plan: 'vys_filtr', misto: 'vys3', mth: 100 })).chyba?.includes('na dny'), 'plán na dny se odkládá o dny');
+  over((await odloz(S, { plan: 'kloub', misto: 'box1', dni: 5 })).chyba?.includes('podle potřeby'), 'úkon podle potřeby nemá co odložit');
+  over((await odloz(S, { plan: 'olej', misto: 'box5', mth: 100 })).chyba?.includes('ještě není žádný zápis'), 'bez zápisu není od čeho odkládat');
+  over((await odloz(S, { plan: 'vys_filtr', misto: 'vys3', dni: 0 })).chyba, 'odklad aspoň o den');
+  // motohodiny
+  await jako(S, "insert into public.zaznam (plan_id, mista, datum, mth) values ('olej', '{box5}', public.dnes() - 10, 1000)");
+  r = await odloz(S, { plan: 'olej', misto: 'box5', mth: 150 });
+  p = await pp('olej', 'box5');
+  over(!r.chyba && p.odlozeno_mth === 150 && p.odlozeno_dni === null, 'plán na motohodiny: odklad o motohodiny', JSON.stringify([r, p]));
+  // nový zápis úkonu: odklad přestane platit (zůstane v historii)
+  await jako(S, "insert into public.zaznam (plan_id, mista, datum) values ('vys_filtr', '{vys3}', public.dnes())");
+  p = await pp('vys_filtr', 'vys3');
+  over(p.odlozeno_dni === null && p.odklady === null, 'po dalším zápisu úkonu se počítá zase od nového', JSON.stringify(p));
+  over((await db.query('select count(*)::int n from public.odklad where zaznam_id = $1', [Z1])).rows[0].n === 2, 'staré odklady zůstanou v historii');
+  // zrušit odklad smí jen správce
+  const olej = (await db.query("select id from public.odklad where plan_id = 'olej' and misto_id = 'box5'")).rows[0].id;
+  r = await jako(A, 'delete from public.odklad where id = $1', [olej]);
+  over(r.pocet === 0, 'zaměstnanec odklad nezruší', JSON.stringify(r));
+  r = await jako(S, 'delete from public.odklad where id = $1', [olej]);
+  over(r.pocet === 1 && (await pp('olej', 'box5')).odlozeno_mth === null, 'správce odklad zruší', JSON.stringify(r));
+  over((await jako(null, 'select * from public.odklad')).chyba, 'veřejný klíč odklady nevidí');
+}
+
+
+// ---------- Tržby: automatické ukládání a Google tabulky obousměrně (db/023) ----------
+{
+  const historie = async () => (await db.query('select count(*)::int n from public.trzba_historie where rok = 2026 and mesic = 9')).rows[0].n;
+  await jako(S, `insert into public.trzba (rok, mesic, vstup) values (2026, 9, '{"bankovky":{"100":"5"},"rozdeleni":{"rucne":"1000"}}')`);
+  await db.exec("alter table public.trzba disable trigger trzba_zmena; update public.trzba set zmeneno = now() - interval '1 hour' where rok = 2026 and mesic = 9; alter table public.trzba enable trigger trzba_zmena;");
+  const h0 = await historie();
+  await jako(S, `update public.trzba set vstup = '{"bankovky":{"100":"5+1"},"rozdeleni":{"rucne":"1000"}}' where rok = 2026 and mesic = 9`);
+  await jako(S, `update public.trzba set vstup = '{"bankovky":{"100":"5+1+2"},"rozdeleni":{"rucne":"1000"}}' where rok = 2026 and mesic = 9`);
+  await jako(S, `update public.trzba set vstup = '{"bankovky":{"100":"5+1+2+3"},"rozdeleni":{"rucne":"1000"}}' where rok = 2026 and mesic = 9`);
+  over(await historie() === h0 + 1, 'rozepsaná výčetka: jedna verze do historie, ne každé uložení', String(await historie() - h0));
+  // Google → appka
+  const klic = 'tajny-klic-google-0123456789abcdef';
+  await jako(S, "insert into public.nastaveni (klic, hodnota) values ('spravce_trzby_google', $1) on conflict (klic) do update set hodnota = excluded.hodnota",
+    [JSON.stringify({ url: 'https://script.google.com/macros/s/x/exec', klic })]);
+  await jako(S, "update public.trzba set google_odeslano = now() where rok = 2026 and mesic = 9");
+  const zGoogle = (k, vstup, rok = 2026, mesic = 9) => jako(null, 'select public.trzba_z_google($1, $2, $3, $4) v', [k, rok, mesic, JSON.stringify(vstup)]);
+  r = await zGoogle('spatny-klic-0000000000000000', { bankovky: { 100: '7' } });
+  over(r.chyba?.includes('Špatný klíč'), 'bez správného klíče nic', JSON.stringify(r));
+  r = await zGoogle(klic, { bankovky: { 100: '5+1+2+3+4' }, poznamka: 'Opraveno v tabulce', rozdeleni: { rucne: '1' }, cizi: 1, trezor: 'x' });
+  const t9 = (await db.query('select vstup, zmenil, google_odeslano, z_google from public.trzba where rok = 2026 and mesic = 9')).rows[0];
+  over(r.rows?.[0]?.v?.zmena === true && t9.vstup.bankovky['100'] === '5+1+2+3+4' && t9.vstup.poznamka === 'Opraveno v tabulce'
+    && t9.vstup.rozdeleni.rucne === '1000' && !('cizi' in t9.vstup) && t9.zmenil === null && t9.google_odeslano === null && t9.z_google === true,
+  'z Google jen výčetka (rozdělení a cizí pole ne), podepsané jako tabulka, čeká na propsání zpátky', JSON.stringify([r, t9]));
+  over(await historie() === h0 + 2, 'úprava z Google: předchozí verze appky do historie');
+  await jako(S, `update public.trzba set vstup = jsonb_set(vstup, '{terminal}', '"100"') where rok = 2026 and mesic = 9`);
+  r = await db.query('select (select z_google from public.trzba where rok = 2026 and mesic = 9) ted, (select z_google from public.trzba_historie where rok = 2026 and mesic = 9 order by nahrazeno desc limit 1) predtim');
+  over(r.rows[0].ted === false && r.rows[0].predtim === true, 'změna v appce: značka Google pryč, v historii zůstane u verze z tabulky', JSON.stringify(r.rows));
+  r = await zGoogle(klic, { bankovky: { 100: '5+1+2+3+4' }, poznamka: 'Opraveno v tabulce' });
+  over(r.rows?.[0]?.v?.zmena === false, 'stejná čísla z tabulky nic nemění', JSON.stringify(r));
+  r = await zGoogle(klic, { bankovky: { 100: '1' } }, 2026, 13);
+  over(r.chyba, 'nesmyslný měsíc se odmítne');
+  r = await zGoogle(klic, { poznamka: 'x'.repeat(30000) });
+  over(r.chyba, 'obří výčetka se odmítne');
+  r = await zGoogle(klic, { bankovky: { 100: '9' } }, 2026, 8);
+  over(r.rows?.[0]?.v?.zmena === true && (await db.query('select vstup from public.trzba where rok = 2026 and mesic = 8')).rows[0]?.vstup?.bankovky?.['100'] === '9',
+    'nový měsíc z tabulky se založí', JSON.stringify(r));
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

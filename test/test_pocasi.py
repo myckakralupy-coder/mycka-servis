@@ -122,7 +122,12 @@ def data_stanice(wsi, hodnoty):
 soubory = {
     f'{P.STANICE_NOW}metadata/meta1-20261130.json': meta,
     f'{P.STANICE_NOW}data/10m-0-20000-0-11518-20261130.json': data_stanice('0-20000-0-11518', [
+        ('T', '2026-11-30T07:50:00Z', -2.6), ('T', '2026-11-30T08:00:00Z', -2.5), ('T', '2026-11-30T08:30:00Z', -2.0),
+        ('T', '2026-11-30T09:00:00Z', -1.6), ('T', '2026-11-30T09:30:00Z', -1.1), ('T', '2026-11-30T09:50:00Z', -0.9),
+        ('T', '2026-11-30T10:00:00Z', -0.7), ('T', '2026-11-30T10:30:00Z', -0.5),
         ('T', '2026-11-30T10:40:00Z', -0.3), ('T', '2026-11-30T10:50:00Z', -0.4), ('H', '2026-11-30T10:50:00Z', 93)]),
+    f'{P.STANICE_NOW}data/10m-0-20000-0-11518-20261129.json': data_stanice('0-20000-0-11518', [
+        ('T', '2026-11-29T23:30:00Z', -4.0), ('T', '2026-11-30T05:00:00Z', -3.4)]),
 }
 
 
@@ -140,8 +145,12 @@ s = P.stanice_v_okoli(TED, vypis_stanic, cti)
 over('stanice do 40 km, nejbližší první, zrušená a Cheb ne', [x[2] for x in s], ['Praha, Ruzyně', 'Doksany'])
 over('vzdálenost Ruzyně', round(s[0][0]), 17)
 nam = P.namerena_teplota(TED, vypis_stanic, cti)
-over('naměřeno: poslední T z nejbližší stanice', nam,
+over('naměřeno: poslední T z nejbližší stanice', {k: nam[k] for k in ('stanice', 'wsi', 'km', 'cas', 't')},
      {'stanice': 'Praha, Ruzyně', 'wsi': '0-20000-0-11518', 'km': round(s[0][0], 1), 'cas': '2026-11-30T10:50:00Z', 't': -0.4})
+over('trend: změna za hodinu a za 3 hodiny', (nam['zmena_1h'], nam['zmena_3h']), (0.5, 2.2))
+over('průběh 6 hodin po půlhodinách (i ze včerejška) a poslední hodnota', [x[0][11:16] for x in nam['prubeh']],
+     ['05:00', '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '10:50'])
+over('bez hodnoty před hodinou změna není', P.zmena_za([(TED, 1.0)], TED, 1), None)
 try:
     P.namerena_teplota(TED + timedelta(hours=5), vypis_stanic, cti)
     over('stará teplota se nepoužije', 'bez chyby', 'chyba')

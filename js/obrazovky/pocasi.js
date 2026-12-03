@@ -3,7 +3,7 @@
 import { h, nahrad, panel } from '../ui.js';
 import {
   pocasiNa24h, popisHodiny, formatTeplota, formatMm, formatCas, dnesISO, pridejDny, formatDatum, rimZPredpovedi,
-  namerenoCerstve, formatTeplotaPresne,
+  namerenoCerstve, formatTeplotaPresne, trendTeploty,
 } from '../logika.js';
 import { nactiSud, kratkyRecept } from './rim_sud.js';
 
@@ -89,15 +89,56 @@ function vykresli(karta, p) {
   return { ...v, namereno };
 }
 
-/** Skutečně naměřená teplota (stanice ČHMÚ), zřetelně oddělená od předpovědi. */
+/** Skutečně naměřená teplota (stanice ČHMÚ), zřetelně oddělená od předpovědi; s trendem za poslední hodiny. */
 function radekNamereno(n) {
   const kde = `stanice ČHMÚ ${n.stanice}${n.km != null ? `, ${String(n.km).replace('.', ',')} km` : ''}`;
-  return h('div', { class: 'pocasi-namereno', 'aria-label': `Naměřeno ${formatTeplotaPresne(n.t)} v ${formatCas(n.cas)}, ${kde}` },
+  const trend = trendTeploty(n);
+  return h('div', { class: 'pocasi-namereno',
+    'aria-label': `Naměřeno ${formatTeplotaPresne(n.t)} v ${formatCas(n.cas)}, ${kde}${trend ? `, ${trend.text}` : ''}` },
     h('span', { class: 'pocasi-namereno-ikona', 'aria-hidden': 'true' }, '🌡️'),
     h('span', { class: 'pocasi-namereno-text' },
       h('small', null, 'Naměřeno'),
-      h('b', { class: n.t <= 0 ? 'mraz' : '' }, formatTeplotaPresne(n.t))),
-    h('span', { class: 'pocasi-namereno-kde' }, `v ${formatCas(n.cas)} · ${kde}`));
+      h('b', { class: n.t <= 0 ? 'mraz' : '' }, formatTeplotaPresne(n.t),
+        trend ? h('span', { class: `pocasi-trend ${trend.smer}`, 'aria-hidden': 'true' }, ` ${trend.sipka}`) : null)),
+    h('span', { class: 'pocasi-namereno-kde' },
+      trend ? h('span', { class: `pocasi-trend-text ${trend.smer}` }, trend.text) : null,
+      `v ${formatCas(n.cas)} · ${kde}`),
+    grafPrubehu(n.prubeh));
+}
+
+/** Malý graf naměřené teploty za posledních 6 hodin; přerušovaná čára je 0 °C (když jí průběh prochází). */
+function grafPrubehu(prubeh) {
+  const body = (prubeh || []).filter((x) => Array.isArray(x) && Number.isFinite(x[1]));
+  if (body.length < 3) return null;
+  const W = 96;
+  const H = 30;
+  const od = Date.parse(body[0][0]);
+  const do_ = Date.parse(body.at(-1)[0]);
+  const t = body.map((x) => x[1]);
+  const min = Math.min(...t, 0 < Math.min(...t) && Math.min(...t) < 1.5 ? 0 : Infinity);
+  const max = Math.max(...t, -1.5 < Math.max(...t) && Math.max(...t) < 0 ? 0 : -Infinity);
+  const rozsah = Math.max(max - min, 1);
+  const x = (cas) => (do_ > od ? ((Date.parse(cas) - od) / (do_ - od)) * (W - 4) + 2 : W / 2);
+  const y = (v) => H - 3 - ((v - min) / rozsah) * (H - 6);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('class', 'pocasi-prubeh');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Naměřená teplota za posledních ${Math.round((do_ - od) / 3600e3)} hodin: od ${formatTeplotaPresne(t[0])} do ${formatTeplotaPresne(t.at(-1))}`);
+  const prvek = (tag, atributy) => {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(atributy)) el.setAttribute(k, v);
+    svg.append(el);
+    return el;
+  };
+  if (min < 0 && max > 0) prvek('line', { x1: 0, x2: W, y1: y(0), y2: y(0), class: 'nula' });
+  prvek('polyline', { points: body.map((b) => `${x(b[0]).toFixed(1)},${y(b[1]).toFixed(1)}`).join(' '), class: 'cara' });
+  prvek('circle', { cx: x(body.at(-1)[0]).toFixed(1), cy: y(t.at(-1)).toFixed(1), r: 2.4, class: 'tecka' });
+  const titulek = document.createElementNS(ns, 'title');
+  titulek.textContent = 'Naměřeno za posledních 6 hodin';
+  svg.prepend(titulek);
+  return svg;
 }
 
 function bunka(x, prvni) {

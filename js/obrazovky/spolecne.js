@@ -119,7 +119,7 @@ export function stitekStavu(s) {
   if (s.stav === 'po_terminu') return h('span', { class: 'stitek cerveny' }, `⚠️ ${formatZbyva(s.zbyvaDni)}`);
   if (s.stav === 'blizi_se') return h('span', { class: 'stitek oranzovy' }, formatZbyva(s.zbyvaDni));
   if (s.stav === 'nezname') return h('span', { class: 'stitek' }, 'chybí první záznam');
-  if (s.stav === 'ok') return h('span', { class: 'stitek zeleny' }, formatZbyva(s.zbyvaDni));
+  if (s.stav === 'ok') return s.zbyvaDni == null ? null : h('span', { class: 'stitek zeleny' }, formatZbyva(s.zbyvaDni));
   return null;
 }
 

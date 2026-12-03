@@ -1508,3 +1508,26 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 /* otisk kdo položku zadal (sdílené položky a připomínky) */
 .zapis-otisk { display: inline-flex; align-items: center; font-size: .8rem; font-weight: 600; color: var(--text2);
   border: 1.5px dashed #b9c0c9; border-radius: 6px; padding: 1px 7px; line-height: 1.5; transform: rotate(-1deg); }
+/* trend naměřené teploty (Michal 3. 12.) */
+.pocasi-trend { font-weight: 800; }
+.pocasi-trend.roste, .pocasi-trend-text.roste { color: #b45309; }
+.pocasi-trend.klesa, .pocasi-trend-text.klesa { color: #1d4ed8; }
+.pocasi-trend.stala, .pocasi-trend-text.stala { color: #475569; }
+.pocasi-trend-text { display: block; font-weight: 700; font-size: .84rem; }
+.pocasi-prubeh { width: 96px; height: 30px; margin-left: auto; flex: none; overflow: visible; }
+.pocasi-prubeh .cara { fill: none; stroke: #334e8a; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.pocasi-prubeh .tecka { fill: #334e8a; }
+.pocasi-prubeh .nula { stroke: #1d4ed8; stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
+
+/* ---------- K řešení: zbývající motohodiny a odklad úkonu (Michal 3. 12.) ---------- */
+.zbyva-mth { font-size: .88rem; font-weight: 700; color: var(--modra); margin-top: 2px; }
+.zbyva-mth.po-terminu { color: var(--cervena); }
+.odlozeno-radek { font-size: .86rem; font-weight: 600; color: var(--oranzova); margin-top: 2px; }
+.odklad-detail { font-size: .86rem; color: var(--oranzova); font-weight: 600; margin-top: 3px; }
+.odklad-polozka { font-weight: 400; color: var(--text2); font-size: .84rem; }
+.stitky-stavu { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.odklad-aktivni .tl { min-height: 38px; }
+
+/* ---------- Tržby: obousměrně s Google tabulkami (Michal 3. 12.) ---------- */
+.trzby-obousmerne { font-size: .88rem; color: var(--zelena); font-weight: 600; margin: 8px 0 0; }
+.trzby-obousmerne.vypnuto { color: var(--oranzova); font-weight: 500; }

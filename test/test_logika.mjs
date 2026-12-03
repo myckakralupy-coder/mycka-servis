@@ -6,6 +6,8 @@ import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H, jeNocniKlid } from '../js/log
 import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny, rysyPocasiDne, jeSvatek, jeVolno, velikonoce } from '../js/logika.js';
 import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
 import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
+import { trendTeploty } from '../js/logika.js';
+import { stavyPlanu, zbyvaMthText, textOdkladu } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
 
 let chyb = 0;
@@ -508,6 +510,39 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('starší než 6 hodin ne', pripominkyKUkazani([{ ...p[2], pripomenout: '2026-12-03T04:00:00Z' }], 'a', new Set(), ted).length, 0);
   over('cizí soukromá ne', pripominkyKUkazani([{ ...p[2], osoba_id: 'b', viditelnost: 'ja' }], 'a', new Set(), ted).length, 0);
   over('na úvod: dnešní připomínky a nový úkol od kolegy', zapisnikNaDnes(p, 'a', ted).map((z) => z.id), ['3', '2', '7']);
+}
+
+
+// ---------- Trend naměřené teploty ----------
+over('teplota roste', trendTeploty({ zmena_1h: 0.5, zmena_3h: 2.2 }), { smer: 'roste', sipka: '↗', text: '+0,5 °C za hodinu · +2,2 °C za 3 h' });
+over('teplota se drží', trendTeploty({ zmena_1h: -0.1, zmena_3h: -0.4 }), { smer: 'stala', sipka: '→', text: 'drží se (−0,1 °C za hodinu)' });
+over('jen za 3 hodiny', trendTeploty({ zmena_1h: null, zmena_3h: -1.5 }), { smer: 'klesa', sipka: '↘', text: '−1,5 °C za 3 h' });
+over('bez údajů nic', trendTeploty({ t: 1 }), null);
+
+
+// ---------- Odklad servisního úkonu a zbývající motohodiny ----------
+{
+  const dnes = '2026-12-03';
+  const plany = [
+    { id: 'vf', typ: 'dny', interval_hodnota: 25, mista: ['vys1', 'vys2'] },
+    { id: 'olej', typ: 'mth', interval_hodnota: 450, mista: ['box1'] },
+  ];
+  const odecty = [{ misto_id: 'box1', datum: '2026-11-23', mth: 1300 }, { misto_id: 'box1', datum: '2026-12-03', mth: 1400 }];
+  const posledni = [
+    { plan_id: 'vf', misto_id: 'vys1', datum: '2026-11-01', odlozeno_dni: 10, odklady: [{ o_dni: 7 }, { o_dni: 3 }] },
+    { plan_id: 'vf', misto_id: 'vys2', datum: '2026-11-01' },
+    { plan_id: 'olej', misto_id: 'box1', datum: '2026-11-01', mth: 1000, odlozeno_mth: 100, odklady: [{ o_mth: 100 }] },
+  ];
+  const st = stavyPlanu({ plany, posledni, odecty, dnes });
+  const vys1 = st.find((x) => x.misto_id === 'vys1');
+  const vys2 = st.find((x) => x.misto_id === 'vys2');
+  const box1 = st.find((x) => x.misto_id === 'box1');
+  over('odklad o dny posune termín', [vys1.zbyvaDni, vys1.stav, vys2.zbyvaDni, vys2.stav], [3, 'blizi_se', -7, 'po_terminu']);
+  over('odklad je vidět', [textOdkladu(vys1), textOdkladu(vys2)], ['odloženo o 10 dní', '']);
+  over('odklad o motohodiny: zbývá víc', [box1.zbyvaMth, zbyvaMthText(box1), textOdkladu(box1)], [150, 'zbývá 150 mth', 'odloženo o 100 mth']);
+  over('po termínu v motohodinách', zbyvaMthText({ plan: { typ: 'mth' }, zbyvaMth: -80 }), '80 mth po termínu');
+  over('plán na dny motohodiny nemá', zbyvaMthText(vys1), '');
+  over('odklad o den', textOdkladu({ odlozeno: { dni: 1 } }), 'odloženo o 1 den');
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

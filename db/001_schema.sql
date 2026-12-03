@@ -467,13 +467,21 @@ drop trigger if exists odecet_zpresni on public.odecet;
 create trigger odecet_zpresni after insert or update on public.odecet for each row execute function public.odecet_zpresni();
 
 -- Poslední úkon každého plánu na každém místě (z toho appka počítá, co je na řadě).
-create or replace view public.plan_posledni with (security_invoker = true) as
-select distinct on (z.plan_id, m.misto_id)
-  z.plan_id, m.misto_id, z.datum, z.mth, z.provedl, z.id as zaznam_id
-from public.zaznam z
-cross join lateral unnest(z.mista) as m (misto_id)
-where z.plan_id is not null
-order by z.plan_id, m.misto_id, z.datum desc, z.zapsano desc;
+-- Jen když ještě není: db/022 ho rozšířila o odklady úkonů a opakované spuštění tohohle skriptu ho nesmí vrátit.
+do $$
+begin
+  if to_regclass('public.plan_posledni') is null then
+    execute $v$
+      create view public.plan_posledni with (security_invoker = true) as
+      select distinct on (z.plan_id, m.misto_id)
+        z.plan_id, m.misto_id, z.datum, z.mth, z.provedl, z.id as zaznam_id
+      from public.zaznam z
+      cross join lateral unnest(z.mista) as m (misto_id)
+      where z.plan_id is not null
+      order by z.plan_id, m.misto_id, z.datum desc, z.zapsano desc
+    $v$;
+  end if;
+end $$;
 
 -- Hlášení od zákazníků (kontakt vidí jen správce).
 create table if not exists public.hlaseni (

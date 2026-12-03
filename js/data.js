@@ -42,7 +42,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
-  'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo'];
+  'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -239,13 +239,26 @@ function supabaseData({ url, klic }) {
     }
     return vysl;
   }
+  // Odklady úkonů čekající ve frontě (db/022): přičtou se k poslednímu úkonu, zrušené se odečtou.
+  const odkladyZFronty = (v, fr) => {
+    const nove = zFronty(fr, 'odlozitUkon').flatMap((p) => [].concat(p.args).map((o) => ({ ...o, id: o.id, kdo: ja(), kdy: p.cas })));
+    const zrusene = new Set(zFronty(fr, 'zrusitOdklad').flatMap((p) => p.args.ids || []));
+    if (!nove.length && !zrusene.size) return v;
+    return v.map((p) => {
+      const odklady = [...(p.odklady || []), ...nove.filter((o) => o.plan_id === p.plan_id && o.misto_id === p.misto_id)]
+        .filter((o) => !zrusene.has(o.id));
+      if (odklady.length === (p.odklady || []).length && odklady.every((o, i) => o === p.odklady[i])) return p;
+      const soucet = (k) => odklady.reduce((a, o) => a + (Number(o[k]) || 0), 0) || null;
+      return { ...p, odklady: odklady.length ? odklady : null, odlozeno_dni: soucet('o_dni'), odlozeno_mth: soucet('o_mth'), vFronte: true };
+    });
+  };
   const PREKRYTI = {
     zaznamy: (v, fr) => [...zaznamyZFronty(fr).filter((z) => !v.some((x) => x.id === z.id)), ...v]
       .sort((a, b) => sestupne('datum')(a, b) || sestupne('zapsano')(a, b)),
     zaznamyOd: (v, fr, [od, do_]) => [...v, ...zaznamyZFronty(fr).filter((z) => mezi(z.datum, od, do_) && !v.some((x) => x.id === z.id))]
       .sort(vzestupne('datum')),
     posledni: (v, fr) => {
-      let vysl = v;
+      let vysl = odkladyZFronty(v, fr);
       for (const z of zaznamyZFronty(fr)) {
         if (!z.plan_id) continue;
         for (const m of z.mista) {
@@ -383,6 +396,8 @@ function supabaseData({ url, klic }) {
     ulozKontakt: (k) => sb.insert('kontakt', k, { upsert: true, naKonfliktu: 'id' }),
     smazKontakt: ({ id }) => sb.delete('kontakt', `id=eq.${id}`),
     ulozZapisnik: (z) => sb.insert('zapisnik', z, { upsert: true, naKonfliktu: 'id' }),
+    odlozitUkon: (radky) => sb.insert('odklad', radky, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    zrusitOdklad: ({ ids }) => sb.delete('odklad', `id=in.(${ids.join(',')})`),
     smazZapisnik: ({ id }) => sb.delete('zapisnik', `id=eq.${id}`),
     zapisnikHotovo: ({ id, hotovo, kdy }) => sb.rpc('zapisnik_hotovo', { p_id: id, p_hotovo: hotovo, p_kdy: kdy || null }),
     ulozDil: (x) => sb.insert('dil', x, { upsert: true, naKonfliktu: 'id' }),
@@ -557,6 +572,10 @@ function supabaseData({ url, klic }) {
   d.odecty = ({ od } = {}) => cti(`odecty.${od || ''}`, () =>
     sb.select('odecet', `select=misto_id,datum,mth,zapsal,fotky&order=datum${od ? `&datum=gte.${od}` : ''}`));
   d.posledni = () => cti('posledni', () => sb.select('plan_posledni', 'select=*'));
+  // Odložit servisní úkon na vybraných místech o dny / motohodiny (jen správce, db/022) a zrušit odklad.
+  d.odlozitUkon = ({ plan_id, mista, o_dni = null, o_mth = null, duvod = null }) =>
+    zapis('odlozitUkon', mista.map((misto_id) => ({ id: uuid(), plan_id, misto_id, o_dni, o_mth, duvod })));
+  d.zrusitOdklad = (ids) => zapis('zrusitOdklad', { ids });
   d.zaznamy = ({ limit = 60 } = {}) => cti(`zaznamy.${limit}`, () =>
     sb.select('zaznam', `select=*&order=datum.desc,zapsano.desc&limit=${limit}`));
   d.ukoly = ({ vsechny = false } = {}) => cti(`ukoly.${vsechny}`, () =>
@@ -1226,6 +1245,7 @@ function ukazkaData(config) {
   };
   d.zamitnoutZadost = async (id) => { st.zadosti = st.zadosti.filter((x) => x.id !== id); ulozit(); return { ok: true }; };
   d.odecty = async ({ od } = {}) => st.odecty.filter((o) => !od || o.datum >= od);
+  st.odklady ??= [];
   d.posledni = async () => {
     const out = new Map();
     for (const z of [...st.zaznamy].sort((a, b) => (a.datum + a.zapsano < b.datum + b.zapsano ? 1 : -1))) {
@@ -1235,8 +1255,29 @@ function ukazkaData(config) {
         if (!out.has(k)) out.set(k, { plan_id: z.plan_id, misto_id: m, datum: z.datum, mth: z.mth, provedl: z.provedl, zaznam_id: z.id });
       }
     }
-    return [...out.values()];
+    // odklady k poslednímu úkonu (jako pohled plan_posledni z db/022)
+    return [...out.values()].map((p) => {
+      const odklady = st.odklady.filter((o) => o.zaznam_id === p.zaznam_id && o.plan_id === p.plan_id && o.misto_id === p.misto_id)
+        .sort((a, b) => (a.kdy < b.kdy ? -1 : 1));
+      const soucet = (k) => odklady.reduce((a, o) => a + (Number(o[k]) || 0), 0) || null;
+      return { ...p, odlozeno_dni: soucet('o_dni'), odlozeno_mth: soucet('o_mth'), odklady: odklady.length ? odklady : null };
+    });
   };
+  d.odlozitUkon = async ({ plan_id, mista, o_dni = null, o_mth = null, duvod = null }) => {
+    jenSpravce();
+    const plan = st.plany.find((p) => p.id === plan_id);
+    if (!plan || plan.typ === 'potreba') chyba('Úkon „podle potřeby“ nemá termín, není co odložit.');
+    if (plan.typ === 'dny' ? !(o_dni >= 1) : !(o_mth >= 1)) chyba(plan.typ === 'dny' ? 'Odlož ho aspoň o 1 den.' : 'Odlož ho aspoň o 1 motohodinu.');
+    const posledni = await d.posledni();
+    for (const misto_id of mista) {
+      const p = posledni.find((x) => x.plan_id === plan_id && x.misto_id === misto_id);
+      if (!p) chyba('Na tomhle místě ještě není žádný zápis úkonu – není od čeho odkládat.');
+      st.odklady.push({ id: uuid(), plan_id, misto_id, zaznam_id: p.zaznam_id, o_dni: plan.typ === 'dny' ? o_dni : null,
+        o_mth: plan.typ === 'mth' ? o_mth : null, duvod: String(duvod || '').trim() || null, kdo: kdo(), kdy: ted() });
+    }
+    ulozit();
+  };
+  d.zrusitOdklad = async (ids) => { jenSpravce(); st.odklady = st.odklady.filter((o) => !ids.includes(o.id)); ulozit(); };
   d.zaznamy = async ({ limit = 60 } = {}) => [...st.zaznamy]
     .sort((a, b) => (a.datum + a.zapsano < b.datum + b.zapsano ? 1 : -1)).slice(0, limit);
   d.ukoly = async ({ vsechny = false } = {}) => st.ukoly.filter((u) => vsechny || u.stav !== 'hotovo')
@@ -1741,10 +1782,12 @@ function ukazkaData(config) {
     jenSpravce();
     const puvodni = st.trzby.find((t) => t.rok === rok && t.mesic === mesic);
     if (puvodni && JSON.stringify(puvodni.vstup) === JSON.stringify(vstup)) return [puvodni];
-    if (puvodni) {
-      st.trzbyHistorie.push({ id: uuid(), rok, mesic, vstup: puvodni.vstup, zmenil: puvodni.zmenil, zmeneno: puvodni.zmeneno, nahrazeno: ted() });
+    // jako databáze (db/023): rozepsaná výčetka stejného člověka do 15 minut = jedna verze v historii
+    if (puvodni && !(puvodni.zmenil === kdo() && Date.now() - Date.parse(puvodni.zmeneno || 0) < 15 * 60e3)) {
+      st.trzbyHistorie.push({ id: uuid(), rok, mesic, vstup: puvodni.vstup, zmenil: puvodni.zmenil, zmeneno: puvodni.zmeneno,
+        z_google: Boolean(puvodni.z_google), nahrazeno: ted() });
     }
-    const novy = { rok, mesic, vstup: structuredClone(vstup), google_odeslano: null, zmenil: kdo(), zmeneno: ted() };
+    const novy = { rok, mesic, vstup: structuredClone(vstup), google_odeslano: null, zmenil: kdo(), zmeneno: ted(), z_google: false };
     st.trzby = [...st.trzby.filter((t) => !(t.rok === rok && t.mesic === mesic)), novy];
     ulozit();
     return [novy];
@@ -1909,7 +1952,17 @@ function ukazkovePocasi(ted) {
       { druh: 'zitra', od: v(zitra, '07:00'), do: v(zitra, '22:00'), uvod: '',
         pocasi: 'Skoro jasno až polojasno.', teplota: 'Nejvyšší teploty 0 až 4 °C.', vitr: 'Slabý vítr.', srazky: '0 mm' },
     ],
-    namereno: { stanice: 'Praha, Ruzyně', wsi: '0-20000-0-11518', km: 16.6, cas: new Date(Math.floor(ted.getTime() / 600000) * 600000 - 1200000).toISOString().replace('.000', ''), t: 0.6 },
+    namereno: (() => {
+      // ukázka: posledních 6 hodin po půlhodinách, teplota stoupá z mrazu nad nulu (trend v kartě počasí)
+      const posledni = Math.floor(ted.getTime() / 600000) * 600000 - 1200000;
+      const iso = (ms) => new Date(ms).toISOString().replace('.000', '');
+      const t = (h) => Math.round((0.6 - 0.45 * h + 0.05 * Math.sin(h * 3)) * 10) / 10;   // h = hodin zpátky
+      const prubeh = [];
+      for (let ms = Math.ceil((posledni - 6 * 3600e3) / 1800e3) * 1800e3; ms < posledni; ms += 1800e3) prubeh.push([iso(ms), t((posledni - ms) / 3600e3)]);
+      prubeh.push([iso(posledni), 0.6]);
+      return { stanice: 'Praha, Ruzyně', wsi: '0-20000-0-11518', km: 16.6, cas: iso(posledni), t: 0.6, zmena_1h: Math.round((0.6 - t(1)) * 10) / 10,
+        zmena_3h: Math.round((0.6 - t(3)) * 10) / 10, prubeh };
+    })(),
     vystrahy: [{
       udalost: 'Náledí', stupen: 'zluta', od: v(dnes, '22:00'), do: v(zitra, '09:00'),
       popis: 'Ukázka: na zmrzlý povrch může mrznout mrholení, kluzké plochy u boxů.',

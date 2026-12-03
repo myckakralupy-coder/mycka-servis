@@ -5,7 +5,7 @@ import { kartaZapisniku } from './zapisnik.js';
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
-  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne, odDne,
+  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne, odDne, textOdkladu,
 } from '../logika.js';
 import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
@@ -129,7 +129,8 @@ export async function obrazovkaDnes(ctx) {
         : `#/servis/zapsat?plan=${g.plan.id}&mista=${g.polozky.map((s) => s.misto_id).join(',')}` },
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, teckaNarocnosti(g.plan.narocnost), g.plan.nazev),
           h('div', { class: 'vedlejsi' }, [ctx.mistaText(g.polozky.map((s) => s.misto_id)),
-            terminMth(g.polozky[0]) ? `${g.polozky.length > 1 ? `${ctx.misto(g.polozky[0].misto_id)} ` : ''}${terminMth(g.polozky[0])}` : '']
+            terminMth(g.polozky[0]) ? `${g.polozky.length > 1 ? `${ctx.misto(g.polozky[0].misto_id)} ` : ''}${terminMth(g.polozky[0])}` : '',
+            g.polozky.some((s) => s.odlozeno) ? `⏸️ ${textOdkladu(g.polozky.find((s) => s.odlozeno))}` : '']
             .filter(Boolean).join(' · '))),
         stitekStavu(g.polozky[0])))))) : h('p', { class: 'popis' }, 'Nic nehoří. 👍'),
     otevrene.length ? h('a', { class: 'tl svetle plne', href: '#/servis/zavady', style: { marginTop: '12px' } },

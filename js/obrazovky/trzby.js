@@ -129,7 +129,33 @@ async function rokTrzeb(ctx) {
               : h('span', { class: 'stitek', title: 'Čeká na propsání do Google tabulky' }, '☁️ …')) : null) : null));
       })),
       h('p', { class: 'trzby-legenda' }, h('i', { class: 'pocitadla' }), ' celková tržba z panelu (i karty a flotily) ', h('i', null), ' spočítaná hotovost'),
-      kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno })));
+      kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno }),
+      autoPropsat(ctx, rok, cekaji, naklady)));
+}
+
+// Měsíce, které čekají na propsání (upravené v Google tabulce, uložené bez signálu…), se propíšou samy při otevření
+// přehledu roku – nejvýš jednou za 10 minut, ať chyba Googlu nezdržuje každé otevření.
+let autoPropis = { bezi: false, kdy: 0 };
+function autoPropsat(ctx, rok, cekaji, naklady) {
+  if (!cekaji.length || !googlePripojeno(ctx) || ctx.data.rezim === 'ukazka' || autoPropis.bezi || Date.now() - autoPropis.kdy < 10 * 60e3) return null;
+  autoPropis = { bezi: true, kdy: Date.now() };
+  setTimeout(async () => {
+    let hotovo = 0;
+    try {
+      for (const x of [...cekaji].sort((a, b) => a.mesic - b.mesic)) {
+        await propsat(ctx, x.radek, naklady);
+        hotovo += 1;
+      }
+      autoPropis.kdy = 0;
+      toast(`Propsáno do Google tabulek: ${hotovo} ${hotovo === 1 ? 'měsíc' : hotovo < 5 ? 'měsíce' : 'měsíců'} ✓`);
+    } catch (e) {
+      toast(`Do Google se nepropsalo: ${e.message}`, 'chyba');
+    } finally {
+      autoPropis.bezi = false;
+      if (hotovo && location.hash.startsWith('#/trzby') && !/\/trzby\/\d/.test(location.hash)) ctx.obnov();
+    }
+  }, 400);
+  return null;
 }
 
 function kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno }) {
@@ -140,6 +166,9 @@ function kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno }) {
       ? 'Každé uložení se propíše do tvých tabulek (výčetka, Rozdělení financí, Srovnání let). Tabulky počítají vlastními vzorci a hlídají, že jim vyšlo totéž co appce.'
       : 'Appka bude při každém uložení propisovat do tvých skutečných tabulek: výčetku měsíce, rozdělení, odvozy do banky a srovnání let.'),
     pripojeno && google.posledni ? h('p', { class: 'vedlejsi' }, `Naposledy propsáno ${kdy(google.posledni)}`) : null,
+    pripojeno ? (google.obousmerne
+      ? h('p', { class: 'trzby-obousmerne' }, '↔️ Obousměrně: když výčetku přepíšeš přímo v listu měsíce, hned se propíše sem.')
+      : h('p', { class: 'trzby-obousmerne vypnuto' }, '↔️ Úpravy v Google tabulce se zatím do appky nepropisují. V Nastavení zkopíruj nový kód skriptu, nasaď novou verzi a spusť funkci zapnoutObousmerne.')) : null,
     h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
       pripojeno && radky.length ? h('button', {
         class: `tl ${cekaji.length ? 'plne' : 'svetle'}`, type: 'button',
@@ -198,10 +227,14 @@ async function nastaveniGoogle(ctx, rok) {
     try {
       const r = await fetch('google/trzby.gs.txt', { cache: 'no-store' });
       const sablona = r.ok ? await r.text() : '';
-      if (!sablona.includes("const KLIC = '__KLIC__'") || !sablona.includes('const TABULKY = __TABULKY__;') || !sablona.includes('function doPost')) {
+      if (!sablona.includes("const KLIC = '__KLIC__'") || !sablona.includes('const TABULKY = __TABULKY__;') || !sablona.includes('function doPost')
+        || !sablona.includes('const SUPABASE = __SUPABASE__;')) {
         throw new Error('soubor se skriptem chybí (signál?)');
       }
-      const kod = sablona.replace("'__KLIC__'", () => `'${klic}'`).replace('__TABULKY__', () => JSON.stringify(t));
+      // obousměrně: skript posílá úpravy výčetky z tabulky do databáze appky (adresa a veřejný klíč – veřejné z principu)
+      const db = { url: window.MYCKA_CONFIG?.supabaseUrl || '', klic: window.MYCKA_CONFIG?.supabaseKlic || '' };
+      const kod = sablona.replace("'__KLIC__'", () => `'${klic}'`).replace('__TABULKY__', () => JSON.stringify(t))
+        .replace('__SUPABASE__', () => JSON.stringify(db));
       await ulozGoogle(ctx, { klic, tabulky: t });
       try {
         await navigator.clipboard.writeText(kod);
@@ -222,9 +255,10 @@ async function nastaveniGoogle(ctx, rok) {
       const ve = odpoved.tabulky || {};
       const jine = (ve.mesice?.[rok]?.id && ve.mesice[rok].id !== t.mesice[rok]) || (ve.srovnani?.id || '') !== t.srovnani || (ve.rozdeleni?.id || '') !== t.rozdeleni;
       if (jine) throw new Error('skript má jiné tabulky, než jsou tady nahoře – zkopíruj kód znovu a nasaď novou verzi.');
-      await ulozGoogle(ctx, { url, klic, tabulky: t });
+      await ulozGoogle(ctx, { url, klic, tabulky: t, verze: Number(odpoved.verze) || 1, obousmerne: odpoved.obousmerne === true });
       const nazvy = [ve.mesice?.[rok]?.nazev, ve.srovnani?.nazev, ve.rozdeleni?.nazev].filter(Boolean);
-      toast(`Připojeno: ${nazvy.map((n) => `„${n}“`).join(', ')} ✓`);
+      toast(`Připojeno: ${nazvy.map((n) => `„${n}“`).join(', ')} ✓${odpoved.obousmerne ? ' · obousměrně' : ''}`);
+      if (!odpoved.obousmerne) toast('Obousměrné propojení ještě neběží: ve skriptu spusť jednou funkci zapnoutObousmerne (▶).', 'chyba');
       zavrit(true);
     } catch (e) { chybaZpravy(`Nepovedlo se: ${e.message}`); }
   };
@@ -238,7 +272,11 @@ async function nastaveniGoogle(ctx, rok) {
         h('li', null, 'Smaž, co tam je, a vlož kód: ',
           h('button', { class: 'tl svetle', type: 'button', onclick: kopirovat }, '📋 Zkopírovat kód skriptu')),
         h('li', null, h('b', null, 'Implementovat → Nová implementace'), ' (Deploy → New deployment), typ ', h('b', null, 'Webová aplikace'),
-          '. Spustit jako: ', h('b', null, 'já'), ', kdo má přístup: ', h('b', null, 'kdokoli'), '. Povol přístup – Google se zeptá, je to tvůj skript.'),
+          '. Spustit jako: ', h('b', null, 'já'), ', kdo má přístup: ', h('b', null, 'kdokoli'), '. Povol přístup – Google se zeptá, je to tvůj skript.',
+          h('br'), h('small', null, 'Skript už máš nasazený? Stačí vložit nový kód a dát ', h('b', null, 'Implementovat → Spravovat implementace → ✎ → Verze: Nová verze → Implementovat'),
+            ' – adresa zůstane stejná.')),
+        h('li', null, 'Obousměrně: v editoru skriptu nahoře vyber funkci ', h('b', null, 'zapnoutObousmerne'), ' a dej ', h('b', null, '▶ Spustit'),
+          ' (jen jednou, Google se zeptá na povolení). Pak se úpravy výčetky v listu měsíce samy propíšou do appky.'),
         h('li', null, 'Zkopíruj adresu webové aplikace a vlož ji sem:')),
       h('div', { class: 'pole' }, adresa),
       zprava,
@@ -278,8 +316,16 @@ async function mesicTrzeb(ctx, rok, mesic) {
   const vysledky = new Map();     // cesta → uzel s výsledkem řádku
   const reg = (klic, uzel) => { vysledky.set(klic, uzel); return uzel; };
   const souhrnUzly = {};
-  const ulozitTl = h('button', { class: 'tl zelene velke', type: 'button' }, 'Uložit');
-  const zmenyText = h('small', { class: 'trzby-zmeny' });
+  // Automatické ukládání (Michal 3. 12.: „automatické ukládání hned po napsání“): chvilku po posledním ťuknutí se
+  // výčetka uloží sama, o chvilku později se propíše i do Google tabulek. Tlačítko Uložit už není potřeba.
+  const zmenyText = h('small', { class: 'trzby-zmeny', 'aria-live': 'polite' });
+  const ulozitTl = h('button', { class: 'tl zelene', type: 'button', hidden: true }, 'Zkusit znovu');
+  let posledniUlozene = puvodni;
+  let ulozenoKdy = ulozeny?.zmeneno || null;
+  let stavUlozeni = '';           // '' | 'cekam' | 'ukladam' | 'chyba'
+  let vTelefonu = false;          // uloženo jen v telefonu (bez signálu), odejde samo
+  let zGoogle = Boolean(ulozeny?.z_google);   // poslední změna přišla z Google tabulky (db/023)
+  let konceptZMinula = maKoncept; // rozpracované z minula se samo neuloží – ulož nebo zahoď v pruhu nahoře
   const chybyUzel = h('div');
 
   const prepocitej = () => {
@@ -326,12 +372,10 @@ async function mesicTrzeb(ctx, rok, mesic) {
       v.chyby.length ? h('div', { class: 'pruh chyba' }, '⛔', h('div', null, h('b', null, `${v.chyby.length} ${v.chyby.length === 1 ? 'políčko nejde přečíst' : 'políčka nejdou přečíst'}. `),
         'Oprav je (jsou červeně), jinak nejde uložit.')) : null,
       v.varovani.map((x) => h('div', { class: 'pruh varovani' }, '⚠️', h('div', null, x.text))));
-    const zmeneno = JSON.stringify(stav.vstup) !== puvodni;
-    ulozitTl.disabled = !zmeneno || v.chyby.length > 0;
-    zmenyText.textContent = v.chyby.length ? 'Oprav červená políčka' : zmeneno ? 'Neuloženo' : ulozeny ? `Uloženo ${kdy(ulozeny.zmeneno)}` : 'Zatím nic';
+    ukazStavUlozeni(v);
     return v;
   };
-  stav.zmena = () => { ulozKoncept(rok, mesic, stav.vstup); prepocitej(); };
+  stav.zmena = () => { konceptZMinula = false; ulozKoncept(rok, mesic, stav.vstup); prepocitej(); naplanujUlozeni(); };
 
   // Políčko s počtem (jako v Excelu: 47+4+44), pod ním součet, když je víc čísel.
   const pole = (cestaPole, popis, { jednotka = 'ks', zaporne = false, napoveda = null, siroke = false } = {}) => {
@@ -457,41 +501,102 @@ async function mesicTrzeb(ctx, rok, mesic) {
   souhrnUzly.rozdeleni = h('div');
   souhrnUzly.lista = h('div', { class: 'trzby-lista-cisla' });
 
+  function ukazStavUlozeni(v = vypocet()) {
+    const zmeneno = JSON.stringify(stav.vstup) !== posledniUlozene;
+    ulozitTl.hidden = stavUlozeni !== 'chyba';
+    zmenyText.classList.toggle('chyba-text', v.chyby.length > 0 || stavUlozeni === 'chyba');
+    zmenyText.textContent = v.chyby.length ? 'Oprav červená políčka – pak se to uloží samo'
+      : stavUlozeni === 'chyba' ? 'Neuloženo'
+        : stavUlozeni === 'ukladam' || (zmeneno && stavUlozeni === 'cekam') ? 'Ukládám…'
+          : zmeneno && konceptZMinula ? 'Rozepsané z minula – ulož nebo zahoď nahoře'
+            : zmeneno ? 'Rozepsané – uloží se samo'
+              : vTelefonu ? 'Uloženo v telefonu – odešle se, až bude signál'
+                : ulozenoKdy ? `${zGoogle ? 'Upraveno v Google tabulce' : 'Uloženo'} ${kdy(ulozenoKdy)} ✓` : 'Zatím nic';
+  }
+  let casovacUlozeni = null;
+  let casovacGoogle = null;
+  let ukladam = false;
+  let znovu = false;
+  const naplanujUlozeni = (zaMs = 1200) => {
+    clearTimeout(casovacUlozeni);
+    stavUlozeni = stavUlozeni === 'chyba' ? 'chyba' : 'cekam';
+    casovacUlozeni = setTimeout(ulozit, zaMs);
+  };
   const ulozit = async () => {
+    clearTimeout(casovacUlozeni);
+    casovacUlozeni = null;
     const v = vypocet();
-    if (v.chyby.length) { document.querySelector(`[data-pole="${v.chyby[0].pole}"]`)?.focus(); return; }
-    ulozitTl.disabled = true;
+    if (v.chyby.length) { stavUlozeni = ''; ukazStavUlozeni(v); return; }
+    const json = JSON.stringify(stav.vstup);
+    if (json === posledniUlozene) { stavUlozeni = ''; ukazStavUlozeni(v); return; }
+    if (ukladam) { znovu = true; return; }
+    ukladam = true;
+    stavUlozeni = 'ukladam';
+    ukazStavUlozeni(v);
+    const vstup = JSON.parse(json);
     try {
-      const vstup = structuredClone(stav.vstup);
       const r = await ctx.data.ulozTrzbu({ rok, mesic, vstup });
-      smazKoncept(rok, mesic);
-      if (r?.vFronte) toast('Uloženo v telefonu – odešle se, až bude signál.');
-      else if (googlePripojeno(ctx) && ctx.data.rezim !== 'ukazka') {
-        try {
-          await propsat(ctx, { rok, mesic, vstup }, naklady);
-          toast('Uloženo a propsáno do Google tabulek ✓');
-        } catch (e) { toast(`Uloženo v appce ✓ ${e.message}`, 'chyba'); }
-      } else toast('Uloženo ✓');
-      ctx.obnov();
-    } catch (e) { ctx.chyba(e); ulozitTl.disabled = false; }
+      posledniUlozene = json;
+      ulozenoKdy = new Date().toISOString();
+      konceptZMinula = false;
+      zGoogle = false;
+      if (JSON.stringify(stav.vstup) === json) smazKoncept(rok, mesic);
+      stavUlozeni = '';
+      vTelefonu = Boolean(r?.vFronte);
+      if (!vTelefonu) naplanujGoogle(vstup);
+    } catch (e) {
+      // chyba serveru (bez signálu se ukládá do fronty v telefonu) – rozepsané zůstává v telefonu, tlačítko Zkusit znovu
+      stavUlozeni = 'chyba';
+      toast(`Neuloženo: ${e.message}`, 'chyba');
+    } finally {
+      ukladam = false;
+      ukazStavUlozeni();
+      if (znovu) { znovu = false; ulozit(); }
+    }
   };
   ulozitTl.addEventListener('click', ulozit);
+  // Do Google až chvilku po posledním uložení (propsání trvá pár sekund a přepisuje celý list měsíce).
+  const naplanujGoogle = (vstup) => {
+    if (!googlePripojeno(ctx) || ctx.data.rezim === 'ukazka') return;
+    clearTimeout(casovacGoogle);
+    nahrad(googleStav, '☁️ Propíše se do Google tabulek za chvilku…');
+    casovacGoogle = setTimeout(async () => {
+      casovacGoogle = null;
+      nahrad(googleStav, '☁️ Propisuji do Google tabulek…');
+      try {
+        await propsat(ctx, { rok, mesic, vstup }, naklady);
+        nahrad(googleStav, `☁️ V Google tabulkách od ${kdy(new Date().toISOString())} – vzorce tabulek vyšly stejně ✓`);
+      } catch (e) {
+        nahrad(googleStav, h('span', { class: 'chyba-text' }, `☁️ Do Google se nepropsalo: ${e.message}`));
+      }
+    }, 6000);
+  };
+  // Při odchodu z obrazovky (jiná stránka, zavření appky) se rozepsané uloží hned a hned propíše.
+  const hned = () => {
+    if (!obsah.isConnected && !casovacUlozeni && !casovacGoogle) { odhlas(); return; }
+    if (casovacUlozeni) ulozit();
+    if (casovacGoogle) { clearTimeout(casovacGoogle); casovacGoogle = null; propsat(ctx, { rok, mesic, vstup: JSON.parse(posledniUlozene) }, naklady).catch(() => {}); }
+  };
+  const priSkryti = () => { if (document.visibilityState === 'hidden') hned(); };
+  const odhlas = () => { window.removeEventListener('hashchange', hned); document.removeEventListener('visibilitychange', priSkryti); };
+  window.addEventListener('hashchange', hned);
+  document.addEventListener('visibilitychange', priSkryti);
 
   const historie = h('div');
   const nactiHistorii = async () => {
     const zaznamy = await ctx.data.historieTrzby(rok, mesic).catch(() => []);
     nahrad(historie, zaznamy.length ? h('details', { class: 'karta trzby-oddil' },
       h('summary', null, h('span', { 'aria-hidden': 'true' }, '🕘'), h('span', { class: 'trzby-oddil-nazev' }, `Předchozí verze (${zaznamy.length})`)),
-      h('p', { class: 'popis' }, 'Každé uložení tu nechá předchozí stav. Obnovením se verze jen načte do formuláře – uloží se, až ťukneš Uložit.'),
+      h('p', { class: 'popis' }, 'Předchozí stavy (rozepsané během jednoho počítání se slijí do jednoho). Načtená verze se uloží tlačítkem Uložit v pruhu nahoře.'),
       h('ul', { class: 'seznam' }, zaznamy.map((x) => {
         const v = vypocetTrzby(x.vstup, { naklady: mesicni });
         return h('li', { class: 'radek' },
           h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, `Tržba ${kc(v.trzbaCelkem)}`),
-            h('div', { class: 'vedlejsi' }, `platila do ${kdy(x.nahrazeno)}${x.zmenil ? ` · ${ctx.jmeno(x.zmenil)}` : ''}`)),
+            h('div', { class: 'vedlejsi' }, `platila do ${kdy(x.nahrazeno)}${x.z_google ? ' · z Google tabulky' : x.zmenil ? ` · ${ctx.jmeno(x.zmenil)}` : ''}`)),
           h('button', {
             class: 'tl svetle', type: 'button',
             onclick: async () => {
-              if (!await potvrd('Načíst tuhle verzi?', 'Formulář se přepíše touhle verzí. Uloží se, až ťukneš Uložit.', { ano: 'Načíst' })) return;
+              if (!await potvrd('Načíst tuhle verzi?', 'Formulář se přepíše touhle verzí. Uloží se tlačítkem Uložit v pruhu nahoře.', { ano: 'Načíst' })) return;
               ulozKoncept(rok, mesic, uplnyVstup(x.vstup));
               ctx.obnov();
             },
@@ -500,9 +605,10 @@ async function mesicTrzeb(ctx, rok, mesic) {
   };
   nactiHistorii();
 
-  const googleStav = ulozeny && googlePripojeno(ctx) ? h('p', { class: 'trzby-google-stav' }, ulozeny.google_odeslano
-    ? `☁️ V Google tabulkách od ${kdy(ulozeny.google_odeslano)} – vzorce tabulek vyšly stejně ✓`
-    : '☁️ Čeká na propsání do Google tabulek.') : null;
+  const googleStav = h('p', { class: 'trzby-google-stav', 'aria-live': 'polite', hidden: !googlePripojeno(ctx) },
+    !ulozeny ? '' : ulozeny.google_odeslano
+      ? `☁️ V Google tabulkách od ${kdy(ulozeny.google_odeslano)} – vzorce tabulek vyšly stejně ✓`
+      : ulozeny.z_google ? '☁️ Upraveno v Google tabulce – kontrola v tabulce se obnoví, až otevřeš přehled roku.' : '☁️ Čeká na propsání do Google tabulek.');
 
   const obsah = h('div', null,
     hlavicka(ctx, nazevMesice(rok, mesic), { zpet: `/trzby?rok=${rok}`, pod: 'Tržby – jen pro tebe' }),
@@ -510,8 +616,12 @@ async function mesicTrzeb(ctx, rok, mesic) {
       pruhUkazky(ctx),
       maKoncept ? h('div', { class: 'pruh info' }, '✏️', h('div', null, h('b', null, 'Rozpracované, neuložené '), `(${kdy(koncept.kdy)}). `,
         h('button', {
+          class: 'tl text', type: 'button', style: { padding: 0, minHeight: 0, color: 'inherit', textDecoration: 'underline', marginRight: '12px' },
+          onclick: (e) => { e.currentTarget.closest('.pruh').remove(); konceptZMinula = false; ulozit(); },
+        }, 'Uložit'),
+        h('button', {
           class: 'tl text', type: 'button', style: { padding: 0, minHeight: 0, color: 'inherit', textDecoration: 'underline' },
-          onclick: () => { smazKoncept(rok, mesic); ctx.obnov(); },
+          onclick: () => { clearTimeout(casovacUlozeni); casovacUlozeni = null; smazKoncept(rok, mesic); ctx.obnov(); },
         }, 'Zahodit a vrátit uložené'))) : null,
       chybyUzel,
       pocitadla, bankovky, trezor, vysavace, terminal, drobne, vydaje, pokladny, poznamkaKarta,

@@ -319,29 +319,56 @@ def stanice_v_okoli(ted, vypis=odkazy, cti=stahni):
     raise RuntimeError('seznam stanic ČHMÚ (meta1) se nepodařilo načíst')
 
 
+PRUBEH_H = 6   # kolik hodin naměřené teploty zpátky ukázat (trend, Michal 3. 12.)
+
+
+def teploty_stanice(wsi, den, cti=stahni):
+    """Všechny 10minutové teploty stanice za den (UTC): [(čas, °C)] seřazené podle času."""
+    radky = tabulka(json.loads(cti(f'{STANICE_NOW}data/10m-{wsi}-{den.strftime("%Y%m%d")}.json')))
+    out = {}
+    for r in radky:
+        if str(sloupec(r, 'ELEMENT', 'EL') or '').strip().upper() != 'T':
+            continue
+        try:
+            hodnota = float(sloupec(r, 'VAL', 'VALUE'))
+            cas = z_iso(sloupec(r, 'DT', 'DATE', 'TIME'))
+        except (TypeError, ValueError):
+            continue
+        if cas:
+            out[cas] = hodnota
+    return sorted(out.items())
+
+
+def zmena_za(rada, cas, hodin, tolerance_min=20):
+    """O kolik °C se teplota změnila za posledních N hodin (hodnota nejblíž času před N hodinami, ±20 min)."""
+    cil = cas - timedelta(hours=hodin)
+    blizko = [(abs((c - cil).total_seconds()), t) for c, t in rada if abs((c - cil).total_seconds()) <= tolerance_min * 60]
+    if not blizko:
+        return None
+    return round(rada[-1][1] - min(blizko)[1], 1)
+
+
 def namerena_teplota(ted, vypis=odkazy, cti=stahni):
-    """Poslední 10minutová teplota z nejbližší stanice, která ji měří: {stanice, wsi, km, cas, t}."""
+    """Poslední 10minutová teplota z nejbližší stanice, která ji měří, a její průběh za posledních 6 hodin:
+    {stanice, wsi, km, cas, t, zmena_1h, zmena_3h, prubeh: [[čas, °C] po půlhodinách]}."""
     for km, wsi, nazev in stanice_v_okoli(ted, vypis, cti)[:8]:
-        posledni = None
+        rada = []
         for den in (ted, ted - timedelta(days=1)):
             try:
-                radky = tabulka(json.loads(cti(f'{STANICE_NOW}data/10m-{wsi}-{den.strftime("%Y%m%d")}.json')))
+                rada = teploty_stanice(wsi, den, cti) + rada
             except Exception:
                 continue
-            for r in radky:
-                if str(sloupec(r, 'ELEMENT', 'EL') or '').strip().upper() != 'T':
-                    continue
-                try:
-                    hodnota = float(sloupec(r, 'VAL', 'VALUE'))
-                    cas = z_iso(sloupec(r, 'DT', 'DATE', 'TIME'))
-                except (TypeError, ValueError):
-                    continue
-                if cas and (posledni is None or cas > posledni[0]):
-                    posledni = (cas, hodnota)
-            if posledni:
+            # dnešek stačí, když sahá dost daleko zpátky (jinak se doplní včerejšek)
+            if rada and rada[0][0] <= ted - timedelta(hours=PRUBEH_H):
                 break
-        if posledni and (ted - posledni[0]) <= timedelta(minutes=STANICE_MAX_STARI_MIN):
-            return {'stanice': nazev, 'wsi': wsi, 'km': round(km, 1), 'cas': iso(posledni[0]), 't': round(posledni[1], 1)}
+        rada = [(c, t) for c, t in rada if c <= ted + timedelta(minutes=10)]
+        if not rada or (ted - rada[-1][0]) > timedelta(minutes=STANICE_MAX_STARI_MIN):
+            continue
+        cas, t = rada[-1]
+        od = cas - timedelta(hours=PRUBEH_H)
+        prubeh = [[iso(c), round(v, 1)] for c, v in rada if c >= od and (c.minute % 30 == 0 or c == cas)]
+        return {'stanice': nazev, 'wsi': wsi, 'km': round(km, 1), 'cas': iso(cas), 't': round(t, 1),
+                'zmena_1h': zmena_za(rada, cas, 1), 'zmena_3h': zmena_za(rada, cas, 3), 'prubeh': prubeh}
     raise RuntimeError('žádná stanice do 40 km nemá čerstvou teplotu')
 
 
