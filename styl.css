@@ -1480,3 +1480,28 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 /* ---------- Výzva k zapnutí oznámení v telefonu (Michal 3. 12.) ---------- */
 .oznameni-vyzva { border-left: 4px solid var(--modra, #2563eb); }
 .oznameni-vyzva .tlacitka { flex-wrap: wrap; }
+
+/* ---------- Zápisník (Michal 3. 12.) ---------- */
+.zapis-novy .pole { margin-bottom: 10px; }
+.zapis-vstup { resize: vertical; min-height: 64px; line-height: 1.4; }
+.zapis-formular .vyber button { min-height: 38px; }
+.zapis-formular input[type=datetime-local] { margin-top: 8px; }
+.zapis-rozbalit { display: block; width: 100%; text-align: left; margin: -4px 0 8px; padding: 0 2px; white-space: normal; }
+.zapis-lide { margin: 10px 0 0; }
+.zapis { display: flex; align-items: flex-start; gap: 12px; }
+.zapis-hotovo { width: 24px; height: 24px; margin: 3px 0 0; flex: none; accent-color: var(--zelena); }
+.zapis-ikona { width: 24px; flex: none; text-align: center; margin-top: 1px; }
+.zapis-text { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer;
+  display: flex; flex-direction: column; gap: 3px; }
+.zapis-text b { overflow-wrap: anywhere; }
+.zapis-text .vedlejsi { color: var(--text2); font-size: .92rem; white-space: pre-line; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.zapis.hotovy .zapis-text b { text-decoration: line-through; color: var(--text2); }
+.zapis-stitky { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.zapis-stitky:empty { display: none; }
+.zapis-cely { white-space: pre-line; margin: 0 0 10px; }
+.zapisnik-hotove summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.zapisnik-hotove[open] summary { margin-bottom: 8px; }
+.zapisnik-dnes { border-left: 4px solid var(--modra); }
+.zapisnik-dnes .tl { margin-top: 10px; }
+.pripominka-okno .tlacitka { flex-wrap: wrap; }

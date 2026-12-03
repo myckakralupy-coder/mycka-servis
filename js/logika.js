@@ -2167,3 +2167,74 @@ export function stavFlotil(data, dnes) {
     od, ted,
   };
 }
+
+// ---------- Zápisník (Michal 3. 12.: úkolníček a zápisník v jednom, s připomínkou, sdílený jen se mnou, s vybranými nebo se všemi) ----------
+/** Starší připomínky (telefon dlouho bez signálu) se už neukazují ani neposílají – stejně jako v databázi. */
+export const PRIPOMINKA_STARA_MS = 6 * 3600e3;
+const KRATKE_DNY = ['', 'po', 'út', 'st', 'čt', 'pá', 'so', 'ne'];
+
+/** Vidí člověk zápis? (stejně jako databáze) */
+export function vidiZapis(z, osobaId) {
+  return !!z && (z.osoba_id === osobaId || z.viditelnost === 'vsichni' || (z.viditelnost === 'vybrani' && (z.komu || []).includes(osobaId)));
+}
+
+/** Čas připomínky česky: „dnes 14:30“, „zítra 8:00“, „čt 10. 12. 9:00“, „10. 1. 2028 9:00“. */
+export function textPripominky(ts, ted = new Date()) {
+  if (!ts) return '';
+  const den = dnesISO(new Date(ts));
+  const dnes = dnesISO(ted);
+  const r = rozdilDni(dnes, den);
+  const cas = formatCas(ts);
+  if (r === 0) return `dnes ${cas}`;
+  if (r === 1) return `zítra ${cas}`;
+  if (r === -1) return `včera ${cas}`;
+  if (r > 1 && r < 7) return `${KRATKE_DNY[denVTydnu(den)]} ${formatDatum(den)} ${cas}`;
+  return `${formatDatum(den, den.slice(0, 4) !== dnes.slice(0, 4))} ${cas}`;
+}
+
+/** Rychlé volby připomínky: [klíč, popis, čas ISO]. Večer jen dokud je do 18:00 aspoň půl hodiny; pondělí, když není zítra. */
+export function volbyPripominky(ted = new Date()) {
+  const dnes = dnesISO(ted);
+  const out = [['hodina', 'Za hodinu', new Date(+ted + 3600e3).toISOString()]];
+  const vecer = okamzikVPraze(dnes, '18:00');
+  if (new Date(vecer) - ted > 30 * 60e3) out.push(['vecer', 'Dnes v 18:00', vecer]);
+  out.push(['rano', 'Zítra v 8:00', okamzikVPraze(pridejDny(dnes, 1), '08:00')]);
+  const doPondeli = (8 - denVTydnu(dnes)) % 7 || 7;
+  if (doPondeli > 1) out.push(['pondeli', 'V pondělí v 8:00', okamzikVPraze(pridejDny(dnes, doPondeli), '08:00')]);
+  return out;
+}
+
+/**
+ * Zápisník po skupinách: otevřené úkoly (nejdřív s připomínkou podle času, pak nejnovější), poznámky (nejnovější),
+ * hotové úkoly za posledních 30 dní (naposledy odškrtnuté nahoře, nejvýš 50).
+ */
+export function roztridZapisnik(polozky, ted = new Date()) {
+  const poCase = (a, b) => (a.pripomenout && b.pripomenout ? (a.pripomenout < b.pripomenout ? -1 : 1)
+    : a.pripomenout ? -1 : b.pripomenout ? 1 : (a.vytvoreno < b.vytvoreno ? 1 : -1));
+  const mez = new Date(+ted - 30 * 86400e3).toISOString();
+  return {
+    ukoly: polozky.filter((z) => z.ukol && !z.hotovo).sort(poCase),
+    poznamky: polozky.filter((z) => !z.ukol).sort((a, b) => (a.vytvoreno < b.vytvoreno ? 1 : -1)),
+    hotove: polozky.filter((z) => z.ukol && z.hotovo && z.hotovo >= mez).sort((a, b) => (a.hotovo < b.hotovo ? 1 : -1)).slice(0, 50),
+  };
+}
+
+/** Klíč ukázané připomínky: po přeplánování na jiný čas se ukáže znovu. */
+export const klicPripominky = (z) => `${z.id}@${z.pripomenout}`;
+
+/** Připomínky, které má otevřená appka ukázat: čas nastal (ne víc než před 6 h), úkol není hotový, ještě neukázaná. */
+export function pripominkyKUkazani(polozky, osobaId, videne, ted = new Date()) {
+  const t = +ted;
+  return polozky.filter((z) => z.pripomenout && !z.hotovo && vidiZapis(z, osobaId) && !videne.has(klicPripominky(z))
+    && +new Date(z.pripomenout) <= t && +new Date(z.pripomenout) > t - PRIPOMINKA_STARA_MS)
+    .sort((a, b) => (a.pripomenout < b.pripomenout ? -1 : 1));
+}
+
+/** Úkoly na úvod: otevřené s připomínkou do konce dne (i zmeškané) a nové úkoly od ostatních za poslední 2 dny. */
+export function zapisnikNaDnes(polozky, osobaId, ted = new Date()) {
+  const dnes = dnesISO(ted);
+  const nedavno = new Date(+ted - 2 * 86400e3).toISOString();
+  return polozky.filter((z) => z.ukol && !z.hotovo && vidiZapis(z, osobaId)
+    && ((z.pripomenout && dnesISO(new Date(z.pripomenout)) <= dnes) || (z.osoba_id !== osobaId && z.vytvoreno >= nedavno)))
+    .sort((a, b) => String(a.pripomenout || '9').localeCompare(String(b.pripomenout || '9')) || (a.vytvoreno < b.vytvoreno ? 1 : -1));
+}

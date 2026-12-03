@@ -6,6 +6,7 @@ import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H, jeNocniKlid } from '../js/log
 import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny, rysyPocasiDne, jeSvatek, jeVolno, velikonoce } from '../js/logika.js';
 import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
 import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
+import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -473,6 +474,40 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
     ['snek|box3', 'panel|mycka']);
   over('bez uloženého seznamu podle výchozích položek', nestihnuteZDne({ zapisy, vychozi: ['kose|mycka', 'olej|box2'] }), ['olej|box2']);
   over('i problém se počítá jako odkliknuté', nestihnuteZDne({ denZaznam: { polozky: ['kose|mycka'] }, zapisy: [{ polozka_id: 'kose', misto_id: 'mycka', vysledek: 'problem' }] }), []);
+}
+
+
+// ---------- Zápisník ----------
+{
+  const ted = new Date('2026-12-03T11:40:00Z');   // čt 3. 12. 12:40 v Praze
+  over('vidí autor', vidiZapis({ osoba_id: 'a', viditelnost: 'ja' }, 'a'), true);
+  over('soukromé nevidí jiný', vidiZapis({ osoba_id: 'a', viditelnost: 'ja', komu: ['b'] }, 'b'), false);
+  over('vybraný vidí', vidiZapis({ osoba_id: 'a', viditelnost: 'vybrani', komu: ['b'] }, 'b'), true);
+  over('pro všechny vidí každý', vidiZapis({ osoba_id: 'a', viditelnost: 'vsichni' }, 'c'), true);
+  over('připomínka dnes', textPripominky('2026-12-03T13:30:00Z', ted), 'dnes 14:30');
+  over('připomínka zítra', textPripominky('2026-12-04T07:00:00Z', ted), 'zítra 8:00');
+  over('připomínka v týdnu', textPripominky('2026-12-07T08:00:00Z', ted), 'po 7. 12. 9:00');
+  over('připomínka jiný rok', textPripominky('2027-01-10T08:00:00Z', ted), '10. 1. 2027 9:00');
+  over('rychlé volby', volbyPripominky(ted).map(([k, , t]) => `${k} ${textPripominky(t, ted)}`),
+    ['hodina dnes 13:40', 'vecer dnes 18:00', 'rano zítra 8:00', 'pondeli po 7. 12. 8:00']);
+  over('večer po půl šesté už ne, v neděli bez pondělí', volbyPripominky(new Date('2026-12-06T17:00:00Z')).map(([k]) => k), ['hodina', 'rano']);
+  const p = [
+    { id: '1', osoba_id: 'a', ukol: true, hotovo: null, pripomenout: null, vytvoreno: '2026-12-03T08:00:00Z' },
+    { id: '2', osoba_id: 'a', ukol: true, hotovo: null, pripomenout: '2026-12-03T15:00:00Z', vytvoreno: '2026-12-01T08:00:00Z' },
+    { id: '3', osoba_id: 'a', ukol: true, hotovo: null, pripomenout: '2026-12-03T11:00:00Z', vytvoreno: '2026-12-02T08:00:00Z' },
+    { id: '4', osoba_id: 'a', ukol: false, hotovo: null, pripomenout: null, vytvoreno: '2026-12-02T09:00:00Z' },
+    { id: '5', osoba_id: 'a', ukol: true, hotovo: '2026-12-02T10:00:00Z', pripomenout: null, vytvoreno: '2026-12-01T09:00:00Z' },
+    { id: '6', osoba_id: 'a', ukol: true, hotovo: '2026-10-01T10:00:00Z', pripomenout: null, vytvoreno: '2026-09-01T09:00:00Z' },
+    { id: '7', osoba_id: 'b', ukol: true, hotovo: null, pripomenout: null, viditelnost: 'vybrani', komu: ['a'], vytvoreno: '2026-12-03T10:00:00Z' },
+  ];
+  const r = roztridZapisnik(p, ted);
+  over('úkoly: nejdřív s připomínkou podle času, pak nejnovější', r.ukoly.map((z) => z.id), ['3', '2', '7', '1']);
+  over('poznámky a hotové za 30 dní', [r.poznamky.map((z) => z.id), r.hotove.map((z) => z.id)], [['4'], ['5']]);
+  over('appka ukáže zmeškanou připomínku jednou', pripominkyKUkazani(p, 'a', new Set(), ted).map((z) => z.id), ['3']);
+  over('ukázaná už ne', pripominkyKUkazani(p, 'a', new Set([klicPripominky(p[2])]), ted).map((z) => z.id), []);
+  over('starší než 6 hodin ne', pripominkyKUkazani([{ ...p[2], pripomenout: '2026-12-03T04:00:00Z' }], 'a', new Set(), ted).length, 0);
+  over('cizí soukromá ne', pripominkyKUkazani([{ ...p[2], osoba_id: 'b', viditelnost: 'ja' }], 'a', new Set(), ted).length, 0);
+  over('na úvod: dnešní připomínky a nový úkol od kolegy', zapisnikNaDnes(p, 'a', ted).map((z) => z.id), ['3', '2', '7']);
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

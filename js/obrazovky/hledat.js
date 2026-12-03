@@ -20,6 +20,7 @@ const STRANKY = [
   ['/servis/zavada', 'Nahlásit závadu', 'závada porucha úkol', (c) => c.smi('servis') && !c.nahled],
   ['/motohodiny', 'Motohodiny', 'odečet počítadla mth', (c) => c.smi('servis') && !c.brigada],
   ['/dochazka', 'Docházka', 'příchod odchod hodiny směna', (c) => !c.nahled],
+  ['/zapisnik', 'Zápisník', 'úkolníček úkoly poznámky připomínka připomenout poznamenat', (c) => !c.nahled],
   ['/kalendar', 'Kalendář', 'směny akce plán servisu', (c) => c.smi('kalendar') && !c.brigada],
   ['/navody', 'Návody', 'jak na to postup fotky', (c) => c.smi('navody') && !c.brigada],
   ['/kontakty', 'Kontakty', 'telefon servis havárie', (c) => c.smi('navody') && !c.brigada],
@@ -43,13 +44,14 @@ const nacti = (slib) => Promise.resolve().then(slib).catch(() => []);
 /** Všechno, v čem se hledá, jako položky { skupina, nazev, text, popis, href | akce, stitek }. */
 async function nactiPolozky(ctx) {
   const servis = ctx.smi('servis');
-  const [zaznamy, ukoly, navody, kontakty, dily, nakup] = await Promise.all([
+  const [zaznamy, ukoly, navody, kontakty, dily, nakup, zapisnik] = await Promise.all([
     servis ? nacti(() => ctx.data.zaznamy({ limit: LIMIT_KNIHY })) : [],
     servis ? nacti(() => ctx.data.ukoly({ vsechny: true })) : [],
     ctx.smi('navody') && !ctx.brigada ? nacti(() => ctx.data.navody()) : [],
     ctx.smi('navody') && !ctx.brigada ? nacti(() => ctx.data.kontakty()) : [],
     ctx.smi('sklad') && !ctx.brigada ? nacti(() => ctx.data.dily()) : [],
     ctx.smi('sklad') && !ctx.brigada ? nacti(() => ctx.data.nakup()) : [],
+    ctx.nahled ? [] : nacti(() => ctx.data.zapisnik()),
   ]);
   const mistaNazvy = (ids) => (ids || []).map((m) => ctx.misto(m)).join(' ');
   const plany = new Map(ctx.zaklad.plany.map((p) => [p.id, p]));
@@ -132,10 +134,19 @@ async function nactiPolozky(ctx) {
       popis: [stav, n.poznamka].filter(Boolean).join(' · '), href: '#/sklad', ikona: '🛒', poradi: n.stav === 'doruceno' ? 1 : 0,
     });
   }
+  for (const z of zapisnik) {
+    const [nadpis, ...zbytek] = String(z.text).split('\n');
+    const cizi = z.osoba_id !== ctx.ja?.id;
+    out.push({
+      skupina: 'Zápisník', nazev: nadpis, text: `${zbytek.join(' ')} ${z.ukol ? 'úkol' : 'poznámka'} ${cizi ? ctx.jmeno(z.osoba_id) : ''}`,
+      popis: [zbytek.join(' ').trim(), cizi ? `Od: ${ctx.jmeno(z.osoba_id)}` : null].filter(Boolean).join(' · '),
+      href: `#/zapisnik?polozka=${z.id}`, ikona: z.ukol ? (z.hotovo ? '✅' : '☐') : '📝', poradi: z.hotovo ? 1 : 0,
+    });
+  }
   return out;
 }
 
-const PORADI_SKUPIN = ['Obrazovky', 'Boxy a vysavače', 'Závady a úkoly', 'Plány servisu', 'Denní rutina', 'Servisní kniha',
+const PORADI_SKUPIN = ['Obrazovky', 'Zápisník', 'Boxy a vysavače', 'Závady a úkoly', 'Plány servisu', 'Denní rutina', 'Servisní kniha',
   'Návody', 'Kontakty', 'Sklad a nákup'];
 
 function radekVysledku(x, mistaVDotazu = []) {

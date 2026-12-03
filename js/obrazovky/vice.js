@@ -11,11 +11,14 @@ import { rezimTady } from '../oznameni.js';
 const litru = (x) => `${String(x).replace('.', ',')} l`;
 
 export async function obrazovkaVice(ctx) {
-  const [nakup, dily, navody, smeny, zadosti] = await Promise.all([
+  const [nakup, dily, navody, smeny, zadosti, zapisnik] = await Promise.all([
     ctx.data.nakup().catch(() => []), ctx.data.dily().catch(() => []), ctx.data.navody().catch(() => []),
     ctx.data.smeny(ctx.dnes, pridejDny(ctx.dnes, 14)).catch(() => []),
     ctx.spravce ? ctx.data.zadosti().catch(() => []) : [],
+    ctx.nahled ? [] : ctx.data.zapisnik().catch(() => []),
   ]);
+  const otevreneUkoly = zapisnik.filter((z) => z.ukol && !z.hotovo);
+  const zmeskane = otevreneUkoly.filter((z) => z.pripomenout && new Date(z.pripomenout) <= new Date()).length;
   const mojeDalsi = smeny.filter((s) => s.osoba_id === ctx.ja.id
     && Date.parse(okamzikVPraze(s.den, String(s.konec).slice(0, 5))) > Date.now())[0];
   const kNakupu = nakup.filter((n) => n.stav === 'k_nakupu');
@@ -33,6 +36,10 @@ export async function obrazovkaVice(ctx) {
 
   // Poslední prvek: oblast (nahlížející vidí jen dlaždice svých oblastí).
   const dlazdice = [
+    // Zápisník (3. 12.): úkoly a poznámky každého, vidí ho všichni kromě nahlížejících
+    ...(ctx.nahled ? [] : [['#/zapisnik', '📝', 'Zápisník',
+      otevreneUkoly.length ? `${otevreneUkoly.length} ${otevreneUkoly.length === 1 ? 'úkol' : otevreneUkoly.length < 5 ? 'úkoly' : 'úkolů'}`
+        + (zmeskane ? ` · ${zmeskane} po čase` : '') : 'Úkoly a poznámky, s připomínkou', zmeskane ? 'cervena' : 'modra', null]]),
     ['#/kalendar', '📅', 'Kalendář', mojeDalsi ? `Tvoje směna: ${kdyDen(mojeDalsi.den, ctx.dnes)} ${formatRozsah(mojeDalsi.zacatek, mojeDalsi.konec)}`
       : 'Směny, akce a servis', 'tyrkysova', 'kalendar'],
     ['#/navody', '📖', 'Návody', `${navody.length} ${navody.length >= 2 && navody.length <= 4 ? 'postupy' : 'postupů'} s fotkami`, 'modra', 'navody'],
@@ -42,7 +49,7 @@ export async function obrazovkaVice(ctx) {
       urgentni || dochazi ? 'cervena' : 'oranzova', 'sklad'],
     ['#/kontakty', '📇', 'Kontakty', 'Komu volat – i při havárii', 'zelena', 'navody'],
     ['#/rim', '🧪', 'Ředění RIMu', rim, 'fialova', 'rutina'],
-  ].filter((x) => ctx.smi(x[5]));
+  ].filter((x) => x[5] === null || ctx.smi(x[5]));
   // Nová žádost o přístup se ukáže červeně, ať ji Michal nepřehlédne.
   if (ctx.spravce) {
     dlazdice.push(zadosti.length

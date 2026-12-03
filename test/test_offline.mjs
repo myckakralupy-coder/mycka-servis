@@ -128,6 +128,30 @@ const kopie = [...uloziste.keys()].filter((k) => k.startsWith('mycka.cache.rutin
 over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.includes('mycka.cache.rutina.2026-12-01'), kopie.includes('mycka.cache.rutina.2026-12-10')],
   [8, false, true]);
 
+// 8b) Zápisník bez signálu: nový zápis i odškrtnutí jsou vidět hned; kopie je jen moje (cizí z telefonu se nepoužije).
+{
+  tabulky.zapisnik = [{ id: 'zp1', osoba_id: JA, text: 'Koupit žárovky', ukol: true, viditelnost: 'ja', komu: [], hotovo: null,
+    pripomenout: null, vytvoreno: '2026-12-03T08:00:00Z', upraveno: '2026-12-03T08:00:00Z' }];
+  localStorage.setItem('mycka.cache.zapisnik.00000000-0000-4000-8000-000000000099', JSON.stringify([{ id: 'cizi', text: 'Cizí tajná poznámka' }]));
+  signal = true;
+  await d.zapisnik();
+  signal = false;
+  const r = await d.ulozZapisnik({ text: 'Zavolat Kärcher', ukol: true, viditelnost: 'vsichni', pripomenout: '2026-12-04T07:00:00.000Z' });
+  await d.zapisnikHotovo('zp1', true);
+  const z = await d.zapisnik();
+  over('zápis bez signálu čeká ve frontě', r, { vFronte: true });
+  over('nový zápis je hned vidět, žádný cizí', z.map((x) => [x.text, x.viditelnost, !!x.vFronte]).sort(),
+    [['Koupit žárovky', 'ja', true], ['Zavolat Kärcher', 'vsichni', true]]);
+  over('odškrtnutí bez signálu je hned vidět', !!z.find((x) => x.id === 'zp1')?.hotovo, true);
+  uloziste.delete(`mycka.cache.zapisnik.${JA}`);
+  over('bez vlastní kopie prázdno (cizí kopie z telefonu se nevezme)', (await d.zapisnik()).filter((x) => !x.vFronte).map((x) => x.text), []);
+  signal = true;
+  prijato.length = 0;
+  await d.fronta.odesli();
+  over('po signálu: zápis do tabulky a odškrtnutí přes funkci', prijato, ['POST /rest/v1/zapisnik', 'POST /rest/v1/rpc/zapisnik_hotovo']);
+  over('fronta zápisníku prázdná', d.fronta.pocet(), 0);
+}
+
 // 9) Hlášení zákazníka na serveru webu (odměna, Nebyla to závada): token v hlavičce, chyby serveru česky, bez signálu nic.
 const puvodniFetch = globalThis.fetch;
 const web = [];

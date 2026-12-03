@@ -12,11 +12,13 @@ import { obrazovkaSprava } from './obrazovky/sprava.js';
 import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky/hlaseni.js';
 import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
 import { zkontrolujZmenyDochazky, priZmenePoctuZmen, pocetZmenDochazky } from './obrazovky/zmeny_dochazky.js';
-// Hlášení zákazníků, po nich upozornění z webu (nové firmy, členové Klubu) a správci opravy docházky
-// (Michal 2. 12.) – nikdy dvě okna přes sebe.
+import { obrazovkaZapisnik, zkontrolujPripominky } from './obrazovky/zapisnik.js';
+// Hlášení zákazníků, po nich upozornění z webu (nové firmy, členové Klubu), správci opravy docházky
+// (Michal 2. 12.) a připomínky ze zápisníku (3. 12.) – nikdy dvě okna přes sebe.
 const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby)
   .finally(() => zkontrolujUpozorneni(ctx, volby))
-  .finally(() => zkontrolujZmenyDochazky(ctx, volby));
+  .finally(() => zkontrolujZmenyDochazky(ctx, volby))
+  .finally(() => zkontrolujPripominky(ctx, volby));
 import { obrazovkaVice } from './obrazovky/vice.js';
 import { obrazovkaNavody } from './obrazovky/navody.js';
 import { obrazovkaKontakty } from './obrazovky/kontakty.js';
@@ -45,6 +47,7 @@ const TRASY = [
   [/^\/sprava(?:\/(\w+))?$/, obrazovkaSprava],
   [/^\/vice$/, obrazovkaVice],
   [/^\/upozorneni$/, obrazovkaUpozorneni],
+  [/^\/zapisnik$/, obrazovkaZapisnik],
   [/^\/navody(?:\/([\w-]+))?$/, obrazovkaNavody],
   [/^\/kontakty$/, obrazovkaKontakty],
   [/^\/rim$/, obrazovkaRim],
@@ -64,10 +67,11 @@ const NAV = [
   ['/trzby', 'Tržby', 'trzby', () => ctx.smi('trzby')],
   ['/vice', 'Více', 'vice', () => true],
 ];
-const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava', '/upozorneni'];
+const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava', '/upozorneni', '/zapisnik'];
 // Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
 const NAV_PC = [
   ['/hledat', '🔎 Hledat', () => true],
+  ['/zapisnik', '📝 Zápisník', () => !ctx.nahled],
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
   ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění', () => !ctx.nahled && !ctx.brigada],
@@ -75,7 +79,7 @@ const NAV_PC = [
 ];
 // Kam nahlížející smí (podle oblasti); docházka a správa nikdy.
 const OBLAST_CESTY = [
-  ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null], ['/upozorneni', null],
+  ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null], ['/upozorneni', null], ['/zapisnik', null],
   ['/navody', 'navody'], ['/kontakty', 'navody'], ['/rim', 'rutina'], ['/sklad', 'sklad'], ['/kalendar', 'kalendar'], ['/trzby', 'trzby'],
 ];
 
@@ -208,7 +212,7 @@ async function vykresli() {
     if (oblast && !(oblast[1] && ctx.smi(oblast[1]))) c = '/';
   }
   // Brigádník: úvod, rutina, servis (bez zapisování úkonů), docházka a Více.
-  if (ctx.brigada && !/^\/(rutina(\/historie)?|servis(\/(?!zapsat)\w+)?|dochazka(\/[\w-]+)?|vice|hledat)?$/.test(c)) c = '/';
+  if (ctx.brigada && !/^\/(rutina(\/historie)?|servis(\/(?!zapsat)\w+)?|dochazka(\/[\w-]+)?|vice|hledat|zapisnik)?$/.test(c)) c = '/';
   const trasa = TRASY.find(([re]) => re.test(c)) || TRASY[0];
   const shoda = c.match(trasa[0]) || [];
   try {

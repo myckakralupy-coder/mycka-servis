@@ -32,7 +32,8 @@ const zpravaKonec = (o) => `Tvůj přístup skončil ${datumPristupu(o.platnost_
 export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůžeš.';
 export const JEN_BRIGADA = 'Na brigádě tohle zapsat nemůžeš.';
 // Brigádník smí jen docházku, Denní rutinu a nahlásit závadu (i s fotkou).
-const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky']);
+const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky',
+  'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo']);
 // Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
 const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozRimMichani', 'smazRimKalibraci', 'smazRimMichani',
   'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
@@ -41,7 +42,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
-  'novyKlicBota', 'vyridBota', 'smazBota'];
+  'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -185,6 +186,7 @@ function supabaseData({ url, klic }) {
     ukoly: { z: ['ukoly'], f: (v, [vsechny]) => (vsechny === 'true' ? v : v.filter((u) => u.stav !== 'hotovo')) },
     hlaseni: { prazdne: true },
     dochazkaZmeny: { prazdne: true },
+    zapisnik: { prazdne: true },   // kopie jsou podle člověka (zapisnik.<id>), cizí se nepoužije
     pohyby: { prazdne: true },
     trzbaHistorie: { prazdne: true },
   };
@@ -303,6 +305,12 @@ function supabaseData({ url, klic }) {
       zalozil: ja(), zalozeno: p.cas }), (a) => mezi(a.den, od, do_))
       .sort((a, b) => vzestupne('den')(a, b) || String(a.zacatek || '').localeCompare(String(b.zacatek || ''))),
     kontakty: (v, fr) => podleId(v, fr, 'ulozKontakt', 'smazKontakt', () => ({})),
+    zapisnik: (v, fr) => podleId(v, fr, 'ulozZapisnik', 'smazZapisnik', (p) => ({ hotovo: null, hotovo_kdo: null, pripomenuto: null,
+      vytvoreno: p.cas, upraveno: p.cas }))
+      .map((z) => {
+        const h = zFronty(fr, 'zapisnikHotovo').filter((p) => p.args.id === z.id).pop();
+        return h ? { ...z, hotovo: h.args.hotovo ? (z.hotovo || h.args.kdy) : null, hotovo_kdo: h.args.hotovo ? (z.hotovo_kdo || ja()) : null, vFronte: true } : z;
+      }),
     dily: (v, fr) => podleId(v, fr, 'ulozDil', null, () => ({ aktivni: true }))
       .map((x) => {
         const zmena = zFronty(fr, 'skladPohyb').filter((p) => p.args.dil === x.id).reduce((s, p) => s + Number(p.args.zmena || 0), 0);
@@ -374,6 +382,9 @@ function supabaseData({ url, klic }) {
     zrusPosyp: ({ id }) => sb.delete('posyp', `id=eq.${id}`),
     ulozKontakt: (k) => sb.insert('kontakt', k, { upsert: true, naKonfliktu: 'id' }),
     smazKontakt: ({ id }) => sb.delete('kontakt', `id=eq.${id}`),
+    ulozZapisnik: (z) => sb.insert('zapisnik', z, { upsert: true, naKonfliktu: 'id' }),
+    smazZapisnik: ({ id }) => sb.delete('zapisnik', `id=eq.${id}`),
+    zapisnikHotovo: ({ id, hotovo, kdy }) => sb.rpc('zapisnik_hotovo', { p_id: id, p_hotovo: hotovo, p_kdy: kdy || null }),
     ulozDil: (x) => sb.insert('dil', x, { upsert: true, naKonfliktu: 'id' }),
     ulozSmenu: (s) => sb.insert('smena', s, { upsert: true, naKonfliktu: 'id' }),
     smazSmenu: ({ id }) => sb.delete('smena', `id=eq.${id}`),
@@ -675,6 +686,15 @@ function supabaseData({ url, klic }) {
   // Id se tvoří v telefonu, aby zápis z fronty (bez signálu) nic nezdvojil.
   d.ulozKontakt = (k) => zapis('ulozKontakt', { ...k, id: k.id || uuid() });
   d.smazKontakt = (id) => zapis('smazKontakt', { id });
+
+  // ---------- Zápisník (Michal 3. 12.): moje úkoly a poznámky a co mi ukázali ostatní, s připomínkou ----------
+  // Uložená kopie je podle člověka (na sdíleném telefonu se zápisky nesmíchají). Odškrtnutí jde zvlášť (smí i ten,
+  // komu je úkol ukázaný), úprava nese jen to, co mění autor – cizí odškrtnutí tak nepřepíše.
+  d.zapisnik = () => cti(`zapisnik.${ja() || 'nikdo'}`, () => sb.select('zapisnik', 'select=*&order=vytvoreno.desc&limit=1000'));
+  d.ulozZapisnik = (z) => zapis('ulozZapisnik', { id: z.id || uuid(), osoba_id: ja(), text: z.text, ukol: z.ukol !== false,
+    viditelnost: z.viditelnost || 'ja', komu: z.viditelnost === 'vybrani' ? z.komu || [] : [], pripomenout: z.pripomenout || null });
+  d.smazZapisnik = (id) => zapis('smazZapisnik', { id });
+  d.zapisnikHotovo = (id, hotovo) => zapis('zapisnikHotovo', { id, hotovo: !!hotovo, kdy: new Date().toISOString() });
   d.dily = () => cti('dily', () => sb.select('dil', 'select=*&aktivni=is.true&order=nazev'));
   d.ulozDil = (x) => zapis('ulozDil', { ...x, id: x.id || uuid() });
   d.pohybyDilu = (id) => cti(`pohyby.${id}`, () => sb.select('sklad_pohyb', `select=*&dil_id=eq.${id}&order=zapsano.desc&limit=15`));
@@ -880,6 +900,7 @@ function supabaseData({ url, klic }) {
       d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
+      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik()]),
     ]);
     if (!d.offline && vysledky.every((r) => r.status === 'fulfilled')) uloz('mycka.offline.pripraveno', Date.now());
   };
@@ -972,6 +993,22 @@ function ukazkovaUpozorneni() {
       popis: 'Nový člen Myčka Klubu.\n\nJméno: Jana Ukázková\nE-mail: jana@example.com' },
   ];
 }
+// Ukázkový zápisník: správcův úkol s připomínkou, poznámka pro všechny a úkol, který zaměstnanec ukázal správci.
+function ukazkovyZapisnik(osoby) {
+  const spravce = osoby.find((o) => o.role === 'spravce')?.id;
+  const zam = osoby.find((o) => o.role === 'zamestnanec')?.id;
+  const ted = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  return [
+    { id: 'zap-1', osoba_id: spravce, text: 'Zavolat Kärcher kvůli servisu boxu 3\nZeptat se i na cenu nového čerpadla', ukol: true, viditelnost: 'ja',
+      komu: [], hotovo: null, hotovo_kdo: null, pripomenout: iso(ted + 20 * 3600e3), pripomenuto: null, vytvoreno: iso(ted - 2 * 3600e3), upraveno: iso(ted - 2 * 3600e3) },
+    { id: 'zap-2', osoba_id: spravce, text: 'Porada v pondělí v 8:00\nProbereme zimní směny a posyp.', ukol: false, viditelnost: 'vsichni',
+      komu: [], hotovo: null, hotovo_kdo: null, pripomenout: null, pripomenuto: null, vytvoreno: iso(ted - 26 * 3600e3), upraveno: iso(ted - 26 * 3600e3) },
+    { id: 'zap-3', osoba_id: zam, text: 'Dokoupit utěrky z mikrovlákna', ukol: true, viditelnost: 'vybrani', komu: [spravce].filter(Boolean),
+      hotovo: null, hotovo_kdo: null, pripomenout: null, pripomenuto: null, vytvoreno: iso(ted - 5 * 3600e3), upraveno: iso(ted - 5 * 3600e3) },
+  ].filter((z) => z.osoba_id);
+}
+
 function ukazkoveAkce(osoby) {
   const dnes = dnesISO();
   const vcera = new Date(Date.now() - 86400000).toISOString();
@@ -1584,6 +1621,47 @@ function ukazkaData(config) {
     return [novy];
   };
   // Jako databáze: telefony lidí z myčky (kategorie lide) vidí jen správce.
+  // ---------- Zápisník (stejná pravidla jako v databázi, db/020) ----------
+  st.zapisnik ??= ukazkovyZapisnik(st.osoby);
+  const vidimZapis = (z) => z.osoba_id === kdo() || z.viditelnost === 'vsichni' || (z.viditelnost === 'vybrani' && (z.komu || []).includes(kdo()));
+  const pracuje = () => { if (!['spravce', 'zamestnanec', 'brigada'].includes(d.ja?.role)) chyba('Na tohle nemáš oprávnění.'); };
+  d.zapisnik = async () => (['spravce', 'zamestnanec', 'brigada'].includes(d.ja?.role) ? st.zapisnik.filter(vidimZapis) : [])
+    .map((z) => structuredClone(z)).sort((a, b) => (a.vytvoreno < b.vytvoreno ? 1 : -1));
+  d.ulozZapisnik = async (z) => {
+    pracuje();
+    const text = String(z.text || '').trim();
+    if (!text || text.length > 4000) chyba('Napiš text (nejvýš 4000 znaků).');
+    const stary = st.zapisnik.find((x) => x.id === z.id);
+    if (stary && stary.osoba_id !== kdo()) chyba('Upravit to může jen ten, kdo to napsal.');
+    let viditelnost = ['ja', 'vybrani', 'vsichni'].includes(z.viditelnost) ? z.viditelnost : 'ja';
+    const komu = viditelnost === 'vybrani' ? [...new Set((z.komu || []).filter((x) => x && x !== kdo()))] : [];
+    if (viditelnost === 'vybrani' && !komu.length) viditelnost = 'ja';
+    const ukol = z.ukol !== false;
+    const novy = { hotovo: null, hotovo_kdo: null, vytvoreno: ted(), ...(stary || {}), id: z.id || uuid(), osoba_id: kdo(), text, ukol,
+      viditelnost, komu, pripomenout: z.pripomenout || null, upraveno: ted() };
+    novy.pripomenuto = stary && stary.pripomenout === novy.pripomenout ? stary.pripomenuto : null;
+    if (!ukol) { novy.hotovo = null; novy.hotovo_kdo = null; }
+    st.zapisnik = [...st.zapisnik.filter((x) => x.id !== novy.id), novy];
+    ulozit();
+    return [novy];
+  };
+  d.smazZapisnik = async (id) => {
+    pracuje();
+    const z = st.zapisnik.find((x) => x.id === id);
+    if (z && z.osoba_id !== kdo()) chyba('Smazat to může jen ten, kdo to napsal.');
+    st.zapisnik = st.zapisnik.filter((x) => x.id !== id);
+    ulozit();
+  };
+  d.zapisnikHotovo = async (id, hotovo) => {
+    pracuje();
+    const z = st.zapisnik.find((x) => x.id === id);
+    if (!z || !z.ukol || !vidimZapis(z)) chyba('Tenhle úkol už nevidíš (smazaný nebo už není sdílený).');
+    z.hotovo = hotovo ? z.hotovo || ted() : null;
+    z.hotovo_kdo = hotovo ? z.hotovo_kdo || kdo() : null;
+    z.upraveno = ted();
+    ulozit();
+  };
+
   d.kontakty = async () => st.kontakty.filter((k) => d.ja?.role === 'spravce' || k.kategorie !== 'lide')
     .sort((a, b) => (a.poradi - b.poradi) || a.nazev.localeCompare(b.nazev, 'cs'));
   d.ulozKontakt = async (k) => { jenSpravce(); return upsert('kontakty', { havarie: false, poradi: 999, kategorie: 'ostatni', ...k }); };

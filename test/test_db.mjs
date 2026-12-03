@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -779,7 +779,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -1100,6 +1100,98 @@ ok++;
   over(b?.record?.text?.includes('smazaný úsek 12:30 – 15:00 · „Omyl“'), 'smazání', JSON.stringify(b));
   r = await jako(A, "select public.dochazka_zmena_text(z) from public.dochazka_zmena z limit 1");
   over(r.chyba || !r.rows?.length, 'text pro oznámení nejde skládat z appky', JSON.stringify(r).slice(0, 200));
+}
+
+
+// ---------- Zápisník: úkoly a poznámky, sdílení a připomínky (db/020) ----------
+{
+  const zapis = async (kdo, z) => jako(kdo, `insert into public.zapisnik (id, osoba_id, text, ukol, viditelnost, komu, pripomenout)
+    values ($1, $2, $3, $4, $5, $6, $7)
+    on conflict (id) do update set text = excluded.text, ukol = excluded.ukol, viditelnost = excluded.viditelnost,
+      komu = excluded.komu, pripomenout = excluded.pripomenout returning *`,
+    [z.id, z.osoba_id ?? kdo, z.text, z.ukol ?? true, z.viditelnost ?? 'ja', z.komu ?? [], z.pripomenout ?? null]);
+  const vidi = async (kdo) => ((await jako(kdo, 'select id from public.zapisnik')).rows || []).map((x) => x.id);
+  const Z1 = 'aaaaaaaa-0000-4000-8000-000000000201';
+  const Z2 = 'aaaaaaaa-0000-4000-8000-000000000202';
+  const Z3 = 'aaaaaaaa-0000-4000-8000-000000000203';
+  const Z4 = 'aaaaaaaa-0000-4000-8000-000000000204';
+  let r = await zapis(A, { id: Z1, text: '  Koupit žárovky do boxu 2  ' });
+  over(r.rows?.[0]?.text === 'Koupit žárovky do boxu 2' && r.rows[0].osoba_id === A, 'zápisník: vlastní úkol', JSON.stringify(r));
+  over((await vidi(A)).includes(Z1) && !(await vidi(B)).includes(Z1) && !(await vidi(S)).includes(Z1), 'soukromý zápis vidí jen autor (ani správce)');
+  r = await zapis(A, { id: Z2, osoba_id: B, text: 'Za někoho' });
+  over(r.chyba, 'za jiného zapsat nejde', JSON.stringify(r));
+  r = await zapis(A, { id: Z2, text: 'Objednat šampon\nOd Kärcheru, 2 kanystry', viditelnost: 'vybrani', komu: [B, A, B] });
+  over(r.rows?.[0]?.komu?.join() === B, 'vybraní: bez autora a bez dvojic', JSON.stringify(r.rows));
+  over((await vidi(B)).includes(Z2) && !(await vidi(S)).includes(Z2), 'vybranému se ukáže, ostatním ne');
+  r = await zapis(A, { id: Z3, text: 'Prázdný výběr', viditelnost: 'vybrani', komu: [A] });
+  over(r.rows?.[0]?.viditelnost === 'ja', 'vybraní bez lidí = jen já', JSON.stringify(r.rows));
+  r = await zapis(S, { id: Z4, text: 'Porada v pondělí v 8:00', ukol: false, viditelnost: 'vsichni' });
+  over(r.rows?.length === 1, 'správce zapíše poznámku pro všechny', JSON.stringify(r));
+  over((await vidi(A)).includes(Z4) && (await vidi(B)).includes(Z4) && (await vidi(BR)).includes(Z4), 'pro všechny: i zaměstnanci a brigádník');
+  over(!(await vidi(N)).length && (await jako(null, 'select * from public.zapisnik')).chyba, 'nahlížející ani veřejný klíč nic');
+
+  // jen autor upravuje a maže, odškrtnout smí i ti, komu je úkol ukázaný
+  r = await jako(B, "update public.zapisnik set text = 'Přepsáno' where id = $1", [Z2]);
+  over((await db.query('select text from public.zapisnik where id = $1', [Z2])).rows[0].text.startsWith('Objednat'), 'cizí zápis přepsat nejde', JSON.stringify(r));
+  r = await jako(B, 'delete from public.zapisnik where id = $1', [Z2]);
+  over((await db.query('select count(*)::int n from public.zapisnik where id = $1', [Z2])).rows[0].n === 1, 'cizí zápis smazat nejde');
+  r = await jako(B, 'select public.zapisnik_hotovo($1, true)', [Z2]);
+  let z = (await db.query('select hotovo, hotovo_kdo from public.zapisnik where id = $1', [Z2])).rows[0];
+  over(!r.chyba && z.hotovo && z.hotovo_kdo === B, 'vybraný úkol odškrtne a ví se kdo', JSON.stringify([r, z]));
+  r = await jako(S, 'select public.zapisnik_hotovo($1, false)', [Z2]);
+  over(r.chyba, 'kdo úkol nevidí, neodškrtne', JSON.stringify(r));
+  r = await jako(A, 'select public.zapisnik_hotovo($1, true)', [Z4]);
+  over(r.chyba, 'poznámka se neodškrtává', JSON.stringify(r));
+  r = await zapis(A, { id: Z2, text: 'Objednat šampon\nOd Kärcheru, 3 kanystry', viditelnost: 'vybrani', komu: [B] });
+  z = (await db.query('select hotovo, hotovo_kdo from public.zapisnik where id = $1', [Z2])).rows[0];
+  over(z.hotovo && z.hotovo_kdo === B, 'úprava textu odškrtnutí nezruší', JSON.stringify(z));
+  await jako(A, 'select public.zapisnik_hotovo($1, false)', [Z2]);
+  over((await db.query('select hotovo from public.zapisnik where id = $1', [Z2])).rows[0].hotovo === null, 'autor úkol zase otevře');
+
+  // připomínky: v čas webu (oznámení do telefonu) všem, kdo zápis vidí; jen jednou; po změně času znovu
+  const odeslane = async () => (await db.query("select body from net.odeslane where body->>'table' = 'zapisnik_pripominka' order by id")).rows.map((x) => x.body);
+  const pred = (await odeslane()).length;
+  await zapis(A, { id: Z1, text: 'Koupit žárovky do boxu 2', pripomenout: new Date(Date.now() - 60e3).toISOString() });
+  await zapis(A, { id: Z2, text: 'Objednat šampon\nOd Kärcheru,\n3 kanystry', viditelnost: 'vybrani', komu: [B], pripomenout: new Date(Date.now() - 30e3).toISOString() });
+  await zapis(S, { id: Z4, text: 'Porada v pondělí v 8:00', ukol: false, viditelnost: 'vsichni', pripomenout: new Date(Date.now() + 3600e3).toISOString() });
+  let n = (await db.query('select public.zapisnik_pripominky() n')).rows[0].n;
+  let nove = (await odeslane()).slice(pred);
+  const p1 = nove.find((x) => x.record?.id === Z1);
+  const p2 = nove.find((x) => x.record?.id === Z2);
+  const jmenoA = (await db.query('select jmeno from public.osoba where id = $1', [A])).rows[0].jmeno;
+  over(n === 2 && nove.length === 2 && p1?.record?.osoby?.join() === A && p1.record.nazev === 'Koupit žárovky do boxu 2' && p1.record.text === ''
+    && /^[0-9a-f-]{36}@\d+$/.test(p1.record.klic), 'připomínka v čas: jen autorovi', JSON.stringify(nove));
+  over(p2?.record?.osoby?.slice().sort().join() === [A, B].sort().join() && p2.record.nazev === 'Objednat šampon'
+    && p2.record.text === `Od Kärcheru, · 3 kanystry · Od: ${jmenoA}`, 'sdílená: autorovi i vybranému, s textem a od koho', JSON.stringify(p2));
+  over((await db.query('select public.zapisnik_pripominky() n')).rows[0].n === 0, 'každá připomínka jen jednou');
+  await jako(A, "update public.zapisnik set pripomenuto = null where id = $1", [Z1]);
+  over((await db.query('select public.zapisnik_pripominky() n')).rows[0].n === 0, 'appka odeslání připomínky nezruší');
+  await jako(A, "update public.zapisnik set pripomenout = now() - interval '10 seconds' where id = $1", [Z1]);
+  n = (await db.query('select public.zapisnik_pripominky() n')).rows[0].n;
+  nove = (await odeslane()).slice(pred);
+  over(n === 1 && nove.length === 3 && nove[2].record.klic !== p1.record.klic, 'nový čas = nová připomínka', JSON.stringify(nove.map((x) => x.record.klic)));
+  await jako(S, "update public.zapisnik set pripomenout = now() - interval '1 minute' where id = $1", [Z4]);
+  await db.query("update public.osoba set aktivni = false where id = $1", [B]);
+  n = (await db.query('select public.zapisnik_pripominky() n')).rows[0].n;
+  const p4 = (await odeslane()).slice(pred)[3];
+  await db.query("update public.osoba set aktivni = true where id = $1", [B]);
+  over(n === 1 && p4?.record?.osoby?.includes(S) && p4.record.osoby.includes(A) && !p4.record.osoby.includes(B) && !p4.record.osoby.includes(X)
+    && !p4.record.osoby.includes(N), 'pro všechny: jen kdo v myčce pracuje', JSON.stringify(p4));
+  // hotový úkol ani stará připomínka (telefon dlouho bez signálu) nepřijde
+  await zapis(A, { id: Z3, text: 'Hotové předem', pripomenout: new Date(Date.now() + 60e3).toISOString() });
+  await jako(A, 'select public.zapisnik_hotovo($1, true)', [Z3]);
+  await db.query("update public.zapisnik set pripomenout = now() - interval '1 minute' where id = $1", [Z3]);
+  const Z5 = 'aaaaaaaa-0000-4000-8000-000000000205';
+  await zapis(B, { id: Z5, text: 'Stará', pripomenout: new Date(Date.now() - 8 * 3600e3).toISOString() });
+  n = (await db.query('select public.zapisnik_pripominky() n')).rows[0].n;
+  over(n === 0 && (await db.query('select pripomenuto from public.zapisnik where id = $1', [Z5])).rows[0].pripomenuto,
+    'hotový úkol a připomínka starší 6 hodin se neposílají', String(n));
+  r = await jako(A, 'select public.zapisnik_pripominky()');
+  over(r.chyba, 'plánovač připomínek nejde spustit z appky', JSON.stringify(r));
+  r = await jako(A, 'delete from public.zapisnik where id = $1', [Z1]);
+  over(r.pocet === 1, 'autor svůj zápis smaže', JSON.stringify(r));
+  r = await jako(A, "insert into public.zapisnik (osoba_id, text) values ($1, '   ')", [A]);
+  over(r.chyba, 'prázdný zápis nejde', JSON.stringify(r));
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

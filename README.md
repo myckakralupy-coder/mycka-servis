@@ -14,7 +14,8 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `015_flotily.sql` (flotily: útrata z A5, platby z Fio, kdo dluží),
   `016_tlak_dva_radky.sql` (tlak pěny a oplachu v rutině jako dva řádky), `017_tlak_rimu.sql` (tlak RIMu 5,8 bar),
   `018_dochazka_zmeny.sql` (opravy docházky se záznamem změn, upozornění pro správce),
-  `019_oznameni_zavady.sql` (oznámení do telefonu: závady od zákazníků celému týmu i mimo směnu, opravy docházky správci)
+  `019_oznameni_zavady.sql` (oznámení do telefonu: závady od zákazníků celému týmu i mimo směnu, opravy docházky správci),
+  `020_zapisnik.sql` (zápisník: úkoly a poznámky každého, sdílení s vybranými nebo se všemi, připomínky každou minutu přes pg_cron)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
