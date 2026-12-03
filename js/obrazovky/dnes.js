@@ -12,7 +12,7 @@ import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './doc
 import { kartaHlaseni } from './hlaseni.js';
 import { kartaProvozu } from './provoz.js';
 import { kartaPocasi } from './pocasi.js';
-import { hlidaniPosypu } from './posyp.js';
+import { hlidaniPosypu, jeVPraci } from './posyp.js';
 import { pridatDoNakupu } from './sklad.js';
 import { kartaKalendare } from './kalendar.js';
 import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
@@ -80,11 +80,6 @@ export async function obrazovkaDnes(ctx) {
   const dny = dnyOdectu(ctx);
   const denOdectu = posledniDenOdectu(ctx.dnes, dny);
   const chybi = chybejiciOdecty(radyOdectu(odecty), ctx.dnes, dny);
-  // V den odečtu vyskočí připomínka (jednou za den v telefonu), dokud motohodiny nejsou zapsané.
-  if (!ctx.nahled && !ctx.brigada && chybi.length && denOdectu === ctx.dnes && !zapamatovano(`mycka.hlaskaMth.${ctx.dnes}`)) {
-    zapamatuj(`mycka.hlaskaMth.${ctx.dnes}`);
-    setTimeout(() => hlaskaMotohodin(ctx), 300);
-  }
   const kartaMth = chybi.length && !ctx.nahled && !ctx.brigada ? h('a', { class: 'karta karta-odkaz', href: '#/motohodiny', style: { boxShadow: 'inset 0 0 0 2px var(--oranzova), var(--stin)' } },
     h('div', { class: 'radek' },
       h('div', { class: 'hlavni' },
@@ -92,6 +87,28 @@ export async function obrazovkaDnes(ctx) {
         h('p', { class: 'popis' }, denOdectu === ctx.dnes ? `Dnes je ${nazevDne(ctx.dnes)} – opiš počítadla všech 5 boxů.`
           : `${odDne(denOdectu).replace(/^o/, 'O')} ještě chybí: ${ctx.mistaText(chybi)}.`)),
       ikona('sipka'))) : null;
+
+  // V den odečtu vyskočí připomínka (jednou za den v telefonu), dokud motohodiny nejsou zapsané – jen tomu, kdo je
+  // v práci: má podle rozpisu směnu, nebo si píchl PŘÍCHOD (Michal 3. 12., stejně jako hlášky o sypání). Kdo přijde
+  // později, dostane ji hned po ťuknutí PŘÍCHOD (událost mycka:dochazka). Karta „Zapsat motohodiny“ zůstává všem.
+  const klicHlaskyMth = `mycka.hlaskaMth.${ctx.dnes}`;
+  if (kartaMth && denOdectu === ctx.dnes && !zapamatovano(klicHlaskyMth)) {
+    const zkus = async () => {
+      const vPraci = await jeVPraci(ctx).catch(() => false);
+      if (!vPraci || zapamatovano(klicHlaskyMth)) return false;
+      zapamatuj(klicHlaskyMth);
+      setTimeout(() => hlaskaMotohodin(ctx), 300);
+      return true;
+    };
+    zkus().then((ukazano) => {
+      if (ukazano) return;
+      const poDochazce = () => {
+        if (!kartaMth.isConnected || zapamatovano(klicHlaskyMth)) { window.removeEventListener('mycka:dochazka', poDochazce); return; }
+        zkus();
+      };
+      window.addEventListener('mycka:dochazka', poDochazce);
+    });
+  }
 
   // K řešení
   const skupiny = kReseni(stavy);
@@ -167,6 +184,9 @@ function kartaNahledu(ctx) {
 
 /** Vyskakovací připomínka v den odečtu motohodin (pondělí, čtvrtek). */
 async function hlaskaMotohodin(ctx) {
+  // jiné okno (hlášení zákazníka, upozornění…) nepřebíjet – počkat, až se zavře (nejvýš 2 minuty)
+  for (let i = 0; i < 120 && document.querySelector('.zaclona'); i++) await new Promise((r) => setTimeout(r, 1000));
+  if (document.querySelector('.zaclona')) return;
   const zapsat = await panel({
     titulek: `⏱️ Dnes je ${nazevDne(ctx.dnes)} – zapiš motohodiny`,
     podtitulek: 'Opiš počítadla všech 5 boxů. Podle nich appka hlídá výměnu oleje, trysek a filtru osmózy.',
