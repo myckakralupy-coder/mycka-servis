@@ -51,3 +51,18 @@ Dokud klíč není vložený, nic se neposílá. Chyba webu nikdy nezablokuje z�
 
 Appka čte stav kamer přes server webu (`/api/kamery`), protože MyckaCam čtení z jiné stránky nedovolí.
 Server pošle jen boxy, auta dnes a včera, délku mytí, vysavače, měničku, počasí a alarm (bez nákladů a historie).
+
+## 5. Oznámení do telefonů (server 1.30, db/019)
+
+Když se ze závady od zákazníka v servisní appce založí nový úkol, server webu pošle oznámení do telefonů celému týmu
+(správce a zaměstnanci, ne brigádníci), povinně a i mimo směnu (Michal 3. 12.: „ať chodí všem, i když nemají směnu“).
+Stejná závada, která se jen připojí k otevřenému úkolu, znovu nezvoní. Klepnutí na oznámení otevře tu závadu v appce
+(`#/servis/zavady?ukol=…`).
+
+Každý si oznámení zapne ve svém telefonu sám (Upozornění → Oznámení v telefonu, nebo karta na úvodu). Volba **jen na
+směně** platí pro ostatní upozornění (nové firmy, Klub), závady přijdou i tak. Na iPhonu jen v appce přidané na plochu.
+
+Opravy docházky od zaměstnanců jdou stejnou cestou jen Michalovi (správci, který je má zapnuté; nový správce je
+zapnuté nemá): trigger `dochazka_zmena_web` pošle na
+`/api/servis/udalost` (`table: dochazka_zmena`) hotový krátký text (kdo, který den, co a proč), nic dalšího.
+Komu co poslat, rozhoduje funkce `oznameni_prijemci` (druhy `zavada` a `dochazka`).

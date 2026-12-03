@@ -1,5 +1,6 @@
 // Úvodní obrazovka: co je dnes potřeba udělat. Jedna hlavní akce na kartu.
 import { kartaNovychZmen } from './zmeny_dochazky.js';
+import { kartaZapnoutOznameni } from './upozorneni.js';
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
@@ -126,6 +127,7 @@ export async function obrazovkaDnes(ctx) {
       pruhUkazky(ctx, true),
       ctx.nahled || ctx.brigada ? null : kartaHlaseni(ctx, ukoly),
       kartaNovychZmen(ctx, zmenyDochazky),
+      kartaZapnoutOznameni(ctx),
       vidi('servis') || vidi('provoz') ? kartaMimoProvoz(ctx, odstavky) : null,
       posypani.misto,
       kartaInstalace(),

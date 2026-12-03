@@ -1476,3 +1476,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   .box-volba .volba { flex-direction: row; }
   .box-volba .volba button { width: auto; flex: 1; height: 44px; }
 }
+
+/* ---------- Výzva k zapnutí oznámení v telefonu (Michal 3. 12.) ---------- */
+.oznameni-vyzva { border-left: 4px solid var(--modra, #2563eb); }
+.oznameni-vyzva .tlacitka { flex-wrap: wrap; }

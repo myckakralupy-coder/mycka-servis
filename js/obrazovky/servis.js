@@ -9,6 +9,7 @@ import {
   hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
 } from './spolecne.js';
 import { nactiStavy } from './dnes.js';
+import { oznacHlaseniVidene } from './hlaseni.js';
 import { naplanovatServis, kdyDen, rozplanovatServis } from './kalendar.js';
 import { kartaZarizeni, tlacitkaZavady, vypnout, zapnout, mimoProvoz, zarizeniZavady } from './odstavky.js';
 
@@ -163,6 +164,20 @@ function kartaMist(ctx, stavy) {
 // ---------- Závady a úkoly ----------
 async function zavady(ctx) {
   const [ukoly, odstavky] = await Promise.all([ctx.data.ukoly(), ctx.data.odstavky().catch(() => [])]);
+  // Klepnutí na oznámení v telefonu (závada od zákazníka) otevře rovnou tu závadu: #/servis/zavady?ukol=…
+  const otevrit = ctx.parametry().get('ukol');
+  if (otevrit) {
+    try { history.replaceState(null, '', '#/servis/zavady'); } catch { /* bez historie */ }
+    oznacHlaseniVidene(ctx, otevrit);
+    setTimeout(async () => {
+      let u = ukoly.find((x) => x.id === otevrit);
+      if (!u) u = (await ctx.data.ukoly({ vsechny: true }).catch(() => [])).find((x) => x.id === otevrit);
+      // okno „Zákazník hlásí závadu“ (když byla appka otevřená) je teď zbytečné – jsou v něm jen tlačítka
+      document.querySelector('.hlaseni-upozorneni')?.closest('.zaclona')?.click();
+      if (u) detailUkolu(ctx, u);
+      else toast('Tahle závada už v appce není (vyřešená nebo smazaná).');
+    }, 300);
+  }
   const zarizeni = kartaZarizeni(ctx, odstavky);
   if (!ukoly.length) return h('div', null, zarizeni, h('section', { class: 'karta' }, prazdne('👍', 'Žádné otevřené závady ani úkoly.')));
   return h('div', null, zarizeni, h('section', { class: 'karta' }, h('ul', { class: 'seznam' }, ukoly.map((u) => h('li', null,

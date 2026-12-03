@@ -69,9 +69,9 @@ self.addEventListener('fetch', (e) => {
   })());
 });
 
-// Oznámení v telefonu (upozornění z webu i při zavřené appce): zprávu pošle server webu, tady se jen ukáže.
-// Klepnutí otevře appku na Upozornění z webu (nebo ji přepne, když už je otevřená).
-const cestaAppky = (c) => (/^#\\/[a-z0-9/_-]*$/i.test(String(c || '')) ? c : '#/upozorneni');
+// Oznámení v telefonu (i při zavřené appce): zprávu pošle server webu, tady se jen ukáže. Klepnutí otevře appku
+// tam, kam zpráva ukazuje (závada od zákazníka rovnou otevřená: #/servis/zavady?ukol=…), jinak na Upozornění.
+const cestaAppky = (c) => (/^#\\/[a-z0-9/_-]*(\\?[a-z0-9=&_.-]*)?$/i.test(String(c || '')) ? c : '#/upozorneni');
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }

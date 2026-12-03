@@ -3,12 +3,15 @@
 // vydá jen druhy, které má zapnuté (osoba.upozorneni); zapnout a vypnout si je může každý sám tady (Více → Upozornění).
 // Nové upozornění vyskočí jednou v každém telefonu, stejně jako hlášení zákazníků; v noci počká do rána.
 // Oznámení v telefonu (i při zavřené appce) si každý telefon zapne tady: jen na směně, nebo vždycky (js/oznameni.js).
+// Od 3. 12. (server webu 1.30, db/019) chodí do telefonu i závady od zákazníků (celý tým povinně a i mimo směnu)
+// a opravy docházky (správce) – ty jen jako oznámení, appka je ukazuje sama (Hlásí zákazníci, Změny v docházce).
 import { h, panel, toast, prazdne, nahrad } from '../ui.js';
 import { formatCas, formatDatum, dnesISO, pridejDny } from '../logika.js';
 import { REZIMY, podpora, textDuvodu, rezimTady, zapnout, vypnout, vyzkouset, obnovit } from '../oznameni.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { nocniKlid } from './posyp.js';
 import { otevriSpravuKlubu } from './sprava.js';
+import { instalovat } from '../instalace.js';
 
 const KLIC_VIDENA = 'mycka.upozorneni.videna';
 const ROZESTUP_MS = 30 * 1000;   // častěji než jednou za 30 s se neptáme
@@ -17,10 +20,14 @@ let posledni = 0;
 let posledniKdo = null;
 
 export const DRUHY = {
+  zavada: { ikona: '🔧', nazev: 'Závady od zákazníků', popis: 'Chodí celému týmu, i mimo směnu – nejde vypnout', povinne: true },
   firma: { ikona: '🏢', nazev: 'Nové firemní účty', popis: 'Firma se registrovala na webu (firemní účet, flotila)' },
   klub: { ikona: '🎉', nazev: 'Noví členové Klubu', popis: 'Někdo se registroval do Myčka Klubu' },
+  dochazka: { ikona: '✎', nazev: 'Opravy docházky', popis: 'Zaměstnanec si opravil docházku' },
   test: { ikona: '🔔', nazev: 'Zkouška', popis: 'Zkouška upozornění ze správy webu' },
 };
+/** Přepínače, které člověk vidí: opravy docházky jen správce. */
+export const druhyProMe = (ctx) => ['zavada', 'firma', 'klub', ...(ctx.spravce ? ['dochazka'] : [])];
 const druh = (u) => DRUHY[u.druh] || DRUHY.test;
 
 const nactiVidena = (kdo) => { try { return new Set(JSON.parse(localStorage.getItem(`${KLIC_VIDENA}.${kdo}`)) || []); } catch { return new Set(); } };
@@ -112,6 +119,8 @@ async function textSmeny(ctx) {
   return `Další směna: ${den} ${cas5(dalsi.zacatek)}–${cas5(dalsi.konec)}.`;
 }
 
+const ZAVADY_VZDY = 'Závady od zákazníků chodí vždycky.';
+
 /** Karta „Oznámení v telefonu“: vypnuto / jen na směně / vždycky. Každý telefon zvlášť. */
 function kartaOznameni(ctx) {
   const karta = h('section', { class: 'karta oznameni-karta' });
@@ -124,12 +133,12 @@ function kartaOznameni(ctx) {
     const stav = h('p', { class: 'tlumene oznameni-stav' },
       !lze && rezim === 'vypnuto' ? textDuvodu(p.duvod)
         : rezim === 'vzdy' ? 'Chodí kdykoli, i v noci a o volnu.'
-          : rezim === 'smena' ? 'Chodí jen během tvých směn podle kalendáře.'
-            : 'Vypnuto: upozornění ukáže appka, až ji otevřeš.');
-    if (rezim === 'smena') textSmeny(ctx).then((t) => { stav.textContent = `Chodí jen během tvých směn podle kalendáře. ${t}`; }).catch(() => {});
+          : rezim === 'smena' ? `${ZAVADY_VZDY} Ostatní jen během tvých směn podle kalendáře.`
+            : 'Vypnuto: do telefonu nepřijde nic, ani závady. Upozornění ukáže appka, až ji otevřeš.');
+    if (rezim === 'smena') textSmeny(ctx).then((t) => { stav.textContent = `${ZAVADY_VZDY} Ostatní jen během tvých směn podle kalendáře. ${t}`; }).catch(() => {});
     nahrad(karta,
       h('h2', null, '📱 Oznámení v telefonu'),
-      h('p', { class: 'tlumene' }, 'Upozornění přijde jako oznámení i při zavřené appce. Zapíná se zvlášť v každém telefonu.'),
+      h('p', { class: 'tlumene' }, 'Závada od zákazníka a další upozornění přijdou jako oznámení i při zavřené appce. Zapíná se zvlášť v každém telefonu.'),
       h('div', { class: 'volba3', role: 'radiogroup', 'aria-label': 'Oznámení v telefonu' },
         Object.entries(REZIMY).map(([k, t]) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(rezim === k), class: rezim === k ? 'aktivni' : '',
@@ -169,7 +178,48 @@ function kartaOznameni(ctx) {
   return karta;
 }
 
-/** Obrazovka Více → Upozornění z webu: co mi chodí (přepínače), oznámení v telefonu a upozornění za posledních 30 dní. */
+// Karta na úvodu, ať si oznámení zapne každý (Michal 3. 12.: „když někdo nahlásí poruchu, ať přijde všem“). Ukáže se,
+// dokud v tomhle telefonu oznámení nejsou zapnutá; „Teď ne“ ji schová na 14 dní.
+const KLIC_VYZVA = 'mycka.oznameni.vyzva';
+const VYZVA_ZNOVU_MS = 14 * 86400000;
+const vyzvaSchovana = (kdo) => { try { return Date.now() - Number(localStorage.getItem(`${KLIC_VYZVA}.${kdo}`) || 0) < VYZVA_ZNOVU_MS; } catch { return false; } };
+const schovejVyzvu = (kdo) => { try { localStorage.setItem(`${KLIC_VYZVA}.${kdo}`, String(Date.now())); } catch { /* bez úložiště */ } };
+
+/** Karta „Zapni si oznámení“ na úvodu (člen týmu, oznámení v tomhle telefonu vypnutá). Jinak nic. */
+export function kartaZapnoutOznameni(ctx) {
+  if (!ctx.ja || ctx.nahled || ctx.brigada || rezimTady(ctx.ja.id) !== 'vypnuto' || vyzvaSchovana(ctx.ja.id)) return null;
+  const p = podpora();
+  if (!p.ok && p.duvod === 'prohlizec') return null;   // tady to nejde vůbec, není co nabízet
+  const karta = h('section', { class: 'karta oznameni-vyzva' });
+  const pryc = () => { schovejVyzvu(ctx.ja.id); karta.remove(); };
+  let prace = false;
+  const zapni = async (rezim) => {
+    if (prace) return;
+    prace = true;
+    try {
+      await zapnout(ctx.data, ctx.ja, rezim);
+      toast('Zapnuto: oznámení přijdou do telefonu i při zavřené appce.');
+      karta.remove();
+    } catch (e) {
+      toast(e.message || 'Nepodařilo se.', 'chyba');
+    } finally {
+      prace = false;
+    }
+  };
+  const co = `Když zákazník nahlásí závadu${ctx.spravce ? ' nebo si někdo opraví docházku' : ''}, přijde ti oznámení, i když appku nemáš otevřenou. `
+    + 'Závady chodí celému týmu, i mimo směnu.';
+  nahrad(karta,
+    h('h2', null, '📱 Zapni si oznámení v telefonu'),
+    h('p', { class: 'popis' }, co),
+    p.ok ? h('div', { class: 'tlacitka' }, h('button', { class: 'tl velke', type: 'button', onclick: () => zapni('vzdy') }, 'Zapnout oznámení'))
+      : h('p', { class: 'tlumene' }, textDuvodu(p.duvod)),
+    h('div', { class: 'tlacitka', style: { marginTop: '6px' } },
+      p.duvod === 'plocha' ? h('button', { class: 'tl svetle', type: 'button', onclick: () => instalovat() }, 'Jak dát appku na plochu') : null,
+      h('button', { class: 'tl text', type: 'button', onclick: pryc }, 'Teď ne')));
+  return karta;
+}
+
+/** Obrazovka Více → Upozornění: oznámení v telefonu, co mi chodí (přepínače) a upozornění z webu za posledních 30 dní. */
 export async function obrazovkaUpozorneni(ctx) {
   const seznam = (await ctx.data.upozorneni({ dni: 30 }).catch(() => null)) || [];
   // co je v seznamu, už znovu nevyskočí (třeba po klepnutí na oznámení v telefonu)
@@ -179,9 +229,9 @@ export async function obrazovkaUpozorneni(ctx) {
     ulozVidena(ctx.ja.id, videna);
   }
   const moje = new Set(ctx.ja?.upozorneni || []);
-  const prepinace = ['firma', 'klub'].map((k) => {
-    const vstup = h('input', { type: 'checkbox', checked: moje.has(k), 'aria-label': DRUHY[k].nazev });
-    vstup.addEventListener('change', async () => {
+  const prepinace = druhyProMe(ctx).map((k) => {
+    const vstup = h('input', { type: 'checkbox', checked: DRUHY[k].povinne || moje.has(k), disabled: !!DRUHY[k].povinne, 'aria-label': DRUHY[k].nazev });
+    if (!DRUHY[k].povinne) vstup.addEventListener('change', async () => {
       vstup.disabled = true;
       const chci = new Set(ctx.ja?.upozorneni || []);
       if (vstup.checked) chci.add(k); else chci.delete(k);
@@ -199,14 +249,15 @@ export async function obrazovkaUpozorneni(ctx) {
       h('span', { class: 'tlumene' }, DRUHY[k].popis)), vstup);
   });
   return h('div', null,
-    hlavicka(ctx, 'Upozornění z webu', { zpet: '/vice', pod: 'Nové firmy a členové Klubu' }),
+    hlavicka(ctx, 'Upozornění', { zpet: '/vice', pod: 'Co mi chodí a oznámení v telefonu' }),
     obrazovka(
       pruhUkazky(ctx),
+      kartaOznameni(ctx),
       h('section', { class: 'karta' },
         h('h2', null, 'Co mi má chodit'),
-        h('p', { class: 'tlumene' }, 'Když se na webu někdo zaregistruje, appka to ukáže vyskakovacím oknem. Každý si zapíná sám za sebe.'),
+        h('p', { class: 'tlumene' }, 'Závady od zákazníků chodí do telefonu celému týmu, i mimo směnu – stačí mít nahoře zapnutá oznámení. '
+          + `${ctx.spravce ? 'Opravy docházky chodí jen tobě. ' : ''}Firmy a Klub vyskočí i v appce.`),
         ...prepinace),
-      kartaOznameni(ctx),
       h('section', { class: 'karta' },
         h('h2', null, 'Posledních 30 dní'),
         seznam.length ? h('ul', { class: 'seznam' }, seznam.map((u) => h('li', null,

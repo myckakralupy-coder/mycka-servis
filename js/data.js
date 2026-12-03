@@ -1078,8 +1078,13 @@ function ukazkaData(config) {
   st.akce ??= ukazkoveAkce(st.osoby);
   st.zadosti ??= [];
   // Upozornění z webu (30. 11.): správce dostává nové firmy i členy Klubu, ostatní si zapnou sami.
+  // Od 3. 12. (jako db/019) správci i opravy docházky; závady od zákazníků chodí všem povinně (nejsou v přepínačích).
   st.upozorneni ??= ukazkovaUpozorneni();
-  for (const o of st.osoby) o.upozorneni ??= o.role === 'spravce' ? ['firma', 'klub'] : [];
+  for (const o of st.osoby) o.upozorneni ??= o.role === 'spravce' ? ['dochazka', 'firma', 'klub'] : [];
+  if (!st.oznameni019) {
+    for (const o of st.osoby) if (o.role === 'spravce') o.upozorneni = [...new Set([...o.upozorneni, 'dochazka'])].sort();
+    st.oznameni019 = true;
+  }
   // Ukázka založená před 29. 11.: doplnit náročnost a návod k plánům a oprávnění lidem (jako v databázi).
   for (const p of st.plany) {
     const vychozi = PLANY.find((x) => x.id === p.id);
@@ -1101,7 +1106,7 @@ function ukazkaData(config) {
   const KLIC_CEKANI = `${KLIC_JA}.cekani`;
   const d = { rezim: 'ukazka', ja: nacti(KLIC_JA), cekani: nacti(KLIC_CEKANI), offline: false };
   if (d.ja && !smiSe(d.ja.id)) d.ja = null;
-  if (d.ja && !d.ja.upozorneni) d.ja.upozorneni = st.osoby.find((o) => o.id === d.ja.id)?.upozorneni || [];
+  if (d.ja) d.ja.upozorneni = st.osoby.find((o) => o.id === d.ja.id)?.upozorneni || d.ja.upozorneni || [];
   const kdo = () => d.ja?.id;
   const ted = () => new Date().toISOString();
   const chyba = (text) => { throw new ChybaApi(text, 400); };
@@ -1437,7 +1442,7 @@ function ukazkaData(config) {
       .sort((a, b) => (a.vytvoreno < b.vytvoreno ? 1 : -1));
   };
   d.nastavUpozorneni = async (druhy) => {
-    const v = [...new Set(druhy)].filter((x) => ['firma', 'klub'].includes(x)).sort();
+    const v = [...new Set(druhy)].filter((x) => ['firma', 'klub'].includes(x) || (x === 'dochazka' && d.ja?.role === 'spravce')).sort();
     d.ja = { ...d.ja, upozorneni: v };
     const o = st.osoby.find((x) => x.id === d.ja.id);
     if (o) o.upozorneni = v;

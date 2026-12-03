@@ -27,6 +27,14 @@ export function kdyNahlaseno(ts) {
 
 const zavad = (n) => (n === 1 ? 'závadu' : n >= 2 && n <= 4 ? 'závady' : 'závad');
 
+/** Hlášení už člověk viděl (třeba po klepnutí na oznámení v telefonu) – v appce pak znovu nevyskočí. */
+export function oznacHlaseniVidene(ctx, ukolId) {
+  if (!ctx.ja || !ukolId) return;
+  const videna = nactiVidena(ctx.ja.id);
+  videna.add(ukolId);
+  ulozVidena(ctx.ja.id, videna);
+}
+
 /** Počet otevřených hlášení pro odznak na záložce Servis. */
 export function priZmenePoctu(fn) { priPoctu = fn; }
 

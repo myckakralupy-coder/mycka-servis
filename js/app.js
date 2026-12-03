@@ -70,7 +70,7 @@ const NAV_PC = [
   ['/hledat', '🔎 Hledat', () => true],
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
-  ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění z webu', () => !ctx.nahled && !ctx.brigada],
+  ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění', () => !ctx.nahled && !ctx.brigada],
   ['/sprava', '⚙️ Správa', () => ctx.spravce],
 ];
 // Kam nahlížející smí (podle oblasti); docházka a správa nikdy.

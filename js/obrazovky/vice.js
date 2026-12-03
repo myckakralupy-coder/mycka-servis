@@ -6,6 +6,7 @@ import { nactiSud, kratkyRecept } from './rim_sud.js';
 import { kdyDen } from './kalendar.js';
 import { SPRAVA_KLUBU, otevriSpravuKlubu } from './sprava.js';
 import { nabizetInstalaci, instalovat } from '../instalace.js';
+import { rezimTady } from '../oznameni.js';
 
 const litru = (x) => `${String(x).replace('.', ',')} l`;
 
@@ -49,12 +50,15 @@ export async function obrazovkaVice(ctx) {
       : ['#/sprava', '⚙️', 'Správa', 'Lidé, sazby a nastavení', 'seda']);
   }
   if (ctx.spravce) dlazdice.push([SPRAVA_KLUBU, '🎁', 'Myčka Klub a web', 'Členové, kupóny, dárky a web ↗', 'modra']);
-  // Upozornění z webu (30. 11.): nové firmy a členové Klubu, každý si zapíná sám
+  // Upozornění (30. 11., od 3. 12. i závady od zákazníků a opravy docházky): každý si zapíná sám
   if (!ctx.nahled && !ctx.brigada) {
-    const moje = ctx.ja?.upozorneni || [];
-    dlazdice.push(['#/upozorneni', '🔔', 'Upozornění z webu',
-      moje.length ? `Chodí mi: ${moje.map((k) => (k === 'firma' ? 'nové firmy' : 'noví členové Klubu')).join(' a ')}` : 'Nové firmy a členové Klubu (vypnuté)',
-      moje.length ? 'zelena' : 'seda']);
+    // závady chodí všem povinně; barva ukazuje, jestli jsou v tomhle telefonu zapnutá oznámení
+    const NAZVY = { zavada: 'závady', firma: 'nové firmy', klub: 'Klub', dochazka: 'opravy docházky' };
+    const moje = Object.keys(NAZVY).filter((k) => k === 'zavada' || (ctx.ja?.upozorneni || []).includes(k));
+    const zapnuto = rezimTady(ctx.ja?.id) !== 'vypnuto';
+    dlazdice.push(['#/upozorneni', '🔔', 'Upozornění',
+      `Chodí mi: ${moje.map((k) => NAZVY[k]).join(', ')}${zapnuto ? '' : ' · oznámení tady vypnutá'}`,
+      zapnuto ? 'zelena' : 'seda']);
   }
 
   return h('div', null,

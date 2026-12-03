@@ -1,7 +1,7 @@
 // Service worker servisní appky – appka se otevře i bez signálu. VYGENEROVÁNO scripts/generuj_sw.mjs, ručně neměnit.
 // Soubory appky: nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase, kamer a počasí se tu neukládají
 // (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = 'bc3b65171db7';
+const VERZE = '47e06b7ba3b1';
 const CACHE = `mycka-app-${VERZE}`;
 const SOUBORY = [
   "./",
@@ -100,9 +100,9 @@ self.addEventListener('fetch', (e) => {
   })());
 });
 
-// Oznámení v telefonu (upozornění z webu i při zavřené appce): zprávu pošle server webu, tady se jen ukáže.
-// Klepnutí otevře appku na Upozornění z webu (nebo ji přepne, když už je otevřená).
-const cestaAppky = (c) => (/^#\/[a-z0-9/_-]*$/i.test(String(c || '')) ? c : '#/upozorneni');
+// Oznámení v telefonu (i při zavřené appce): zprávu pošle server webu, tady se jen ukáže. Klepnutí otevře appku
+// tam, kam zpráva ukazuje (závada od zákazníka rovnou otevřená: #/servis/zavady?ukol=…), jinak na Upozornění.
+const cestaAppky = (c) => (/^#\/[a-z0-9/_-]*(\?[a-z0-9=&_.-]*)?$/i.test(String(c || '')) ? c : '#/upozorneni');
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }

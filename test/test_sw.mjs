@@ -94,6 +94,13 @@ await udalost('push', { data: { json: () => { throw new Error('není JSON'); }, 
 over(ukazana[1]?.titulek === 'Myčka Kralupy' && ukazana[1].volby.body === 'jen text', 'i zpráva bez JSONu se ukáže (iPhone vyžaduje oznámení u každé zprávy)');
 await udalost('push', { data: { json: () => ({ title: 'x', cesta: 'https://zly.test/' }) } });
 over(ukazana[2]?.volby.data.cesta === '#/upozorneni', 'cizí adresu ze zprávy neotevře');
+// závada od zákazníka (server 1.30): odkaz rovnou na tu závadu
+const zavada = '#/servis/zavady?ukol=aaaaaaaa-0000-4000-8000-000000000002';
+await udalost('push', { data: { json: () => ({ title: '🔧 Box 3: Pěna nepění', body: 'Hlásí zákazník z webu.', tag: 'zavada-1', cesta: zavada }) } });
+over(ukazana[3]?.volby.data.cesta === zavada, 'oznámení o závadě vede rovnou na závadu');
+await udalost('push', { data: { json: () => ({ title: 'x', cesta: '#/servis/zavady?ukol=<script>' }) } });
+await udalost('push', { data: { json: () => ({ title: 'x', cesta: '#/servis?x=1#//zly.test' }) } });
+over(ukazana[4]?.volby.data.cesta === '#/upozorneni' && ukazana[5]?.volby.data.cesta === '#/upozorneni', 'podivný odkaz ze zprávy neotevře');
 
 let otevreno = null;
 let zavreno = false;
