@@ -96,7 +96,8 @@ export function skupiny(polozky) {
   return vysledek;
 }
 
-async function hlavni() {
+/** Přečte všechno, co čeká ve schránce, a výsledky pošle zpátky (volá i robot tržeb hned po odeslání screenshotů). */
+export async function prectiSchranku() {
   if (!KLIC) { console.log('Klíč bota (PANEL_BOT_KLIC) není nastavený – nic nedělám.'); return; }
   const { polozky } = await volej({ akce: 'ke_cteni' });
   if (!polozky?.length) { console.log('Ve schránce nic nového.'); return; }
@@ -123,5 +124,5 @@ async function hlavni() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  hlavni().catch((e) => { console.error(`Chyba: ${e.message}`); process.exit(1); });
+  prectiSchranku().catch((e) => { console.error(`Chyba: ${e.message}`); process.exit(1); });
 }

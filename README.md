@@ -30,6 +30,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
+- `scripts/panel_robot.mjs` + `.github/workflows/panel-robot.yml` – robot tržeb: denně v 18 h a poslední den v měsíci
+  ve 23 h se sám přihlásí do M2Web a na vzdálenou obrazovku panelu, otevře Ekonomiku a pošle screenshoty do schránky bota
+  (viz Bot tržeb). Potřebuje tajný údaj `PANEL_ROBOT`.
 - `scripts/pocasi.py`, `scripts/navstevnost.py`, `scripts/provoz_pocasi.py` + `.github/workflows/data.yml` – každou hodinu
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
@@ -62,6 +65,13 @@ nepovinně `cas`, hlavička `Authorization: Bearer <klíč>`). Klíč vytvoří 
 (ukáže se jen jednou, v databázi je jen otisk) a vloží ho do bota i do GitHubu jako `PANEL_BOT_KLIC`.
 Jistý výsledek se zapíše do Tržeb → Počítadla sám i s obrázkem; nejistá čísla čekají v Počítadlech na kontrolu
 vedle obrázku a co skript nepřečte, přečte telefon jedním klepnutím.
+
+Botem je robot na GitHubu (`scripts/panel_robot.mjs`, Michal 4. 12. 2026). Cesta: M2Web (Talk2M: účet, jméno, heslo) →
+zařízení Ehrle_PL_CZ_K_Kralupy → Touchpanel (VNC v prohlížeči, heslo VNC) → ECONOMICS → PIN → ECO / TOTAL → záložky
+CASH CZK a CREDIT CARD (obrazovka 1280 × 800, robot bere přesné pixely). Kliká jen na tato místa; každou obrazovku nejdřív
+pozná (Tesseract) a když není ta očekávaná, nic nezmáčkne. PIN zadá jen při 3 zbývajících pokusech a po špatném PINu to
+znovu nezkouší, takže panel nikdy nezamkne. Na konci dá BACK. Údaje jsou v tajném údaji repozitáře `PANEL_ROBOT`
+(víceřádkový text `ucet=…`, `jmeno=…`, `heslo=…`, `vnc=…`, `pin=…`); ručně jde pustit v Actions → Robot tržeb → Run workflow.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

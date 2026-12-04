@@ -616,6 +616,11 @@ function kartaBota(ctx) {
     h('p', { class: 'popis', style: { marginBottom: '12px' } },
       'Bot koncem měsíce pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD). '
       + 'Skript čísla přečte a zapíše do Tržeb → Počítadla, obrázek zůstane u zápisu. Nejistá čísla počkají na tvou kontrolu.'),
+    h('p', { class: 'popis', style: { marginBottom: '12px' } },
+      '🤖 Robot na GitHubu fotí panel sám – denně v 18 h a poslední den v měsíci ve 23 h: přihlásí se do M2Web, otevře '
+      + 'Ekonomiku (PIN zadá jen při 3 zbývajících pokusech a nikdy znovu) a pošle obě záložky sem. Potřebuje tajný údaj ',
+      h('a', { href: GITHUB_TAJNE, target: '_blank', rel: 'noopener' }, 'PANEL_ROBOT ↗'),
+      ' (řádky ucet=, jmeno=, heslo=, vnc=, pin=).'),
     stav,
     h('div', { class: 'label', style: { marginTop: '10px' } }, 'Adresa pro bota'),
     h('div', { class: 'odkaz-zadosti' }, ADRESA_BOTA),
