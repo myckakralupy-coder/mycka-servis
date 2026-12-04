@@ -132,6 +132,16 @@ p = falesnyPanel({ poEkonomice: 'jina' });
 r = await projdi(p);
 over('po ECONOMICS nic známého: konec bez dalších kliků', [Boolean(r.chyba?.includes('neukázal PIN ani Ekonomika')), p.s.kliky], [true, ['ekonomika']]);
 
+p = falesnyPanel({ poEkonomice: 'menu' });   // klepnutí se ztratilo
+r = await projdi(p);
+over('ztracené klepnutí na ECONOMICS: ještě jednou, pak konec', [Boolean(r.chyba?.includes('neukázal PIN ani Ekonomika')), p.s.kliky], [true, ['ekonomika', 'ekonomika']]);
+let ztracene = 1;
+p = falesnyPanel();
+const puvodniKlik = p.klikni;
+p.klikni = async (bod) => { if (bod === BODY.ekonomika && ztracene > 0) { ztracene -= 1; p.s.kliky.push('ekonomika'); return; } return puvodniKlik(bod); };
+r = await projdi(p);
+over('první klepnutí se ztratí, druhé projde', [r.obrazky, p.s.kliky.slice(0, 3)], [['png:cash', 'png:karta'], ['ekonomika', 'ekonomika', '4']]);
+
 const povolene = new Set(['ekonomika', 'zpet', 'total', 'cash', 'karta', ...'0123456789']);
 over('ve všech průchodech kliká jen na povolená místa', vsechnyKliky.flat().filter((k) => !povolene.has(k)), []);
 

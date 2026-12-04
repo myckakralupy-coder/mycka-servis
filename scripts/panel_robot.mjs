@@ -146,7 +146,12 @@ export async function projdiPanel(panel, pin, { log = () => {} } = {}) {
   if (s.druh === 'menu') {
     log('Panel: hlavní obrazovka → ECONOMICS.');
     await panel.klikni(BODY.ekonomika);
-    s = await panel.cekejNa(['pin', 'ekonomika'], 20000);
+    s = await panel.cekejNa(['pin', 'ekonomika'], 10000);
+    if (s.druh === 'menu') {   // klepnutí se ztratilo (panel ho nezaregistroval) – ještě jednou, na stejné tlačítko
+      log('Panel pořád ukazuje hlavní obrazovku – klepnu na ECONOMICS ještě jednou.');
+      await panel.klikni(BODY.ekonomika);
+      s = await panel.cekejNa(['pin', 'ekonomika'], 15000);
+    }
     if (s.druh === 'pin') {
       const pokusy = String(await panel.pokusy(s.png) || '').trim();
       if (pokusy !== '3') {
@@ -230,9 +235,11 @@ export async function ocr() {
       .extend({ top: 20, bottom: 20, left: 20, right: 20, background: { r: 255, g: 255, b: 255 } }).png().toBuffer();
   };
   const precti = async (png, nazev, worker = text) => (await worker.recognize(await vyrez(png, OBLASTI[nazev]))).data.text.trim();
+  let posledniTexty = {};
   const druh = async (png) => {
     const texty = {};
     for (const k of ['passcode', 'total', 'cash', 'karta', 'ekonomika']) texty[k] = await precti(png, k);
+    posledniTexty = texty;
     return druhObrazovky(texty);
   };
   // Podíl jasně zelených pixelů ve výřezu (vybraná záložka svítí zeleně, ostatní jsou šedozelené)
@@ -246,7 +253,10 @@ export async function ocr() {
     const [x, y] = await Promise.all([sharp(a).raw().toBuffer(), sharp(b).raw().toBuffer()]);
     return x.equals(y);
   };
-  return { druh, pokusy: (png) => precti(png, 'pokusy', cisla), zelena, stejne, konec: async () => { await text.terminate(); await cisla.terminate(); } };
+  return {
+    druh, pokusy: (png) => precti(png, 'pokusy', cisla), zelena, stejne, texty: () => posledniTexty,
+    konec: async () => { await text.terminate(); await cisla.terminate(); },
+  };
 }
 
 async function pripojPanel(u, log) {
@@ -293,6 +303,7 @@ async function pripojPanel(u, log) {
     if (!rozmer) throw new ChybaRobota('Vzdálená obrazovka panelu se neotevřela (špatné heslo VNC, nebo panel neodpovídá).');
     if (rozmer[0] !== SIRKA || rozmer[1] !== VYSKA) throw new ChybaRobota(`Obrazovka panelu má ${rozmer[0]} × ${rozmer[1]} místo ${SIRKA} × ${VYSKA} – robot neví, kam klikat.`);
     log('Vzdálená obrazovka panelu: připojeno ✓');
+    await stranka.waitForTimeout(3000);   // ať se spojení s panelem usadí, než robot poprvé klepne
 
     const ctecka = await ocr();
     // Plátno Guacamole s obrazovkou panelu: přesné pixely (bez kurzoru, ten má vlastní malé plátno)
@@ -313,6 +324,7 @@ async function pripojPanel(u, log) {
           const b = c.getBoundingClientRect();
           return { x: b.left, y: b.top, w: b.width, h: b.height };
         }, [SIRKA, VYSKA]);
+        if (!panel.vypsano) { log(`Plátno panelu na stránce: ${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.w)} × ${Math.round(r.h)}`); panel.vypsano = true; }
         await stranka.mouse.move(r.x + (x * r.w) / SIRKA, r.y + (y * r.h) / VYSKA);
         await cekej(150);
         await stranka.mouse.down();
@@ -329,6 +341,8 @@ async function pripojPanel(u, log) {
           if (druhy.includes(posledni.druh)) return posledni;
           await cekej(800);
         } while (Date.now() < konec);
+        // výpis pro hledání chyby: jen nápisy na tlačítkách (žádná čísla tržeb)
+        log(`Čekal jsem na ${druhy.join('/')}, panel ukazuje ${posledni.druh} – nápisy: ${JSON.stringify(ctecka.texty())}`);
         return posledni;
       },
       pokusy: (png) => ctecka.pokusy(png),
