@@ -428,7 +428,7 @@ async function hlavni() {
   await hlas('bezi', 'Fotky odeslané – čtu čísla…');
   const { prectiSchranku } = await import('./panel_bot.mjs');
   const zprava = zpravaPoCteni(await prectiSchranku());
-  console.log(zprava.replace(/\(.*\)/, '').trim());
+  console.log(zprava.replace(/\s*\(.*\)/, ''));
   await hlas('hotovo', zprava);
 }
 
