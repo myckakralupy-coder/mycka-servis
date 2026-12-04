@@ -17,8 +17,10 @@
 //     vrátí se BACK a skončí chybou – panel se kvůli robotovi nikdy nezamkne,
 //   - na konci se BACK vrátí na hlavní obrazovku (Ekonomika se zase zamkne) a odpojí se.
 //
-// Spouští GitHub Actions (.github/workflows/panel-robot.yml) denně v 18 h a poslední den v měsíci ve 23 h (pražský
-// čas). Potřebuje tajné údaje repozitáře:
+// Spouští ho databáze přes GitHub Actions (.github/workflows/panel-robot.yml, db/026_robot_trzeb.sql): tlačítkem
+// v appce (Tržby → Počítadla) a vždy poslední den v měsíci ve 23:30 pražského času (Michal 4. 12.: „zápis vždy poslední
+// den v měsíci v půl dvanácté večer“ a „tlačítko pro ruční spuštění zápisu s uložením fotek“). Číslo běhu dostane
+// od databáze a průběžně hlásí appce, jak to jde (robot_stav, s klíčem bota). Potřebuje tajné údaje repozitáře:
 //   PANEL_ROBOT     – víceřádkový text (Michal ho vloží sám, appka ani skript ho nikde nevypisují):
 //                       ucet=…   (Talk2M Account)
 //                       jmeno=…  (Talk2M Username)
@@ -30,6 +32,7 @@
 //   npx playwright install --with-deps --only-shell chromium
 // Repozitář je veřejný: do výpisu nejde žádné číslo, heslo, obrázek ani odkaz na obrázek.
 import { pathToFileURL } from 'node:url';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 export const SIRKA = 1280;
 export const VYSKA = 800;
@@ -86,16 +89,35 @@ export function udajeRobota(text) {
   return u;
 }
 
-/** Má robot teď fotit? Denně v 18 h a poslední den v měsíci ve 23 h – podle pražského času (léto i zima). */
-export function jeCasFotit(ted = new Date()) {
-  const casti = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(d).map((p) => [p.type, p.value]));
-  const t = casti(ted);
-  const zitra = casti(new Date(ted.getTime() + 24 * 3600 * 1000));
-  if (t.hour === '18') return 'den';
-  if (t.hour === '23' && zitra.day === '01') return 'konec-mesice';
-  return null;
+/** Je v Praze poslední den v měsíci? (Zápis konce měsíce, který se kvůli GitHubu opozdil až po půlnoci, nemá smysl.) */
+export function jePosledniDen(ted = new Date()) {
+  const zitra = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', day: '2-digit' }).format(new Date(ted.getTime() + 24 * 3600 * 1000));
+  return zitra === '01';
+}
+
+// ---------- Hlášení do appky (stav u tlačítka v Počítadlech) ----------
+const ZNACKA = '/tmp/panel-robot-nahlaseno';   // chyba už je nahlášená – krok „spadl“ ji nepřepíše obecnou zprávou
+const klicBota = () => String(process.env.PANEL_BOT_KLIC || '').replace(/[\s"]+/g, '').replace(/^(bearer)+/i, '');
+function konfigurace() {
+  const text = readFileSync(new URL('../config.js', import.meta.url), 'utf8');
+  return { url: (/supabaseUrl:\s*'([^']+)'/.exec(text) || [])[1], klic: (/supabaseKlic:\s*'([^']+)'/.exec(text) || [])[1] };
+}
+/** Pošle appce stav běhu (bezi / hotovo / chyba). Když se to nepovede, robot pokračuje dál. */
+export async function hlas(stav, zprava) {
+  const beh = process.env.PANEL_ROBOT_BEH || '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(beh) || !klicBota()) return;
+  if (stav === 'chyba') { try { writeFileSync(ZNACKA, '1'); } catch { /* jen značka */ } }
+  try {
+    const { url, klic } = konfigurace();
+    const r = await fetch(`${url}/rest/v1/rpc/robot_stav`, {
+      method: 'POST',
+      headers: { apikey: klic, Authorization: `Bearer ${klic}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_klic: klicBota(), p_beh: beh, p_stav: stav, p_zprava: zprava, p_odkaz: process.env.PANEL_ROBOT_ODKAZ || null }),
+    });
+    if (!r.ok) console.log(`Hlášení do appky nevyšlo (HTTP ${r.status}).`);
+  } catch (e) {
+    console.log(`Hlášení do appky nevyšlo (${e.message}).`);
+  }
 }
 
 /** Která obrazovka panelu to je, podle textů na známých místech: menu, pin, ekonomika, nebo jina. */
@@ -334,7 +356,7 @@ async function pripojPanel(u, log) {
 }
 
 async function posliDoSchranky(obrazky, cas) {
-  const klic = String(process.env.PANEL_BOT_KLIC || '').replace(/\s+/g, '').replace(/^(bearer)+/i, '');
+  const klic = klicBota();
   if (!klic) throw new ChybaRobota('Chybí klíč bota (tajný údaj PANEL_BOT_KLIC).');
   const telo = new FormData();
   obrazky.forEach((b, i) => telo.append('obrazek', new Blob([b], { type: 'image/png' }), i ? 'credit-card.png' : 'cash-czk.png'));
@@ -344,16 +366,41 @@ async function posliDoSchranky(obrazky, cas) {
   if (!r.ok) throw new ChybaRobota(`Schránka bota obrázky nepřijala (${d.message || `HTTP ${r.status}`}).`);
 }
 
+/** Kontrola před instalací prohlížeče: údaje, čas (konec měsíce až po půlnoci nemá smysl). Vrací chybu nebo null. */
+export function priprava(env = process.env, ted = new Date()) {
+  if ((env.PANEL_ROBOT_DUVOD || 'rucne') === 'konec_mesice' && !jePosledniDen(ted)) {
+    return 'GitHub robota spustil až po půlnoci – zápis konce měsíce nevyšel. Udělej ho tlačítkem v Počítadlech (počítadlo Rok to dorovná).';
+  }
+  if (!env.PANEL_ROBOT) return 'Robot nemá přihlašovací údaje: na GitHubu chybí tajný údaj PANEL_ROBOT.';
+  try {
+    udajeRobota(env.PANEL_ROBOT);
+  } catch (e) {
+    return e.message;
+  }
+  if (!klicBota()) return 'Na GitHubu chybí klíč bota (tajný údaj PANEL_BOT_KLIC).';
+  return null;
+}
+
+/** Shrnutí čtení pro appku (bez čísel). */
+export function zpravaPoCteni(vysledky) {
+  const v = vysledky.at(-1);
+  if (!v) return 'Fotky jsou ve schránce – přečtou se při dalším čtení.';
+  if (v.stav === 'precteno' || v.stav === 'zapsano') return `Hotovo: zapsáno do Počítadel i s fotkami (přečteno ${v.cisel} z 10 čísel).`;
+  if (v.stav === 'zkontrolovat') return `Vyfoceno – čísla čekají v Počítadlech na kontrolu (přečteno ${v.cisel} z 10, nejistých ${v.nejistych}).`;
+  return 'Vyfoceno, ale čísla se nepřečetla – fotky jsou v Počítadlech, přečti je v telefonu jedním klepnutím.';
+}
+
 async function hlavni() {
-  const hned = process.env.PANEL_ROBOT_HNED === '1';
-  const kdy = jeCasFotit();
-  if (!hned && !kdy) { console.log('Teď není čas fotit (denně v 18 h, poslední den v měsíci ve 23 h) – nic nedělám.'); return; }
-  if (!process.env.PANEL_ROBOT) { console.log('Údaje robota (tajný údaj PANEL_ROBOT) nejsou nastavené – nic nedělám.'); return; }
+  const chyba = priprava();
+  if (chyba) throw new ChybaRobota(chyba);
   const u = udajeRobota(process.env.PANEL_ROBOT);
   // GitHub tajné údaje skrývá, víceřádkové ale až po řádcích – pro jistotu každou hodnotu zvlášť
   if (process.env.GITHUB_ACTIONS) for (const v of Object.values(u)) console.log(`::add-mask::${v}`);
-  console.log(`Robot tržeb: ${hned ? 'spuštěno ručně' : kdy === 'den' ? 'denní snímek' : 'konec měsíce'}.`);
+  const duvod = process.env.PANEL_ROBOT_DUVOD || 'rucne';
+  console.log(`Robot tržeb: ${duvod === 'konec_mesice' ? 'konec měsíce' : 'spuštěno ručně'}.`);
+  await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');
   const { panel, zavri } = await pripojPanel(u, console.log);
+  await hlas('bezi', 'Panel je otevřený – fotím Ekonomiku…');
   let obrazky;
   let cas;
   try {
@@ -364,17 +411,27 @@ async function hlavni() {
   }
   await posliDoSchranky(obrazky, cas);
   console.log('Schránka bota: 2 obrázky poslané ✓');
+  await hlas('bezi', 'Fotky odeslané – čtu čísla…');
   const { prectiSchranku } = await import('./panel_bot.mjs');
-  await prectiSchranku();
+  const zprava = zpravaPoCteni(await prectiSchranku());
+  console.log(zprava.replace(/\(.*\)/, '').trim());
+  await hlas('hotovo', zprava);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  if (process.argv.includes('--je-cas')) {
-    console.log(process.env.PANEL_ROBOT_HNED === '1' || jeCasFotit() ? '1' : '0');
+  const konec = async (e) => {
+    const zprava = e instanceof ChybaRobota ? e.message : `Robot spadl: ${e.message}`;
+    console.error(`::error::${zprava}`);
+    await hlas('chyba', zprava.slice(0, 600));
+    process.exit(1);
+  };
+  if (process.argv.includes('--priprava')) {
+    const chyba = priprava();
+    if (chyba) await konec(new ChybaRobota(chyba));
+    else await hlas('bezi', 'Robot startuje na GitHubu…');
+  } else if (process.argv.includes('--spadl')) {
+    if (!existsSync(ZNACKA)) await hlas('chyba', 'Robot spadl – podrobnosti jsou na GitHubu (odkaz).');
   } else {
-    hlavni().catch((e) => {
-      console.error(`::error::${e instanceof ChybaRobota ? e.message : `Robot tržeb spadl: ${e.message}`}`);
-      process.exit(1);
-    });
+    hlavni().catch(konec);
   }
 }

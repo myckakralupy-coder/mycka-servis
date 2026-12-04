@@ -42,7 +42,8 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
-  'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad'];
+  'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad',
+  'spustitRobota', 'nastavTokenRobota'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -846,6 +847,10 @@ function supabaseData({ url, klic }) {
   d.panelOdBota = () => sb.select('panel_bot', 'select=*&order=prijato.desc&limit=20');
   d.vyridBota = (id, zmeny) => sb.update('panel_bot', `id=eq.${id}`, zmeny);
   d.smazBota = (id) => sb.delete('panel_bot', `id=eq.${id}`);
+  // Robot tržeb (Michal 4. 12.): tlačítko spustí robota na GitHubu (přes databázi), stav běhů, token GitHubu do trezoru.
+  d.spustitRobota = () => sb.rpc('spustit_robota', {});
+  d.stavRobota = () => sb.rpc('stav_robota', {});
+  d.nastavTokenRobota = (token) => sb.rpc('robot_nastav_token', { p_token: token });
   // Přihlášení do správy webu a Klubu bez hesla (Michal 30. 11.): server webu token ověří u Supabase a zeptá se je_spravce().
   // tokenHned vrací token jen bez čekání (do konce platnosti zbývá přes minutu), ať se okno otevře ještě v rámci klepnutí.
   d.tokenHned = () => {
@@ -1486,6 +1491,9 @@ function ukazkaData(config) {
   // Bot tržeb: v ukázce se klíč nevytváří a bot nic neposílá.
   d.novyKlicBota = async () => chyba('V ukázce se klíč bota nevytváří.');
   d.stavBota = async () => ({ klic: false, ukazka: true, ceka: 0, ke_kontrole: 0 });
+  d.spustitRobota = async () => chyba('V ukázce robot k panelu nejde.');
+  d.stavRobota = async () => ({ token: false, ukazka: true, behy: [] });
+  d.nastavTokenRobota = async () => chyba('V ukázce se token neukládá.');
   d.panelOdBota = async () => { cteTrzby(); return [...(st.panelBot || [])].sort((a, b) => (a.prijato < b.prijato ? 1 : -1)); };
   d.vyridBota = async (id, zmeny) => {
     st.panelBot = (st.panelBot || []).map((p) => (p.id === id ? { ...p, ...zmeny } : p));

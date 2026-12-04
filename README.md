@@ -20,7 +20,8 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `022_odklad_servisu.sql` (odložení servisního úkonu o dny / motohodiny, plan_posledni nese odklady),
   `023_trzby_google.sql` (výčetka se ukládá sama – verze se slijí; úpravy výčetky v Google tabulce zpátky do appky),
   `024_trzby_google_naklady.sql` (z Google tabulek i náklady a rozdělení; posílá se jen změněné pole, sloučí se do hloubky),
-  `025_trzby_google_jen_rozdeleni.sql` (výčetka a náklady jen v appce; z Google tabulky jen Rozdělení financí)
+  `025_trzby_google_jen_rozdeleni.sql` (výčetka a náklady jen v appce; z Google tabulky jen Rozdělení financí),
+  `026_robot_trzeb.sql` (robot tržeb: tlačítko v appce, poslední den v měsíci ve 23:30 přes pg_cron, token GitHubu ve Vaultu)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -30,9 +31,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
-- `scripts/panel_robot.mjs` + `.github/workflows/panel-robot.yml` – robot tržeb: denně v 18 h a poslední den v měsíci
-  ve 23 h se sám přihlásí do M2Web a na vzdálenou obrazovku panelu, otevře Ekonomiku a pošle screenshoty do schránky bota
-  (viz Bot tržeb). Potřebuje tajný údaj `PANEL_ROBOT`.
+- `scripts/panel_robot.mjs` + `.github/workflows/panel-robot.yml` – robot tržeb: přihlásí se do M2Web a na vzdálenou
+  obrazovku panelu, otevře Ekonomiku a pošle screenshoty do schránky bota (viz Bot tržeb). Spouští ho databáze tlačítkem
+  v appce a poslední den v měsíci ve 23:30. Potřebuje tajný údaj `PANEL_ROBOT` a v appce GitHub token.
 - `scripts/pocasi.py`, `scripts/navstevnost.py`, `scripts/provoz_pocasi.py` + `.github/workflows/data.yml` – každou hodinu
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
@@ -71,7 +72,12 @@ zařízení Ehrle_PL_CZ_K_Kralupy → Touchpanel (VNC v prohlížeči, heslo VNC
 CASH CZK a CREDIT CARD (obrazovka 1280 × 800, robot bere přesné pixely). Kliká jen na tato místa; každou obrazovku nejdřív
 pozná (Tesseract) a když není ta očekávaná, nic nezmáčkne. PIN zadá jen při 3 zbývajících pokusech a po špatném PINu to
 znovu nezkouší, takže panel nikdy nezamkne. Na konci dá BACK. Údaje jsou v tajném údaji repozitáře `PANEL_ROBOT`
-(víceřádkový text `ucet=…`, `jmeno=…`, `heslo=…`, `vnc=…`, `pin=…`); ručně jde pustit v Actions → Robot tržeb → Run workflow.
+(víceřádkový text `ucet=…`, `jmeno=…`, `heslo=…`, `vnc=…`, `pin=…`).
+Spouští ho databáze (`db/026_robot_trzeb.sql`) přes GitHub API workflow_dispatch: tlačítkem „🤖 Vyfotit panel a zapsat“
+v Tržby → Počítadla a vždy poslední den v měsíci ve 23:30 pražského času (pg_cron na minutu přesně, ve 23:45 ještě
+jednou, když první běh nedopadl). Token GitHubu (fine-grained, jen mycka-servis, Actions: Read and write) vloží správce
+ve Správě → Nastavení → 🤖 Bot tržeb; uloží se do Vaultu a zpátky se neukáže. Robot hlásí průběh (`robot_stav`
+s klíčem bota) a appka ho ukazuje u tlačítka.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

@@ -1,21 +1,26 @@
 # Robot tržeb (Michal 4. 12. 2026): sám se přihlásí do M2Web (Talk2M) a na vzdálenou obrazovku panelu Ehrle,
 # otevře Ekonomiku (PIN), vyfotí TOTAL – záložky CASH CZK a CREDIT CARD – a pošle obrázky do schránky bota;
-# hned je přečte a zapíše do Tržby → Počítadla, obrázky zůstanou v appce u zápisu (scripts/panel_robot.mjs).
-# Fotí denně v 18 h a poslední den v měsíci ve 23 h (pražský čas; časy níž jsou v UTC pro zimu i léto,
-# skript si pražský čas hlídá sám). Ručně jde pustit kdykoli (Actions → Robot tržeb → Run workflow).
+# hned je přečte a zapíše do Tržby → Počítadla, fotky zůstanou v appce u zápisu (scripts/panel_robot.mjs).
+# Spouští ho databáze (db/026_robot_trzeb.sql) přes API workflow_dispatch: tlačítkem v appce (Tržby → Počítadla)
+# a vždy poslední den v měsíci ve 23:30 pražského času (pg_cron – na minutu přesně, GitHub plán by se zpožďoval).
+# Číslo běhu (beh) dostane od databáze a hlásí appce, jak to jde. Ručně jde pustit i tady (Run workflow).
 # Potřebuje tajné údaje repozitáře PANEL_ROBOT (víceřádkový: ucet=, jmeno=, heslo=, vnc=, pin=) a PANEL_BOT_KLIC.
 # Repozitář je veřejný: výpis neobsahuje žádná čísla, hesla ani obrázky.
 name: Robot tržeb – screenshoty panelu
 
 on:
-  schedule:
-    - cron: '5 16 * * *'        # 18:05 v létě
-    - cron: '5 17 * * *'        # 18:05 v zimě
-    - cron: '10 21 28-31 * *'   # 23:10 v létě (jen poslední den v měsíci)
-    - cron: '40 21 28-31 * *'   # 23:40 v létě
-    - cron: '10 22 28-31 * *'   # 23:10 v zimě
-    - cron: '40 22 28-31 * *'   # 23:40 v zimě
   workflow_dispatch:
+    inputs:
+      beh:
+        description: 'Číslo běhu z appky (prázdné = spuštěno tady)'
+        required: false
+        default: ''
+        type: string
+      duvod:
+        description: 'rucne nebo konec_mesice'
+        required: false
+        default: 'rucne'
+        type: string
 
 permissions:
   contents: read
@@ -31,32 +36,27 @@ jobs:
     env:
       PANEL_ROBOT: ${{ secrets.PANEL_ROBOT }}
       PANEL_BOT_KLIC: ${{ secrets.PANEL_BOT_KLIC }}
-      PANEL_ROBOT_HNED: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+      PANEL_ROBOT_BEH: ${{ inputs.beh }}
+      PANEL_ROBOT_DUVOD: ${{ inputs.duvod }}
+      PANEL_ROBOT_ODKAZ: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Je čas a jsou údaje?
-        id: cas
-        run: |
-          if [ -z "$PANEL_ROBOT" ]; then
-            echo "Údaje robota (tajný údaj PANEL_ROBOT) nejsou nastavené – nic nedělám."
-            echo "fotit=0" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          fotit=$(node scripts/panel_robot.mjs --je-cas)
-          [ "$fotit" = "1" ] || echo "Teď není čas fotit (denně v 18 h, poslední den v měsíci ve 23 h) – nic nedělám."
-          echo "fotit=$fotit" >> "$GITHUB_OUTPUT"
-
       - uses: actions/setup-node@v4
-        if: steps.cas.outputs.fotit == '1'
         with:
           node-version: '22'
 
+      - name: Příprava (údaje, čas)
+        run: node scripts/panel_robot.mjs --priprava
+
       - name: Prohlížeč a čtení (Playwright, Tesseract)
-        if: steps.cas.outputs.fotit == '1'
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.65.2 tesseract.js@7.0.0 sharp@0.34 @tesseract.js-data/eng@1.0.0
           npx playwright install --with-deps --only-shell chromium
 
       - name: Vyfotit panel, poslat a přečíst
-        if: steps.cas.outputs.fotit == '1'
         run: node scripts/panel_robot.mjs
+
+      - name: Nahlásit pád do appky
+        if: failure()
+        run: node scripts/panel_robot.mjs --spadl

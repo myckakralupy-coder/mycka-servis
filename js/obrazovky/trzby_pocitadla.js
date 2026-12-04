@@ -76,6 +76,7 @@ export async function obrazovkaPocitadel(ctx) {
           + 'Appka z rozdílů spočítá tržbu mezi zápisy a poslední zápis v měsíci nabídne do výčetky. '
           + 'Stačí vyfotit záložky CASH CZK a CREDIT CARD – čísla appka z fotek přečte sama.'),
         h('button', { class: 'tl zelene velke plne', type: 'button', onclick: pridat }, '+ Zapsat stav panelu')),
+      kartaRobota(ctx),
       kartaOdBota(ctx, odBota, odecty),
       tedMesic ? h('section', { class: 'karta trzby-panel-mesic' },
         h('h2', null, `${nazevMesice(rok, mesicTed)} podle panelu`),
@@ -90,9 +91,87 @@ export async function obrazovkaPocitadel(ctx) {
           : h('p', { class: 'vedlejsi' }, 'V tomhle roce zatím žádný zápis panelu.'))));
 }
 
+// ---------- Robot (Michal 4. 12.): tlačítko „vyfotit a zapsat“, sám vždy poslední den v měsíci ve 23:30 ----------
+// Robot běží na GitHubu (scripts/panel_robot.mjs): přihlásí se do M2Web a na obrazovku panelu, otevře Ekonomiku, vyfotí
+// CASH CZK a CREDIT CARD a zapíše je sem i s fotkami. Spouští ho databáze; stav běhu se tu průběžně obnovuje.
+const STAV_ROBOTA = {
+  ceka: ['⏳', 'Čeká na spuštění na GitHubu…', 'info'],
+  bezi: ['🤖', 'Běží…', 'info'],
+  hotovo: ['✅', 'Hotovo.', 'ok'],
+  chyba: ['❌', 'Nepovedlo se.', 'chyba'],
+};
+function kartaRobota(ctx) {
+  const stav = h('div', { class: 'web-stav pruh info', 'aria-live': 'polite' }, '⏳ Zjišťuji stav robota…');
+  const tlacitko = h('button', { class: 'tl zelene plne', type: 'button', disabled: true }, '🤖 Vyfotit panel a zapsat');
+  const karta = h('section', { class: 'karta trzby-robot' },
+    h('h2', null, '🤖 Robot'),
+    h('p', { class: 'popis' }, 'Přihlásí se k panelu, vyfotí CASH CZK a CREDIT CARD a zapíše je sem i s fotkami – trvá to asi 3 minuty. '
+      + 'Sám to udělá vždy poslední den v měsíci ve 23:30.'),
+    ctx.spravce ? h('div', { class: 'tlacitka', style: { marginBottom: '10px' } }, tlacitko) : null,
+    stav);
+  let sledovany = null;   // běh, na který se čeká – až doběhne, obrazovka se obnoví i s novým zápisem
+  let casovac = null;
+  const vykresli = (s) => {
+    const b = s?.behy?.[0];
+    const casti = [];
+    let tonina = 'info';
+    if (s?.ukazka) casti.push('V ukázce robot k panelu nejde.');
+    else if (!s?.token) {
+      casti.push(h('span', null, '⚠️ Robot ještě nemá GitHub token – vlož ho ve ', h('a', { href: '#/sprava/nastaveni' }, 'Správě → Nastavení → 🤖 Bot tržeb'), '.'));
+      tonina = 'varovani';
+    }
+    if (b) {
+      const [ikona, vychozi, t] = STAV_ROBOTA[b.stav] || STAV_ROBOTA.chyba;
+      if (s?.token || b.stav !== 'chyba') tonina = t;
+      casti.push(h('div', null,
+        `${ikona} ${b.duvod === 'konec_mesice' ? 'Konec měsíce' : 'Ručně'} ${kdy(b.spusteno)}: ${b.zprava || vychozi}`,
+        b.odkaz && b.stav === 'chyba' ? [' ', h('a', { href: b.odkaz, target: '_blank', rel: 'noopener' }, 'Podrobnosti ↗')] : null));
+    } else if (s?.token) casti.push('Robot zatím neběžel.');
+    stav.className = `web-stav pruh ${tonina}`;
+    stav.replaceChildren(...casti);
+  };
+  const nacti = async () => {
+    casovac = null;
+    if (!karta.isConnected && sledovany !== 'start') return;   // obrazovka je pryč – přestat
+    try {
+      const s = await ctx.data.stavRobota();
+      vykresli(s);
+      const b = s?.behy?.[0];
+      const bezi = ['ceka', 'bezi'].includes(b?.stav);
+      tlacitko.disabled = bezi || !s?.token || Boolean(s?.ukazka);
+      tlacitko.textContent = bezi ? '🤖 Robot pracuje…' : '🤖 Vyfotit panel a zapsat';
+      if (bezi) {
+        sledovany = b.id;
+        casovac = setTimeout(nacti, 8000);
+      } else if (sledovany && b?.id === sledovany) {
+        sledovany = null;
+        if (b.stav === 'hotovo') ctx.obnov();   // nový zápis s fotkami se ukáže v seznamu
+      }
+    } catch {
+      stav.className = 'web-stav pruh varovani';
+      stav.textContent = 'Stav robota teď nejde zjistit (možná chybí signál).';
+      tlacitko.disabled = false;
+    }
+  };
+  tlacitko.onclick = async () => {
+    tlacitko.disabled = true;
+    try {
+      await ctx.data.spustitRobota();
+      toast('Robot startuje – výsledek tu bude asi za 3 minuty.');
+    } catch (e) {
+      ctx.chyba(e);
+    }
+    if (casovac) clearTimeout(casovac);
+    nacti();
+  };
+  sledovany = 'start';
+  nacti().finally(() => { if (sledovany === 'start') sledovany = null; });
+  return karta;
+}
+
 // ---------- Od bota (Michal 30. 11.): screenshoty obrazovky panelu, které přečetl skript na GitHubu ----------
 const STAV_BOTA = {
-  ceka: ['⏳', 'Čeká na přečtení – skript ho přečte sám (denně po 18. hodině, poslední den v měsíci po 23:30). Hned jde přečíst v telefonu.'],
+  ceka: ['⏳', 'Čeká na přečtení – skript ho přečte sám (hned po robotovi, jinak denně po 18. hodině). Hned jde přečíst v telefonu.'],
   zkontrolovat: ['⚠️', 'Skript přečetl, ale něco je potřeba zkontrolovat.'],
   chyba: ['❌', 'Skript čísla nepřečetl.'],
   precteno: ['✅', 'Přečteno a zapsáno samo.'],

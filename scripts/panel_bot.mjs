@@ -98,9 +98,10 @@ export function skupiny(polozky) {
 
 /** Přečte všechno, co čeká ve schránce, a výsledky pošle zpátky (volá i robot tržeb hned po odeslání screenshotů). */
 export async function prectiSchranku() {
-  if (!KLIC) { console.log('Klíč bota (PANEL_BOT_KLIC) není nastavený – nic nedělám.'); return; }
+  if (!KLIC) { console.log('Klíč bota (PANEL_BOT_KLIC) není nastavený – nic nedělám.'); return []; }
   const { polozky } = await volej({ akce: 'ke_cteni' });
-  if (!polozky?.length) { console.log('Ve schránce nic nového.'); return; }
+  if (!polozky?.length) { console.log('Ve schránce nic nového.'); return []; }
+  const vysledky = [];
   console.log(`Ke čtení: ${polozky.length}`);
   const { rozpoznej, konec } = await ctecka();
   try {
@@ -117,10 +118,12 @@ export async function prectiSchranku() {
       const odpoved = await volej({ akce: 'vysledek', id: p.id, spojit: dalsi.map((x) => x.id), ...v });
       const cisel = Object.values(v.hodnoty).reduce((s, x) => s + Object.keys(x).length, 0);
       console.log(`Položka ${i + 1}${dalsi.length ? ` (${skupina.length} zprávy spolu)` : ''}: přečteno ${cisel} z 10 čísel, nejistých ${v.nejiste.length} → ${odpoved.stav}`);
+      vysledky.push({ cisel, nejistych: v.nejiste.length, stav: odpoved.stav });
     }
   } finally {
     await konec();
   }
+  return vysledky;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

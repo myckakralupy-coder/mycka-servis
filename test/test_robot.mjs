@@ -2,7 +2,7 @@
 // na povolená místa, PIN zadá jen při 3 zbývajících pokusech a po špatném PINu to znovu nezkusí (panel se nezamkne),
 // a že pozná obrazovky podle textů, jaké z nich Tesseract skutečně přečetl (4. 12. 2026, M2Web).
 // Použití: node test/test_robot.mjs
-import { BODY, udajeRobota, jeCasFotit, druhObrazovky, projdiPanel, ChybaRobota } from '../scripts/panel_robot.mjs';
+import { BODY, udajeRobota, jePosledniDen, priprava, zpravaPoCteni, druhObrazovky, projdiPanel, ChybaRobota } from '../scripts/panel_robot.mjs';
 
 let ok = 0;
 const chyby = [];
@@ -23,17 +23,26 @@ over('údaje: co chybí, řekne jménem (bez hodnot)', chyba(() => udajeRobota('
 over('údaje: PIN jen 4 číslice', chyba(() => udajeRobota('ucet=a\njmeno=b\nheslo=c\nvnc=d\npin=12345')), 'PIN v tajném údaji PANEL_ROBOT musí mít přesně 4 číslice.');
 over('údaje: prázdné', chyba(() => udajeRobota('')), 'V tajném údaji PANEL_ROBOT chybí: ucet (Talk2M Account), jmeno (Username), heslo (Password), vnc (heslo VNC), pin (PIN Ekonomiky).');
 
-// ---------- Kdy fotit (pražský čas, léto i zima) ----------
-over('zima 18:05 → denní', jeCasFotit(new Date('2026-12-04T17:05:00Z')), 'den');
-over('zima 17:05 → nic', jeCasFotit(new Date('2026-12-04T16:05:00Z')), null);
-over('léto 18:05 → denní', jeCasFotit(new Date('2026-07-15T16:05:00Z')), 'den');
-over('léto 19:05 → nic', jeCasFotit(new Date('2026-07-15T17:05:00Z')), null);
-over('poslední den v zimě 23:10 → konec měsíce', jeCasFotit(new Date('2026-12-31T22:10:00Z')), 'konec-mesice');
-over('poslední den v létě 23:40 → konec měsíce', jeCasFotit(new Date('2026-07-31T21:40:00Z')), 'konec-mesice');
-over('v létě 22:40 UTC je už 1. den dalšího měsíce → nic', jeCasFotit(new Date('2026-07-31T22:40:00Z')), null);
-over('23 h, ale ne poslední den → nic', jeCasFotit(new Date('2026-12-30T22:10:00Z')), null);
-over('únor 28. v nepřestupném roce je poslední', jeCasFotit(new Date('2027-02-28T22:10:00Z')), 'konec-mesice');
-over('změna času: 31. 10. ve 23:30 (už zimní čas)', jeCasFotit(new Date('2026-10-31T22:30:00Z')), 'konec-mesice');
+// ---------- Konec měsíce (pražský čas, léto i zima) a příprava před spuštěním ----------
+over('poslední den v zimě ve 23:30', jePosledniDen(new Date('2026-12-31T22:30:00Z')), true);
+over('poslední den v létě ve 23:30 (UTC 21:30)', jePosledniDen(new Date('2026-07-31T21:30:00Z')), true);
+over('v létě 22:30 UTC je už 1. 8.', jePosledniDen(new Date('2026-07-31T22:30:00Z')), false);
+over('předposlední den', jePosledniDen(new Date('2026-12-30T22:30:00Z')), false);
+over('únor 28. v nepřestupném roce', jePosledniDen(new Date('2027-02-28T22:30:00Z')), true);
+over('změna času: 31. 10. ve 23:30 (už zimní čas)', jePosledniDen(new Date('2026-10-31T22:30:00Z')), true);
+const UDAJE = 'ucet=a\njmeno=b\nheslo=c\nvnc=d\npin=1234';
+process.env.PANEL_BOT_KLIC = 'mkb_' + 'a'.repeat(64);
+over('příprava: ručně kdykoli', priprava({ PANEL_ROBOT: UDAJE, PANEL_ROBOT_DUVOD: 'rucne' }, new Date('2026-12-05T10:00:00Z')), null);
+over('příprava: konec měsíce opožděný po půlnoci → nefotí', Boolean(priprava({ PANEL_ROBOT: UDAJE, PANEL_ROBOT_DUVOD: 'konec_mesice' }, new Date('2027-01-01T00:20:00+01:00'))?.includes('až po půlnoci')), true);
+over('příprava: konec měsíce včas', priprava({ PANEL_ROBOT: UDAJE, PANEL_ROBOT_DUVOD: 'konec_mesice' }, new Date('2026-12-31T23:31:00+01:00')), null);
+over('příprava: chybí údaje', priprava({}, new Date()), 'Robot nemá přihlašovací údaje: na GitHubu chybí tajný údaj PANEL_ROBOT.');
+over('příprava: špatný PIN v údajích', priprava({ PANEL_ROBOT: UDAJE.replace('1234', '12') }, new Date()), 'PIN v tajném údaji PANEL_ROBOT musí mít přesně 4 číslice.');
+process.env.PANEL_BOT_KLIC = '';
+over('příprava: chybí klíč bota', priprava({ PANEL_ROBOT: UDAJE }, new Date()), 'Na GitHubu chybí klíč bota (tajný údaj PANEL_BOT_KLIC).');
+over('zpráva po čtení: zapsáno', zpravaPoCteni([{ cisel: 10, nejistych: 0, stav: 'precteno' }]), 'Hotovo: zapsáno do Počítadel i s fotkami (přečteno 10 z 10 čísel).');
+over('zpráva po čtení: ke kontrole', zpravaPoCteni([{ cisel: 9, nejistych: 1, stav: 'zkontrolovat' }]), 'Vyfoceno – čísla čekají v Počítadlech na kontrolu (přečteno 9 z 10, nejistých 1).');
+over('zpráva po čtení: nepřečteno', zpravaPoCteni([{ cisel: 0, nejistych: 0, stav: 'chyba' }]).startsWith('Vyfoceno, ale čísla se nepřečetla'), true);
+over('zpráva po čtení: nic', zpravaPoCteni([]), 'Fotky jsou ve schránce – přečtou se při dalším čtení.');
 
 // ---------- Poznání obrazovky z textů, jaké Tesseract na skutečném panelu přečetl ----------
 over('hlavní obrazovka', druhObrazovky({ ekonomika: 'ECONOMICS', passcode: '', total: 'fT ge i i', cash: 'he', karta: 'Pen wmv mw ov www we' }), 'menu');

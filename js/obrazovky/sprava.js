@@ -617,10 +617,11 @@ function kartaBota(ctx) {
       'Bot koncem měsíce pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD). '
       + 'Skript čísla přečte a zapíše do Tržeb → Počítadla, obrázek zůstane u zápisu. Nejistá čísla počkají na tvou kontrolu.'),
     h('p', { class: 'popis', style: { marginBottom: '12px' } },
-      '🤖 Robot na GitHubu fotí panel sám – denně v 18 h a poslední den v měsíci ve 23 h: přihlásí se do M2Web, otevře '
-      + 'Ekonomiku (PIN zadá jen při 3 zbývajících pokusech a nikdy znovu) a pošle obě záložky sem. Potřebuje tajný údaj ',
+      '🤖 Robot na GitHubu fotí panel sám – vždy poslední den v měsíci ve 23:30 a kdykoli tlačítkem v Tržby → Počítadla: '
+      + 'přihlásí se do M2Web, otevře Ekonomiku (PIN zadá jen při 3 zbývajících pokusech a nikdy znovu) a pošle obě záložky sem. '
+      + 'Na GitHubu potřebuje tajný údaj ',
       h('a', { href: GITHUB_TAJNE, target: '_blank', rel: 'noopener' }, 'PANEL_ROBOT ↗'),
-      ' (řádky ucet=, jmeno=, heslo=, vnc=, pin=).'),
+      ' (řádky ucet=, jmeno=, heslo=, vnc=, pin=) a tady GitHub token (níž).'),
     stav,
     h('div', { class: 'label', style: { marginTop: '10px' } }, 'Adresa pro bota'),
     h('div', { class: 'odkaz-zadosti' }, ADRESA_BOTA),
@@ -637,10 +638,63 @@ function kartaBota(ctx) {
       h('pre', { class: 'bot-priklad' }, `curl -X POST ${ADRESA_BOTA} \
   -H "Authorization: Bearer KLÍČ" \
   -F obrazek=@cash.png -F obrazek=@karta.png`),
-      h('p', null, 'Ať posílá ', h('b', null, 'každý den v 18:00'), ' a navíc ', h('b', null, 'poslední den v měsíci ve 23:30'),
-        ' – po půlnoci se počítadlo MONTH vynuluje. Skript schránku čte denně po 18. hodině a koncem měsíce po 23:30. '
-        + 'Každá záložka zvlášť, celá tabulka i s datem resetu.')));
+      h('p', null, 'Robot posílá ', h('b', null, 'poslední den v měsíci ve 23:30'),
+        ' (po půlnoci se počítadlo MONTH vynuluje) a když ho spustíš tlačítkem; skript obrázky přečte hned po něm '
+        + '(jinak denně po 18. hodině). Obě záložky, celá tabulka i s datem resetu.')),
+    kartaTokenuRobota(ctx));
 }
+
+// Token GitHubu pro robota (Michal 4. 12.): appka a databáze jím robota spouštějí (tlačítko, konec měsíce ve 23:30).
+const GITHUB_TOKEN = 'https://github.com/settings/personal-access-tokens/new';
+function kartaTokenuRobota(ctx) {
+  const stav = h('div', { class: 'web-stav' }, '⏳ Zjišťuji stav tokenu…');
+  const pole = h('input', {
+    class: 'vstup', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'github_pat_…',
+    'aria-label': 'GitHub token pro robota',
+  });
+  const ulozit = h('button', { class: 'tl svetle', type: 'button' }, 'Uložit token');
+  const smazat = h('button', { class: 'tl svetle', type: 'button', hidden: true }, 'Smazat token');
+  const ukazStav = async () => {
+    try {
+      const s = await ctx.data.stavRobota();
+      smazat.hidden = !s?.token;
+      stav.className = `web-stav pruh ${s?.token || s?.ukazka ? 'info' : 'varovani'}`;
+      stav.textContent = s?.ukazka ? 'V ukázce se token neukládá.'
+        : s?.token ? `✅ Token je vložený${s.token_zmenen ? ` (${formatDatum(dnesISO(new Date(s.token_zmenen)))})` : ''} – robota jde spouštět.`
+          : '⚠️ Token ještě není – robot se nespustí ani tlačítkem, ani na konci měsíce.';
+    } catch {
+      stav.className = 'web-stav pruh varovani';
+      stav.textContent = 'Stav tokenu teď nejde zjistit (možná chybí signál).';
+    }
+  };
+  ulozit.onclick = async () => {
+    const token = pole.value.trim();
+    if (!token) { toast('Vlož token z GitHubu.', 'chyba'); return; }
+    ulozit.disabled = true;
+    try {
+      await ctx.data.nastavTokenRobota(token);
+      pole.value = '';
+      toast('Token je uložený v trezoru databáze');
+      ukazStav();
+    } catch (e) { ctx.chyba(e); }
+    ulozit.disabled = false;
+  };
+  smazat.onclick = async () => {
+    if (!await potvrd('Smazat token robota?', 'Robot se pak nespustí ani tlačítkem, ani na konci měsíce.', { ano: 'Smazat' })) return;
+    try { await ctx.data.nastavTokenRobota(''); toast('Token je smazaný'); ukazStav(); } catch (e) { ctx.chyba(e); }
+  };
+  ukazStav();
+  return h('div', { class: 'bot-token' },
+    h('div', { class: 'label', style: { marginTop: '14px' } }, 'GitHub token pro robota'),
+    h('p', { class: 'popis' }, 'Robot běží na GitHubu a appka ho spouští tímhle tokenem. Vytvoř ho na GitHubu: ',
+      h('a', { href: GITHUB_TOKEN, target: '_blank', rel: 'noopener' }, 'nový fine-grained token ↗'),
+      ' – jen repozitář ', h('b', null, 'mycka-servis'), ', oprávnění ', h('b', null, 'Actions: Read and write'),
+      '. Token se uloží do trezoru databáze a zpátky se už nikdy neukáže.'),
+    stav,
+    h('div', { class: 'radek-vstup', style: { marginTop: '8px' } }, pole),
+    h('div', { class: 'tlacitka', style: { marginTop: '8px' } }, ulozit, smazat));
+}
+
 
 function ukazKlicBota(klic) {
   return panel({
