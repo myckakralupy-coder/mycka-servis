@@ -1682,6 +1682,12 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .panel-chyby .seznam li, .panel-chyby-seznam .seznam li { padding: 6px 0; }
 .panel-chyby .foto-nahled, .panel-kontrola .foto-nahled, .zaclona .foto-nahled:has(img[alt^="Přehled panelu"]) { display: block; }
 .panel-chyby .foto-nahled a, .panel-kontrola .foto-nahled a { display: block; }
+.panel-hlidac-seznam li { padding: 7px 0; border-top: 1px solid var(--cara); }
+.panel-hlidac-seznam li:first-child { border-top: 0; }
+.panel-hlidac-seznam li.nove .nazev { font-weight: 700; }
+.panel-hlidac-seznam .vedlejsi { color: var(--text2); font-size: .86rem; margin-top: 2px; }
+.hlidac-domu { box-shadow: inset 0 0 0 2px var(--oranzova), var(--stin); }
+.hlidac-domu .seznam li { padding: 6px 0; }
 .panel-chyby .foto-nahled img, .panel-kontrola .foto-nahled img, .zaclona .foto-nahled img[alt^="Přehled panelu"] {
   width: 100%; height: auto; max-height: none; aspect-ratio: 1280 / 800; object-fit: contain; background: #000; border-radius: 10px;
 }

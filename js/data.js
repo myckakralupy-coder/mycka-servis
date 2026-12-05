@@ -46,7 +46,8 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad',
-  'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu'];
+  'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu',
+  'hlidacVideno', 'vyzkousetUpozorneni'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -986,6 +987,11 @@ function supabaseData({ url, klic }) {
   d.kontrolaPanelu = (zapnuto) => d.ulozNastaveni('robot_kontrola', Boolean(zapnuto));
   // Chyby, které na panelu teď svítí (vidí celý tým – úvodní obrazovka)
   d.panelChyby = () => sb.select('panel_chyba', 'select=id,nazev,text,fotka,zjisteno,naposledy,oznameno&vyreseno=is.null&order=zjisteno.desc&limit=10');
+  // Hlídač (db/032, Michal 5. 12.: „když jakékoliv oznámení nevyjde, nebo … automatická akce, ať vyskočí notifikace jen mně“)
+  d.hlidac = ({ dni = 7 } = {}) => sb.select('hlidac', `select=*&vytvoreno=gte.${new Date(Date.now() - dni * 864e5).toISOString()}&order=vytvoreno.desc&limit=30`);
+  d.hlidacVideno = (id = null) => sb.rpc('hlidac_videno', { p_id: id });
+  // Zkouška upozornění: 'mne' = hlídač jen správci, 'vsem' = upozornění na chybu panelu všem (telefony i e-maily)
+  d.vyzkousetUpozorneni = (komu) => sb.rpc('vyzkouset_upozorneni', { p_komu: komu });
   d.stavRobota = () => sb.rpc('stav_robota', {});
   d.nastavTokenRobota = (token) => sb.rpc('robot_nastav_token', { p_token: token });
   // Přihlášení do správy webu a Klubu bez hesla (Michal 30. 11.): server webu token ověří u Supabase a zeptá se je_spravce().
@@ -1711,6 +1717,9 @@ function ukazkaData(config) {
   d.motohodinyVecer = async () => chyba('V ukázce robot k panelu nejde.');
   d.kontrolaPanelu = async () => chyba('V ukázce robot k panelu nejde.');
   d.panelChyby = async () => [];
+  d.hlidac = async () => [];
+  d.hlidacVideno = async () => 0;
+  d.vyzkousetUpozorneni = async () => chyba('V ukázce se upozornění neposílají.');
   d.nastavTokenRobota = async () => chyba('V ukázce se token neukládá.');
   d.panelOdBota = async () => { cteTrzby(); return [...(st.panelBot || [])].sort((a, b) => (a.prijato < b.prijato ? 1 : -1)); };
   d.vyridBota = async (id, zmeny) => {

@@ -31,7 +31,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `030_zamestnanci_zdarma.sql` (zaměstnanci – pracovní QR kódy – jako vlastní druh vedle mytí zdarma (Erikova skupina);
   platby z A5 jednotlivě `a5_pouziti` pro mytí po dnech; výzva pro server nese karty obou skupin kvůli fotkám z kamer),
   `031_kontrola_panelu.sql` (kontrola chyb panelu: robot každou půlhodinu, když nikdo není v práci, na přehledu SYSTEMS –
-  GEN hledá červené hlášky – MOTOVLOD ne; nová chyba `panel_chyba` všem do appky, do telefonů a na osobní e-maily)
+  GEN hledá červené hlášky – MOTOVLOD ne; nová chyba `panel_chyba` všem do appky, do telefonů a na osobní e-maily),
+  `032_hlidac.sql` (hlídač: co se z automatických akcí nebo upozornění nepovede, jde do telefonu jen správci – pg_cron,
+  robot, události pro web, Fio, data z A5, záloha; `hlidac`, `hlidac_kontrola` každých 10 minut, zkouška upozornění)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -141,7 +143,18 @@ i celé pole pod čerpadlem WSPMP (x 442 / y 209), robot i databáze. Nová chyb
 na úvodní obrazovce – červená karta s fotkou přehledu, kde je chyba žlutě orámovaná, a jednou vyskakovací okno)
 a jedna událost pro server webu za kontrolu: oznámení do telefonů celému týmu (jako závady – i mimo směnu) a e-mail
 na osobní adresu každého člena týmu. Chyba, která svítí dál, se znovu nehlásí; když zmizí, zmizí i z appky (vrátí-li
-se do 2 hodin, znovu se nehlásí). Do veřejného výpisu na GitHubu jdou jen počty. „⏱️ Motohodiny z panelu“ – každý večer ve 21:00 (vypnout jde tamtéž,
+se do 2 hodin, znovu se nehlásí). Do veřejného výpisu na GitHubu jdou jen počty. „📣 Vyzkoušet upozornění všem“
+pošle celému týmu zkoušku (označenou ZKOUŠKA, nejvýš jednou za 10 minut).
+
+**🛡️ Hlídač** (`db/032`, Michal 5. 12.: „když jakékoliv oznámení nevyjde, nebo nějak ta kontrola nebo automatická akce,
+ať vyskočí notifikace jen mně“): co se nepovede, zapíše se do `hlidac` a server webu pošle oznámení do telefonu jen
+správci (bez jeho telefonu e-mailem majiteli), stejný problém nejvýš jednou za pár hodin. Databáze se každých
+10 minut (`hlidac_kontrola`, pg_cron) podívá na: automatické akce pg_cron, které spadly; večerní motohodiny a tržby
+konce měsíce, které nevyšly; kontrolu panelu, která nevyšla dvakrát po sobě; události a upozornění pro server webu,
+které se tam nedostaly (`web_poslat` si zapisuje, co poslal – `web_odeslano`); Fio, data z A5 a noční zálohu (chyba,
+nebo dlouho nic). Server webu hlídá svou stranu (upozornění, které se ani na třetí pokus nedoručilo, telefon, který
+zrušil odběr, jeho automatické akce) a zapíše to sem (`hlidac_z_webu`). V Servis → Panel je seznam za týden
+a „Vyzkoušet (jen mně)“, na úvodní obrazovce správce karta s tím, co ještě nevzal na vědomí. „⏱️ Motohodiny z panelu“ – každý večer ve 21:00 (vypnout jde tamtéž,
 když první pokus nevyjde, zkusí to ve 21:15 znovu) a tlačítkem Přečíst teď. Robot jde z jakékoli stránky přes BACK
 do hlavního menu → SERVICE → záložka OPH (obě tlačítka najde podle nápisu na obrazovce), přečte WASH BAY 1–5 dvakrát
 po sobě z různých snímků (platí jen shodná čísla, každé ještě jednou jiným čtením) a vrátí panel na SYSTEMS. Databáze

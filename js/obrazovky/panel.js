@@ -6,9 +6,10 @@
 //   🚨 kontrola   – na přehledu hledá červené hlášky; sám každou půlhodinu, když nikdo není v práci, novou chybu pošle
 //                   všem do appky a na osobní e-maily (db/031). MOTOVLOD přeskakuje – kotel nemáme,
 //   ⏱️ motohodiny – SERVICE → OPH, zapíše motohodiny boxů i s fotkou obrazovky; sám každý večer ve 21:00,
+//   🛡️ hlídač     – co se z automatických akcí nebo upozornění nepovedlo, jde jen správci (db/032),
 //   💰 ekonomika  – tržby z Ekonomiky, to je v Tržbách → Počítadla.
 // Najednou běží jen jeden příkaz; stav se tu obnovuje, dokud robot pracuje.
-import { h, toast, nahrad } from '../ui.js';
+import { h, toast, nahrad, potvrd } from '../ui.js';
 import { formatDatum, formatCas, dnesISO, pridejDny } from '../logika.js';
 import { nahledFotek } from './spolecne.js';
 
@@ -71,6 +72,32 @@ export function obrazovkaPanelu(ctx) {
     }
     nacti();
   };
+  // Zkouška upozornění: 'mne' = hlídač jen správci, 'vsem' = upozornění na chybu panelu celému týmu (telefony i e-maily)
+  const vyzkouset = async (komu) => {
+    if (prace) return;
+    if (komu === 'vsem' && !(await potvrd('Zkouška upozornění všem',
+      'Celý tým dostane do telefonu a na e-mail upozornění „ZKOUŠKA – takhle přijde upozornění na chybu panelu, nic se neděje“. Poslat?',
+      { ano: 'Poslat všem' }))) return;
+    prace = true;
+    try {
+      const v = await ctx.data.vyzkousetUpozorneni(komu);
+      toast(!v?.ok ? 'Server webu není propojený – zkouška neodešla (Správa → Nastavení).'
+        : komu === 'vsem' ? `Zkouška odešla všem (oznámení v telefonech${v.emailu ? ` a ${v.emailu} e-mailů` : ''}).` : 'Zkouška hlídače odešla – za chvíli ti přijde oznámení.');
+    } catch (e) {
+      ctx.chyba(e);
+    } finally {
+      prace = false;
+    }
+    nacti();
+  };
+  const vzitNaVedomi = async () => {
+    try {
+      await ctx.data.hlidacVideno();
+    } catch (e) {
+      ctx.chyba(e);
+    }
+    nacti();
+  };
   const prepnoutVecer = async (zapnuto, prepinac) => {
     prepinac.disabled = true;
     try {
@@ -84,7 +111,7 @@ export function obrazovkaPanelu(ctx) {
     }
   };
 
-  const vykresli = (s) => {
+  const vykresli = (s, hlidac = []) => {
     const behy = s?.behy || [];
     const k = s?.kontrola || {};
     // plánovaná kontrola mezi posledními příkazy není – běží-li, tlačítka čekají taky
@@ -141,7 +168,8 @@ export function obrazovkaPanelu(ctx) {
             + (c.oznameno ? ' · upozornění odešlo' : ' · upozornění neodešlo (web není propojený?)'))))),
         nahledFotek(ctx, chybyPanelu.map((c) => c.fotka).filter(Boolean).slice(0, 1), 'Přehled panelu se zvýrazněnou chybou'))
         : posledniKontrola?.vysledek?.prehled ? h('div', { class: 'web-stav pruh ok' }, '✅', h('div', null, 'Na panelu nic nesvítí červeně (MOTOVLOD se nepočítá).')) : null,
-      h('div', { class: 'tlacitka' }, tlacitko('kontrola', '🚨 Zkontrolovat teď')),
+      h('div', { class: 'tlacitka' }, tlacitko('kontrola', '🚨 Zkontrolovat teď'),
+        h('button', { class: 'tl svetle', type: 'button', disabled: Boolean(s?.ukazka), onclick: () => vyzkouset('vsem') }, '📣 Vyzkoušet upozornění všem')),
       posledniKontrola ? stavBehu(posledniKontrola) : null,
       k.za_den ? h('p', { class: 'tlumene' }, `Za posledních 24 hodin: ${k.za_den} ${k.za_den === 1 ? 'kontrola' : k.za_den < 5 ? 'kontroly' : 'kontrol'}`
         + `${k.nevyslo_za_den ? `, nevyšlo ${k.nevyslo_za_den}` : ''}.`) : null,
@@ -184,7 +212,22 @@ export function obrazovkaPanelu(ctx) {
           diagnostika.length ? [h('div', { class: 'vedlejsi' }, 'Co robot viděl:'), nahledFotek(ctx, diagnostika, 'Obrazovka panelu, když robot skončil')] : null);
       }))) : null;
 
-    nahrad(misto, varovani, kartaSnimku, kartaKontroly, kartaMth, kartaEko, kartaBehu);
+    // 🛡️ Hlídač: co se z automatických akcí a upozornění nepovedlo – jen správci (db/032)
+    const nevidene = hlidac.filter((x) => !x.videno);
+    const kartaHlidace = h('section', { class: 'karta panel-hlidac' },
+      h('h2', null, '🛡️ Hlídač'),
+      h('p', { class: 'popis' }, 'Když nějaká automatická akce (robot a kontrola panelu, platby z Fio, data z A5, záloha, připomínky, server webu) '
+        + 'nebo upozornění nevyjde, přijde oznámení jen tobě (když nemáš zapnutý telefon, e-mailem). Stejný problém nejvýš jednou za pár hodin.'),
+      hlidac.length ? h('ul', { class: 'seznam panel-hlidac-seznam' }, hlidac.slice(0, 12).map((x) => h('li', { class: x.videno ? '' : 'nove' },
+        h('div', { class: 'nazev' }, `${x.videno ? '' : '🟠 '}${x.nazev}`),
+        h('div', { class: 'vedlejsi' }, [kdyBeh(x.vytvoreno), x.zdroj === 'web' ? 'server webu' : null, x.text, x.odeslano ? null : '⚠️ oznámení neodešlo']
+          .filter(Boolean).join(' · ')))))
+        : h('p', { class: 'tlumene' }, '✅ Za poslední týden se nic nepokazilo.'),
+      h('div', { class: 'tlacitka' },
+        h('button', { class: 'tl svetle', type: 'button', disabled: Boolean(s?.ukazka), onclick: () => vyzkouset('mne') }, '⚠️ Vyzkoušet (jen mně)'),
+        nevidene.length ? h('button', { class: 'tl svetle', type: 'button', onclick: vzitNaVedomi }, `✓ Beru na vědomí (${nevidene.length})`) : null));
+
+    nahrad(misto, varovani, kartaSnimku, kartaKontroly, kartaHlidace, kartaMth, kartaEko, kartaBehu);
     return aktivni;
   };
 
@@ -192,8 +235,8 @@ export function obrazovkaPanelu(ctx) {
     casovac = null;
     if (!misto.isConnected && sledovany !== 'start') return;   // obrazovka je pryč – přestat
     try {
-      const s = await ctx.data.stavRobota();
-      const aktivni = vykresli(s);
+      const [s, hlidac] = await Promise.all([ctx.data.stavRobota(), ctx.data.hlidac ? ctx.data.hlidac().catch(() => []) : []]);
+      const aktivni = vykresli(s, hlidac);
       if (aktivni) {
         sledovany = sledovany && sledovany !== 'start' ? sledovany : aktivni.id;
         casovac = setTimeout(nacti, 6000);

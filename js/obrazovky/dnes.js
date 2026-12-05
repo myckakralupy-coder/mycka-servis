@@ -28,7 +28,7 @@ export async function nactiStavy(ctx) {
 
 export async function obrazovkaDnes(ctx) {
   zimaPodlePocasi(ctx); // počasí pro zimní položky rutiny se stahuje souběžně
-  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu] = await Promise.all([
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
     nactiStavy(ctx),
@@ -41,6 +41,8 @@ export async function obrazovkaDnes(ctx) {
     ctx.nahled ? [] : ctx.data.zapisnik().catch(() => []),
     // chyby, které robot našel na panelu myčky (db/031) – celý tým
     ctx.data.panelChyby ? ctx.data.panelChyby().catch(() => []) : [],
+    // hlídač: co se z automatických akcí nebo upozornění nepovedlo (db/032) – jen správce
+    ctx.spravce && ctx.data.hlidac ? ctx.data.hlidac({ dni: 2 }).catch(() => []) : [],
   ]);
   const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
@@ -152,6 +154,7 @@ export async function obrazovkaDnes(ctx) {
     obrazovkaKaret(
       pruhUkazky(ctx, true),
       kartaChybPanelu(ctx, chybyPanelu),
+      ctx.spravce ? kartaHlidace(ctx, hlidac) : null,
       ctx.nahled || ctx.brigada ? null : kartaHlaseni(ctx, ukoly),
       kartaNovychZmen(ctx, zmenyDochazky),
       kartaZapisniku(ctx, zapisnik),
@@ -213,6 +216,24 @@ async function hlaskaChybPanelu(ctx, chyby) {
         ctx.spravce ? h('button', { class: 'tl velke', onclick: () => zavrit(true) }, '📟 Panel myčky') : null)),
   });
   if (dal) ctx.prejdi('/servis/panel');
+}
+
+/** Hlídač (db/032): co se za poslední dva dny nepovedlo a správce to ještě nevzal na vědomí. */
+function kartaHlidace(ctx, zaznamy) {
+  const nove = (zaznamy || []).filter((x) => !x.videno);
+  if (!nove.length) return null;
+  const n = nove.length;
+  const karta = h('section', { class: 'karta hlidac-domu' },
+    h('h2', null, `⚠️ Hlídač: ${n === 1 ? 'něco se nepovedlo' : `${n} ${n < 5 ? 'problémy' : 'problémů'}`}`),
+    h('ul', { class: 'seznam' }, nove.slice(0, 5).map((x) => h('li', null,
+      h('div', { class: 'nazev' }, x.nazev),
+      h('div', { class: 'vedlejsi' }, [kdyBeh(x.vytvoreno), x.text].filter(Boolean).join(' · '))))),
+    h('div', { class: 'tlacitka' },
+      h('button', { class: 'tl svetle', type: 'button', onclick: async () => {
+        try { await ctx.data.hlidacVideno(); karta.remove(); } catch (e) { ctx.chyba(e); }
+      } }, '✓ Beru na vědomí'),
+      h('a', { class: 'tl svetle', href: '#/servis/panel' }, '🛡️ Hlídač →')));
+  return karta;
 }
 
 /** Úvod nahlížejícího: co smí vidět (rozcestník na jeho oblasti) a že nic nezapisuje. */
