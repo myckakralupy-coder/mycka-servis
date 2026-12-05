@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -177,11 +177,50 @@ r = await jako(A, "insert into public.odstavka (zarizeni, duvod) values ('box2',
 const odst = r.rows?.[0]?.id;
 over(r.rows?.[0]?.zalozil === A, 'vypnutí zařízení', r.chyba);
 r = await jako(B, "insert into public.odstavka (zarizeni) values ('box2')");
-over(r.chyba?.includes('odstavka_jedna_aktivni'), 'zařízení nejde vypnout dvakrát (appka hlášku přeloží)', r.chyba);
+over(r.chyba?.includes('už mimo provoz'), 'zařízení nejde vypnout dvakrát', r.chyba);
 r = await jako(B, "update public.odstavka set zarizeni = 'box3' where id = $1", [odst]);
-over(r.chyba?.includes('jen ukončit'), 'odstávku jde jen ukončit', r.chyba);
+over(r.chyba?.includes('Zařízení odstávky nejde změnit'), 'zařízení odstávky nejde přepsat', r.chyba);
+// 028: důvod a konec (na jak dlouho) smí upravit každý ze směny, začátek běžící odstávky ne
+r = await jako(B, "update public.odstavka set duvod = 'Výměna čerpadla' where id = $1 returning duvod, zalozil", [odst]);
+over(r.rows?.[0]?.duvod === 'Výměna čerpadla' && r.rows[0].zalozil === A, 'důvod jde upravit i po vypnutí (podpis zůstane)', r.chyba);
+r = await jako(B, "update public.odstavka set konec = now() + interval '2 hours' where id = $1 returning konec, ukoncil", [odst]);
+over(r.rows?.[0]?.konec && !r.rows[0].ukoncil && new Date(r.rows[0].konec) > new Date(Date.now() + 100 * 60e3), 'konec dopředu = na jak dlouho, nikdo ji neukončil', r.chyba || JSON.stringify(r.rows));
+r = await jako(B, "update public.odstavka set zacatek = now() - interval '1 hour' where id = $1", [odst]);
+over(r.chyba?.includes('Začátek už běžící'), 'začátek běžící odstávky nejde změnit', r.chyba);
+r = await jako(B, "update public.odstavka set konec = now() + interval '40 days' where id = $1", [odst]);
+over(r.chyba?.includes('nejvýš 30 dní'), 'konec nejvýš 30 dní', r.chyba);
 r = await jako(B, 'update public.odstavka set konec = now() where id = $1 returning ukoncil', [odst]);
 over(r.rows?.[0]?.ukoncil === B, 'Zase v provozu podepíše databáze', r.chyba);
+// 028: naplánované vypnutí (za jak dlouho) s koncem (na jak dlouho)
+r = await jako(A, "insert into public.odstavka (zarizeni, duvod, zacatek, konec) values ('box4', 'Servis čerpadla', now() + interval '30 minutes', now() + interval '150 minutes') returning id, zacatek, konec, zalozil");
+const plan = r.rows?.[0];
+over(plan && new Date(plan.zacatek) > new Date(Date.now() + 25 * 60e3) && new Date(plan.konec) > new Date(Date.now() + 145 * 60e3) && plan.zalozil === A, 'naplánované vypnutí s koncem zůstane', r.chyba || JSON.stringify(r.rows));
+r = await jako(A, "insert into public.odstavka (zarizeni, zacatek) values ('vys4', now() + interval '9 days') returning zacatek");
+over(r.chyba?.includes('nejvýš 7 dní'), 'víc než 7 dní dopředu nejde (a nevypne se omylem hned)', r.chyba);
+r = await jako(A, "insert into public.odstavka (zarizeni, zacatek) values ('vys4', now() - interval '20 hours') returning zacatek");
+over(r.rows?.[0] && Math.abs(new Date(r.rows[0].zacatek) - Date.now()) < 60e3, 'starý začátek z fronty = teď', r.chyba);
+await jako(A, "update public.odstavka set konec = now() where zarizeni = 'vys4' and konec is null");
+r = await jako(B, "insert into public.odstavka (zarizeni, zacatek, konec) values ('box1', now() + interval '1 hour', now() + interval '30 minutes')");
+over(r.chyba?.includes('po začátku'), 'konec před začátkem nejde', r.chyba);
+r = await jako(B, "insert into public.odstavka (zarizeni, zacatek) values ('box4', now() + interval '1 hour')");
+over(r.chyba?.includes('už mimo provoz'), 'naplánované vypnutí se nesmí překrývat', r.chyba);
+r = await jako(B, "insert into public.odstavka (zarizeni, zacatek, konec) values ('box4', now() + interval '3 hours', now() + interval '4 hours') returning id");
+over(r.rows?.[0]?.id, 'na jindy jde box naplánovat znovu', r.chyba);
+const plan2 = r.rows?.[0]?.id;
+r = await jako(B, "update public.odstavka set zacatek = now() + interval '200 minutes', duvod = 'Posunuto' where id = $1 returning zacatek", [plan2]);
+over(r.rows?.[0] && new Date(r.rows[0].zacatek) > new Date(Date.now() + 195 * 60e3), 'začátek naplánované, která nezačala, jde posunout', r.chyba);
+r = await jako(B, "update public.odstavka set zacatek = now() + interval '5 hours' where id = $1", [plan2]);
+over(r.chyba?.includes('po začátku'), 'začátek za konec posunout nejde', r.chyba);
+// zrušení naplánované = Zase v provozu před začátkem: začátek = konec, nikde se neukáže
+r = await jako(B, 'update public.odstavka set konec = now() where id = $1 returning zacatek, konec, ukoncil', [plan2]);
+over(r.rows?.[0] && r.rows[0].zacatek.getTime?.() === r.rows[0].konec.getTime?.() && r.rows[0].ukoncil === B, 'zrušení naplánované (nulová délka)', r.chyba || JSON.stringify(r.rows));
+r = await jako(A, "update public.odstavka set zacatek = now() - interval '1 minute' where id = $1 returning zacatek", [plan?.id]);
+over(r.rows?.[0] && Math.abs(new Date(r.rows[0].zacatek) - Date.now()) < 60e3, 'naplánovanou jde přepnout na „hned“', r.chyba);
+r = await jako(A, "update public.odstavka set zacatek = now() + interval '1 hour' where id = $1", [plan?.id]);
+over(r.chyba?.includes('Začátek už běžící'), 'pak už je běžící a začátek se nemění', r.chyba);
+r = await jako(S, "update public.odstavka set zacatek = now() - interval '2 days' where id = $1 returning zacatek", [plan?.id]);
+over(r.rows?.[0] && new Date(r.rows[0].zacatek) < new Date(Date.now() - 47 * 3600e3), 'správce začátek opraví i zpětně', r.chyba);
+await jako(A, 'update public.odstavka set konec = now() where id = $1', [plan?.id]);
 
 // Posyp, RIM, akce
 r = await jako(A, "insert into public.posyp (duvod, teplota) values ('mrzne', -1.5) returning id");
@@ -308,6 +347,13 @@ r = await jako(B, "update public.odstavka set konec = now() where zarizeni = 'vy
 posl = (await db.query('select body from net.odeslane order by id desc limit 1')).rows[0];
 over(await odeslano() === pred + 1 && posl.body.type === 'UPDATE' && posl.body.old_record?.konec === null && posl.body.record?.konec,
   'zapnutí vysavače odejde na web', r.chyba || JSON.stringify(posl?.body));
+r = await jako(B, "insert into public.odstavka (zarizeni, duvod, zacatek, konec) values ('vys2', 'Výměna hadice', now() + interval '1 hour', now() + interval '3 hours')");
+posl = (await db.query('select body from net.odeslane order by id desc limit 1')).rows[0];
+over(posl.body.type === 'INSERT' && new Date(posl.body.record?.zacatek) > new Date(Date.now() + 55 * 60e3) && new Date(posl.body.record?.konec) > new Date(Date.now() + 175 * 60e3) && posl.body.record?.duvod === 'Výměna hadice',
+  'naplánovaná odstávka s koncem odejde na web i s časy', r.chyba || JSON.stringify(posl?.body));
+r = await jako(S, `select public.nastav_propojeni_webu('Bearer zzzzzzzzzzzzzzzzzzzzzzzz') v`);
+over(r.rows?.[0]?.v?.poslano >= 1 && (await db.query("select count(*)::int n from net.odeslane where body->'record'->>'zarizeni' = 'vys2'")).rows[0].n >= 2,
+  'po vložení klíče se pošlou i naplánované', r.chyba || JSON.stringify(r.rows));
 r = await jako(S, "select public.stav_propojeni_webu() v");
 over(r.rows?.[0]?.v?.nastaveno === true && Array.isArray(r.rows[0].v.odpovedi), 'správce vidí stav propojení', r.chyba);
 r = await jako(A, "select public.stav_propojeni_webu() v");
@@ -781,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }

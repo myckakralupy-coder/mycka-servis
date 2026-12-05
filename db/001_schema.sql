@@ -875,7 +875,8 @@ create table if not exists public.odstavka (
   ukonceno timestamptz,
   check (konec is null or konec >= zacatek)
 );
--- Jedno zařízení může mít jen jednu běžící odstávku (appka chybu přeloží na „už je mimo provoz“).
+-- Jedno zařízení může mít jen jednu odstávku bez konce (appka chybu přeloží na „už je mimo provoz“). Odstávka může být
+-- naplánovaná (začátek dopředu) a mít konec předem (na jak dlouho); překryv hlídá trigger odstavka_zmena (028).
 create unique index if not exists odstavka_jedna_aktivni on public.odstavka (zarizeni) where konec is null;
 
 create or replace function public.odstavka_zmena() returns trigger
@@ -887,30 +888,62 @@ begin
       new.zalozeno := now();
       new.ukoncil := null;
       new.ukonceno := null;
-      if new.zacatek is null or new.zacatek > now() + interval '5 minutes' or new.zacatek < now() - interval '12 hours' then
+      -- začátek: hned, nebo naplánovaný nejvýš 7 dní dopředu („za jak dlouho se má vypnout“, 028)
+      if new.zacatek is null or new.zacatek < now() - interval '12 hours' then
         new.zacatek := now();
+      elsif new.zacatek > now() + interval '7 days' then
+        raise exception 'Odstávku jde naplánovat nejvýš 7 dní dopředu.';
+      end if;
+      -- konec rovnou při vypnutí = na jak dlouho (pak je samo zase v provozu), nejvýš 30 dní
+      if new.konec is not null and (new.konec <= new.zacatek or new.konec > new.zacatek + interval '30 days') then
+        raise exception 'Konec odstávky musí být po začátku, nejvýš 30 dní.';
       end if;
     end if;
-    return new;
-  end if;
-  if public.z_appky() then
-    if not public.je_spravce() and (new.zarizeni, new.duvod, new.ukol_id, new.zacatek)
-       is distinct from (old.zarizeni, old.duvod, old.ukol_id, old.zacatek) then
-      raise exception 'Odstávku jde jen ukončit (Zase v provozu).';
+  elsif public.z_appky() then
+    -- směna smí upravit důvod a konec (na jak dlouho), začátek jen u naplánované, která ještě nezačala (028)
+    if not public.je_spravce() then
+      if (new.zarizeni, new.ukol_id) is distinct from (old.zarizeni, old.ukol_id) then
+        raise exception 'Zařízení odstávky nejde změnit. Ukonči ji a vypni to správné.';
+      end if;
+      if new.zacatek is distinct from old.zacatek then
+        if old.zacatek <= now() then raise exception 'Začátek už běžící odstávky nejde změnit.'; end if;
+        if new.zacatek < now() then new.zacatek := now(); end if; -- naplánovaná „hned“
+      end if;
+    end if;
+    if new.zacatek is distinct from old.zacatek and new.zacatek > now() + interval '7 days' then
+      raise exception 'Odstávku jde naplánovat nejvýš 7 dní dopředu.';
     end if;
     new.zalozil := old.zalozil;
     new.zalozeno := old.zalozeno;
-    if new.konec is not null and old.konec is null then
-      new.ukoncil := auth.uid();
-      new.ukonceno := now();
-      if new.konec > now() + interval '5 minutes' then new.konec := now(); end if;
-    elsif new.konec is null then
+    if new.konec is null then
       new.ukoncil := null;
       new.ukonceno := null;
-    else
+    elsif new.konec is not distinct from old.konec then
       new.ukoncil := old.ukoncil;
       new.ukonceno := old.ukonceno;
+      if new.konec < new.zacatek then raise exception 'Konec odstávky musí být po začátku, nejvýš 30 dní.'; end if;
+    elsif new.konec <= now() + interval '5 minutes' then
+      -- Zase v provozu teď; naplánovaná, která ještě nezačala, se tím zruší (začátek = konec)
+      if new.konec > now() then new.konec := now(); end if;
+      if new.konec < new.zacatek then new.zacatek := new.konec; end if;
+      new.ukoncil := auth.uid();
+      new.ukonceno := now();
+    else
+      -- nový předpokládaný konec (na jak dlouho), nejvýš 30 dní
+      if new.konec <= new.zacatek or new.konec > greatest(new.zacatek, now()) + interval '30 days' then
+        raise exception 'Konec odstávky musí být po začátku, nejvýš 30 dní.';
+      end if;
+      new.ukoncil := null;
+      new.ukonceno := null;
     end if;
+  end if;
+  -- jedno zařízení nesmí být ve stejnou dobu mimo provoz dvakrát (i naplánovaně, 028)
+  if public.z_appky() and (new.konec is null or new.konec > new.zacatek) and exists (
+    select 1 from public.odstavka x
+    where x.zarizeni = new.zarizeni and x.id <> new.id and (x.konec is null or x.konec > x.zacatek)
+      and x.zacatek < coalesce(new.konec, 'infinity'::timestamptz) and coalesce(x.konec, 'infinity'::timestamptz) > new.zacatek
+  ) then
+    raise exception 'Tohle zařízení je v tu dobu už mimo provoz.';
   end if;
   return new;
 end $$;

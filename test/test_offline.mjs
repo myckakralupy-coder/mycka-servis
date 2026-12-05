@@ -228,6 +228,31 @@ signal = false;
 over('upozornění bez signálu → null (zkusí se příště)', await d.upozorneni(), null);
 signal = true;
 
+// Odstávky s časem (db/028): na jak dlouho, naplánované, úprava důvodu a konce i bez signálu
+{
+  const { odstavkaBezi, odstavkaNaplanovana } = await import('../js/logika.js');
+  const za = (min) => new Date(Date.now() + min * 60e3).toISOString();
+  const box2 = await d.vypniZarizeni({ zarizeni: 'box2', duvod: 'Čerpadlo', konec: za(120) });
+  over('vypnutí na 2 h odejde i s koncem', [tabulky.odstavka?.at(-1)?.zarizeni, Boolean(tabulky.odstavka?.at(-1)?.konec), box2.vFronte], ['box2', true, false]);
+  await d.odstavky(); // kopie pro režim bez signálu
+  signal = false;
+  await d.upravOdstavku(box2.id, { duvod: 'Čekáme na díl', konec: za(240) });
+  const plan = await d.vypniZarizeni({ zarizeni: 'box4', duvod: 'Servis', zacatek: za(60), konec: za(180) });
+  let seznam = await d.odstavky();
+  const b2 = seznam.find((o) => o.id === box2.id);
+  const b4 = seznam.find((o) => o.id === plan.id);
+  over('úprava bez signálu je vidět hned', [b2?.duvod, Date.parse(b2?.konec) > Date.now() + 230 * 60e3, b2?.vFronte, odstavkaBezi(b2)], ['Čekáme na díl', true, true, true]);
+  over('naplánované vypnutí bez signálu je vidět hned', [odstavkaNaplanovana(b4), b4?.vFronte], [true, true]);
+  await d.zapniZarizeni(plan.id);
+  seznam = await d.odstavky();
+  const zrusena = seznam.find((o) => o.id === plan.id);
+  over('zrušení naplánované bez signálu: začátek = konec, nikde se neukáže', [odstavkaNaplanovana(zrusena), odstavkaBezi(zrusena), zrusena?.zacatek === zrusena?.konec], [false, false, true]);
+  signal = true;
+  prijato.length = 0;
+  await d.fronta.odesli();
+  over('po signálu odejde úprava, vypnutí i zrušení', [prijato.filter((x) => x === 'PATCH /rest/v1/odstavka').length, prijato.includes('POST /rest/v1/odstavka'), d.fronta.pocet()], [2, true, 0]);
+}
+
 // Oznámení v telefonu: klíč serveru webu, zapnutí s tokenem, odhlášení je v telefonu vypne
 {
   const KLIC_SERVERU = 'B' + 'A'.repeat(86);

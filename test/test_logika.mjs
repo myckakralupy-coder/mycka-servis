@@ -617,5 +617,50 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('součty po lidech', souctyLidi(dny).map((r) => [r.osoba_id, r.dni, r.minut, r.chybiOdchod]), [['b', 3, 420, 1], ['a', 1, 450, 0]]);
 }
 
+// ---------- Odstávky s časem: za jak dlouho vypnout, na jak dlouho (Michal 5. 12.) ----------
+{
+  const { casyOdstavky, chybaOdstavky, prekryvOdstavky, odstavkaBezi, odstavkaNaplanovana, doKdyOdstavky, kdyOdstavky, delkaOdstavky,
+    shrnutiOdstavky, okamzikVPraze } = await import('../js/logika.js');
+  const P = (den, cas) => okamzikVPraze(den, cas);
+  const ted = new Date(P('2026-12-05', '16:30'));
+  const c = (x) => casyOdstavky({ ...x, ted });
+  over('hned, do odvolání', c({}), { zacatek: P('2026-12-05', '16:30'), konec: null });
+  over('za 30 min na 2 h', c({ kdy: 30, delka: 120 }), { zacatek: P('2026-12-05', '17:00'), konec: P('2026-12-05', '19:00') });
+  over('zítra v 8:00 na 4 h', c({ kdy: { den: '2026-12-06', cas: '08:00' }, delka: 240 }), { zacatek: P('2026-12-06', '08:00'), konec: P('2026-12-06', '12:00') });
+  over('hned do zadaného data a času', c({ delka: { den: '2026-12-08', cas: '12:00' } }), { zacatek: P('2026-12-05', '16:30'), konec: P('2026-12-08', '12:00') });
+  over('běžící: na jak dlouho se počítá od teď', casyOdstavky({ kdy: { den: '2026-12-05', cas: '10:00' }, delka: 60, ted }).konec, P('2026-12-05', '17:30'));
+  over('běžící se začátkem z databáze', casyOdstavky({ kdy: '2026-12-05T09:00:00+00:00', delka: 30, ted }), { zacatek: P('2026-12-05', '10:00'), konec: P('2026-12-05', '17:00') });
+  over('přes změnu času (zimní → letní)', casyOdstavky({ kdy: 0, delka: 240, ted: new Date(P('2027-03-28', '00:30')) }).konec, P('2027-03-28', '05:30'));
+
+  const ch = (x, o) => chybaOdstavky(c(x), { ted, ...o });
+  over('kontrola času', [ch({}), ch({ kdy: 30, delka: 60 }), ch({ kdy: { den: '2026-12-05', cas: '10:00' } }),
+    ch({ kdy: { den: '2026-12-05', cas: '10:00' }, delka: 60 }, { zacatekMenen: false }), ch({ delka: { den: '2026-12-05', cas: '12:00' } }),
+    ch({ delka: { den: '2027-01-30', cas: '12:00' } }), ch({ kdy: { den: '2026-12-20', cas: '12:00' } }), chybaOdstavky({ zacatek: null }, { ted })],
+  [null, null, 'Tenhle čas už byl. Vyber „Hned“ nebo pozdější čas.', null, 'Konec musí být po vypnutí.',
+    'Nejvýš na 30 dní. Na déle vyber „Do odvolání“.', 'Vypnutí jde naplánovat nejvýš 7 dní dopředu.', 'Vyber, kdy se má vypnout.']);
+
+  const o = (id, zarizeni, z, k = null) => ({ id, zarizeni, zacatek: P('2026-12-05', z), konec: k ? P('2026-12-05', k) : null });
+  const seznam = [o('a', 'box2', '10:00'), o('b', 'box4', '18:00', '20:00'), o('c', 'box4', '12:00', '13:00'), o('d', 'box1', '17:00', '17:00')];
+  over('stav odstávek v 16:30', seznam.map((x) => [odstavkaBezi(x, ted), odstavkaNaplanovana(x, ted)]),
+    [[true, false], [false, true], [false, false], [false, false]]);
+  const pr = (x) => prekryvOdstavky(seznam, x)?.id || null;
+  over('překryv', [pr({ zarizeni: 'box2', ...c({ kdy: 600 }) }), pr({ zarizeni: 'box4', ...c({ delka: 60 }) }), pr({ zarizeni: 'box4', ...c({ delka: 120 }) }),
+    pr({ zarizeni: 'box4', ...c({}) }), pr({ id: 'b', zarizeni: 'box4', zacatek: P('2026-12-05', '18:30'), konec: P('2026-12-05', '21:00') }),
+    pr({ zarizeni: 'box1', ...c({ delka: 60 }) })],
+  [ 'a', null, 'b', 'b', null, null]);
+
+  over('kdy a do kdy', [kdyOdstavky(P('2026-12-05', '18:00'), ted), kdyOdstavky(P('2026-12-06', '08:00'), ted), kdyOdstavky(P('2026-12-08', '08:05'), ted),
+    doKdyOdstavky(P('2026-12-05', '18:00'), ted), doKdyOdstavky(P('2026-12-06', '08:00'), ted), doKdyOdstavky(null, ted)],
+  ['dnes 18:00', 'zítra 8:00', '8. 12. 8:05', 'do 18:00', 'do zítra 8:00', 'do odvolání']);
+  over('délka', [delkaOdstavky(30 * 60e3), delkaOdstavky(120 * 60e3), delkaOdstavky(90 * 60e3), delkaOdstavky(3 * 86400e3)], ['30 min', '2 h', '1 h 30 min', '3 dny']);
+  const sh = (x) => shrnutiOdstavky(c(x), ted);
+  over('shrnutí v okně', [sh({ delka: 120 }), sh({ kdy: 30, delka: 90 }), sh({ kdy: { den: '2026-12-06', cas: '08:00' } }),
+    shrnutiOdstavky({ zacatek: P('2026-12-05', '10:00'), konec: P('2026-12-05', '18:30') }, ted),
+    shrnutiOdstavky({ zacatek: P('2026-12-05', '16:30'), konec: P('2026-12-05', '17:30') }, ted, { bezi: true })],
+  ['Mimo provoz hned, na 2 h (do 18:30). Pak se to samo zapne.', 'Mimo provoz dnes od 17:00 (za 30 min), na 1 h 30 min (do 18:30). Pak se to samo zapne.',
+    'Mimo provoz zítra od 8:00 (za 15 h 30 min), do odvolání – zapneš ručně.', 'Mimo provoz ještě 2 h (do 18:30). Pak se to samo zapne.',
+    'Mimo provoz ještě 1 h (do 17:30). Pak se to samo zapne.']);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

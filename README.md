@@ -23,7 +23,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `025_trzby_google_jen_rozdeleni.sql` (výčetka a náklady jen v appce; z Google tabulky jen Rozdělení financí),
   `026_robot_trzeb.sql` (robot tržeb: tlačítko v appce, poslední den v měsíci ve 23:30 přes pg_cron, token GitHubu ve Vaultu),
   `027_vyplaty_zalohy.sql` (výplata pro každého: vlastní sazba a docházka od začátku minulého měsíce; zálohy s datem;
-  vyplaceno za celé výplatní období najednou)
+  vyplaceno za celé výplatní období najednou),
+  `028_odstavky_cas.sql` (odstávka s časem: vypnout za chvíli – naplánovaně až 7 dní dopředu – a na jak dlouho, pak je
+  zařízení samo zase v provozu; důvod a konec jde upravit i po vypnutí; bez překryvu u jednoho zařízení)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).

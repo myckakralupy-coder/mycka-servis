@@ -9,7 +9,7 @@ import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
-  zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu,
+  zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -398,6 +398,7 @@ function supabaseData({ url, klic }) {
     zapisPosyp: (p) => sb.insert('posyp', p, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
     vypniZarizeni: (o) => sb.insert('odstavka', o, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
     zapniZarizeni: ({ id, konec }) => sb.update('odstavka', `id=eq.${id}`, { konec }),
+    upravOdstavku: ({ id, zmeny }) => sb.update('odstavka', `id=eq.${id}`, zmeny),
     pridejNakup: (n) => sb.insert('nakup', n, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
     zmenNakup: ({ id, zmeny }) => sb.update('nakup', `id=eq.${id}`, zmeny),
     skladPohyb: ({ dil, zmena, poznamka, pohyb_id }) => sb.rpc('sklad_pohyb', { dil, zmena, poznamka, pohyb_id }),
@@ -699,19 +700,38 @@ function supabaseData({ url, klic }) {
 
   // ---------- Odstávky zařízení (box, vysavač, měnička mimo provoz → web a Klub) ----------
   // Zápisy bez signálu čekají ve frontě; dokud neodejdou, ukazují se tak, jako by už prošly.
+  // Odstávka může být naplánovaná (začátek dopředu) a mít konec předem (na jak dlouho), viz db/028.
   d.odstavky = async () => {
     const seznam = await cti('odstavky', () => sb.select('odstavka', 'select=*&order=zacatek.desc&limit=60'))
       .catch((e) => { if (e instanceof ChybaSite) return []; throw e; });
-    const fronta = nacti('mycka.fronta', []);
-    const nove = fronta.filter((z) => z.typ === 'vypniZarizeni').map((z) => ({ ...z.args, zalozil: d.ja?.id, vFronte: true }));
-    const konce = new Map(fronta.filter((z) => z.typ === 'zapniZarizeni').map((z) => [z.args.id, z.args.konec]));
-    return [...nove.filter((n) => !seznam.some((x) => x.id === n.id)), ...seznam]
-      .map((o) => (konce.has(o.id) && !o.konec ? { ...o, konec: konce.get(o.id), ukoncil: d.ja?.id, vFronte: true } : o));
+    let vysl = [...seznam];
+    for (const z of nacti('mycka.fronta', [])) {
+      if (z.typ === 'vypniZarizeni') {
+        if (!vysl.some((x) => x.id === z.args.id)) vysl.unshift({ ...z.args, zalozil: d.ja?.id, vFronte: true });
+      } else if (z.typ === 'zapniZarizeni' || z.typ === 'upravOdstavku') {
+        vysl = vysl.map((o) => (o.id === z.args.id ? upravenaOdstavka(o, z.typ === 'zapniZarizeni' ? { konec: z.args.konec } : z.args.zmeny) : o));
+      }
+    }
+    return vysl;
   };
-  d.vypniZarizeni = async ({ zarizeni, duvod = null, ukol_id = null }) => {
-    const o = { id: uuid(), zarizeni, duvod: duvod || null, ukol_id, zacatek: new Date().toISOString() };
+  // Jak bude odstávka vypadat po čekající změně (stejně jako v databázi: konec před začátkem = zrušená naplánovaná).
+  const upravenaOdstavka = (o, zmeny) => {
+    const n = { ...o, ...zmeny, vFronte: true };
+    if (n.konec && Date.parse(n.konec) <= Date.now() + 5 * 60e3 && 'konec' in zmeny) {
+      if (Date.parse(n.konec) < Date.parse(n.zacatek)) n.zacatek = n.konec;
+      n.ukoncil = d.ja?.id;
+    }
+    return n;
+  };
+  d.vypniZarizeni = async ({ zarizeni, duvod = null, ukol_id = null, zacatek = null, konec = null }) => {
+    const o = { id: uuid(), zarizeni, duvod: duvod || null, ukol_id, zacatek: zacatek || new Date().toISOString(), konec: konec || null };
     const v = await zapis('vypniZarizeni', o);
     return { ...o, zalozil: d.ja?.id, vFronte: Boolean(v?.vFronte) };
+  };
+  // Úprava důvodu, konce (na jak dlouho) nebo začátku naplánované odstávky (db/028).
+  d.upravOdstavku = async (id, zmeny) => {
+    const v = await zapis('upravOdstavku', { id, zmeny });
+    return { vFronte: Boolean(v?.vFronte) };
   };
   d.zapniZarizeni = (id) => zapis('zapniZarizeni', { id, konec: new Date().toISOString() });
 
@@ -1728,19 +1748,37 @@ function ukazkaData(config) {
     ulozit();
   };
 
-  // ---------- Odstávky zařízení (stejná pravidla jako v databázi) ----------
+  // ---------- Odstávky zařízení (stejná pravidla jako v databázi, db/028) ----------
   d.odstavky = async () => [...st.odstavky].sort((a, b) => (a.zacatek < b.zacatek ? 1 : -1));
-  d.vypniZarizeni = async ({ zarizeni, duvod = null, ukol_id = null }) => {
-    if (st.odstavky.some((o) => o.zarizeni === zarizeni && !o.konec)) chyba('Tohle zařízení už je mimo provoz.');
-    const o = { id: uuid(), zarizeni, duvod: duvod || null, ukol_id, zacatek: ted(), konec: null, zalozil: kdo(), zalozeno: ted() };
+  const hlidejOdstavku = (o, { zacatekMenen = true } = {}) => {
+    const c = chybaOdstavky(o, { zacatekMenen });
+    if (c) chyba(c);
+    if (prekryvOdstavky(st.odstavky, o)) chyba('Tohle zařízení je v tu dobu už mimo provoz.');
+  };
+  d.vypniZarizeni = async ({ zarizeni, duvod = null, ukol_id = null, zacatek = null, konec = null }) => {
+    const z = zacatek && Date.parse(zacatek) > Date.now() ? zacatek : ted();
+    const o = { id: uuid(), zarizeni, duvod: duvod || null, ukol_id, zacatek: z, konec: konec || null, zalozil: kdo(), zalozeno: ted() };
+    hlidejOdstavku(o);
     st.odstavky.push(o);
     ulozit();
     return o;
   };
+  d.upravOdstavku = async (id, zmeny) => {
+    const o = st.odstavky.find((x) => x.id === id);
+    if (!o) return {};
+    if ('zacatek' in zmeny && zmeny.zacatek !== o.zacatek && Date.parse(o.zacatek) <= Date.now()) chyba('Začátek už běžící odstávky nejde změnit.');
+    const n = { ...o, ...zmeny };
+    if ('zacatek' in zmeny && Date.parse(n.zacatek) < Date.now()) n.zacatek = ted();
+    hlidejOdstavku(n, { zacatekMenen: 'zacatek' in zmeny && zmeny.zacatek !== o.zacatek });
+    Object.assign(o, n, n.konec ? {} : { ukoncil: null, ukonceno: null });
+    ulozit();
+    return {};
+  };
   d.zapniZarizeni = async (id) => {
     const o = st.odstavky.find((x) => x.id === id);
-    if (!o || o.konec) return;
-    Object.assign(o, { konec: ted(), ukoncil: kdo(), ukonceno: ted() });
+    if (!o || (o.konec && Date.parse(o.konec) <= Date.now())) return;
+    const k = ted();
+    Object.assign(o, { konec: k, ukoncil: kdo(), ukonceno: k }, Date.parse(o.zacatek) > Date.parse(k) ? { zacatek: k } : {});
     ulozit();
   };
 

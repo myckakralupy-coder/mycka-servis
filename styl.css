@@ -1220,6 +1220,21 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .zarizeni-mimo b { color: var(--cervena); }
 .rychle-duvody { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .rychle-duvody .stitek { border: 0; cursor: pointer; font: inherit; font-size: .82rem; padding: 5px 9px; }
+.zarizeni-dlazdice.planovano { box-shadow: inset 0 0 0 2px var(--oranzova); }
+.zarizeni-dlazdice .plan { color: var(--oranzova); font-size: .74rem; }
+/* Okno odstávky (Michal 5. 12.): kdy vypnout, na jak dlouho, text; u běžící Zapnout teď a úprava */
+.odstavka-cas .vyber { gap: 6px; }
+.odstavka-cas .vyber button { min-height: 38px; padding: 0 11px; }
+.odstavka-jindy { margin-top: 8px; }
+.odstavka-shrnuti { margin: 2px 0 12px; padding: 9px 11px; border-radius: 10px; background: var(--bg); font-size: .9rem; font-weight: 600; }
+.odstavka-okno > .chyba-text { margin: 2px 0 12px; }
+.odstavka-oddelovac { margin: 10px 0 12px; text-align: center; color: var(--text2); font-size: .86rem; }
+.tl.odstavka-zrusit { color: var(--cervena); }
+.odstavka-radek { display: block; width: 100%; padding: 3px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.odstavka-radek .upravit { color: var(--modra); font-weight: 600; white-space: nowrap; }
+.mimo-provoz-karta .plan { font-weight: 600; font-size: .9rem; }
+a.karta.mimo-provoz-karta.planovane { background: var(--oranzova-bg); color: #7c3a06; box-shadow: inset 0 0 0 1.5px #f3c58a, var(--stin); }
+.mimo-provoz-karta.planovane .vedlejsi { color: #7c3a06; }
 /* Odstávka celku (celá myčka, všechny boxy): tlačítka v Servisu → Závady a v panelu „🚦 Vypnout provoz“ */
 .celek-tlacitka { margin-top: 10px; }
 .celek-tlacitka > .tl { white-space: normal; min-width: 150px; }

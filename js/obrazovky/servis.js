@@ -11,7 +11,7 @@ import {
 import { nactiStavy } from './dnes.js';
 import { oznacHlaseniVidene } from './hlaseni.js';
 import { naplanovatServis, kdyDen, rozplanovatServis } from './kalendar.js';
-import { kartaZarizeni, tlacitkaZavady, vypnout, zapnout, mimoProvoz, zarizeniZavady } from './odstavky.js';
+import { kartaZarizeni, tlacitkaZavady, vypnout, zapnout, mimoProvoz, zarizeniZavady, oknoOdstavky } from './odstavky.js';
 
 const ZALOZKY = [['reseni', 'K řešení'], ['zavady', 'Závady'], ['kniha', 'Kniha']];
 
@@ -423,6 +423,7 @@ export async function detailUkolu(ctx, u) {
   try {
     if (akce?.vypnout) { if (await vypnout(ctx, akce.vypnout, { ukol: u })) ctx.obnov(); return; }
     if (akce?.zapnout) { if (await zapnout(ctx, akce.zapnout)) ctx.obnov(); return; }
+    if (akce?.upravit) { if (await oknoOdstavky(ctx, { o: akce.upravit, odstavky })) ctx.obnov(); return; }
     if (akce === 'dily') await ctx.data.zmenUkol(u.id, { stav: u.stav === 'ceka_na_dily' ? 'otevreno' : 'ceka_na_dily' });
     if (akce === 'urgentni') await ctx.data.zmenUkol(u.id, { urgentni: !u.urgentni });
     if (akce === 'bez_zavady') {

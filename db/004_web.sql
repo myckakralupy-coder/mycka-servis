@@ -44,7 +44,7 @@ create trigger web_odstavky after insert or update or delete on public.odstavka
   for each row execute function public.web_udalost();
 
 -- Správce vloží hlavičku z webu. Přijme „Authorization: Bearer …“, „Bearer …“ i samotný klíč.
--- Hned potom pošle webu všechna právě platná vypnutí, aby web věděl, co je teď mimo provoz.
+-- Hned potom pošle webu všechna platná a naplánovaná vypnutí, aby web věděl, co je a bude mimo provoz.
 create or replace function public.nastav_propojeni_webu(hlavicka text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -67,7 +67,7 @@ begin
   else
     perform vault.update_secret(v_id, v);
   end if;
-  for o in select * from public.odstavka where konec is null order by zacatek loop
+  for o in select * from public.odstavka where konec is null or konec > now() order by zacatek loop
     perform public.web_poslat('INSERT', 'odstavka', to_jsonb(o), null);
     v_poslano := v_poslano + 1;
   end loop;

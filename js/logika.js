@@ -649,6 +649,102 @@ export function okamzikVPraze(den, hhmm) {
   return new Date(odhad - (vPraze - odhad)).toISOString();
 }
 
+// ---------- Odstávky s časem (Michal 5. 12.: „za jak dlouho se má vypnout a na jak dlouho“) ----------
+// Odstávka má začátek (může být dopředu = naplánovaná) a konec (dopředu = na jak dlouho, pak je zařízení samo
+// zase v provozu; v minulosti = skončila). Zrušená naplánovaná má konec = začátek a nikde se neukazuje.
+// Stejná pravidla hlídá databáze (db/028): začátek nejvýš 7 dní dopředu, délka nejvýš 30 dní, bez překryvu.
+const msOdstavky = (x) => (x ? new Date(x).getTime() : null);
+const MIN_MS = 60e3;
+export const ODSTAVKA_PLAN_DNI = 7;
+export const ODSTAVKA_MAX_DNI = 30;
+/** Platí odstávka teď? Začala a konec ještě nepřišel (nebo žádný není). */
+export function odstavkaBezi(o, ted = Date.now()) {
+  const z = msOdstavky(o?.zacatek);
+  const k = msOdstavky(o?.konec);
+  return z != null && z <= +ted && (k == null || k > +ted);
+}
+/** Naplánovaná: začne později a není zrušená. */
+export function odstavkaNaplanovana(o, ted = Date.now()) {
+  const z = msOdstavky(o?.zacatek);
+  const k = msOdstavky(o?.konec);
+  return z != null && z > +ted && (k == null || k > z);
+}
+/** Volby „Kdy vypnout“ (minuty od teď) a „Na jak dlouho“ (minuty od vypnutí, null = do odvolání). */
+export const ODSTAVKA_KDY = [[0, 'Hned'], [15, 'Za 15 min'], [30, 'Za 30 min'], [60, 'Za hodinu'], [120, 'Za 2 h']];
+export const ODSTAVKA_DELKA = [[null, 'Do odvolání'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [240, '4 h']];
+/**
+ * Začátek a konec z voleb v okně Vypnout. kdy: minuty od teď, { den, cas } (pražský čas), nebo ISO (začátek
+ * běžící odstávky); delka: minuty od vypnutí (u běžící odstávky od teď), { den, cas } (do kdy), nebo null (do odvolání).
+ * Vrací { zacatek, konec } jako ISO, konec null = do odvolání.
+ */
+export function casyOdstavky({ kdy = 0, delka = null, ted = new Date() } = {}) {
+  const t = +new Date(ted);
+  const z = typeof kdy === 'string' ? new Date(kdy)
+    : kdy && typeof kdy === 'object' ? new Date(okamzikVPraze(kdy.den, kdy.cas))
+    : new Date(t + (Number(kdy) || 0) * MIN_MS);
+  const od = Math.max(+z, t);
+  let k = null;
+  if (typeof delka === 'object' && delka) k = new Date(okamzikVPraze(delka.den, delka.cas));
+  else if (Number(delka) > 0) k = new Date(od + Number(delka) * MIN_MS);
+  return { zacatek: z.toISOString(), konec: k ? k.toISOString() : null };
+}
+/** Odstávka stejného zařízení, se kterou by se nová (nebo upravená) překrývala. Zrušené a skončené se nepočítají. */
+export function prekryvOdstavky(seznam, { id = null, zarizeni, zacatek, konec = null }) {
+  const z = msOdstavky(zacatek);
+  const k = konec ? msOdstavky(konec) : Infinity;
+  return (seznam || []).find((x) => x.id !== id && x.zarizeni === zarizeni
+    && (x.konec == null || msOdstavky(x.konec) > msOdstavky(x.zacatek))
+    && msOdstavky(x.zacatek) < k && (x.konec == null ? Infinity : msOdstavky(x.konec)) > z) || null;
+}
+/** Kontrola před uložením (stejně jako databáze). zacatekMenen: false u běžící odstávky (začátek se nemění). Vrací text chyby, nebo null. */
+export function chybaOdstavky({ zacatek, konec = null }, { ted = new Date(), zacatekMenen = true } = {}) {
+  const t = +new Date(ted);
+  const z = msOdstavky(zacatek);
+  if (z == null || Number.isNaN(z)) return 'Vyber, kdy se má vypnout.';
+  if (zacatekMenen && z > t + ODSTAVKA_PLAN_DNI * 86400e3) return `Vypnutí jde naplánovat nejvýš ${ODSTAVKA_PLAN_DNI} dní dopředu.`;
+  if (zacatekMenen && z < t - 2 * MIN_MS) return 'Tenhle čas už byl. Vyber „Hned“ nebo pozdější čas.';
+  if (konec != null) {
+    const k = msOdstavky(konec);
+    if (Number.isNaN(k)) return 'Vyber, do kdy to má být mimo provoz.';
+    if (k <= Math.max(z, t)) return 'Konec musí být po vypnutí.';
+    if (k > Math.max(z, t) + ODSTAVKA_MAX_DNI * 86400e3) return `Nejvýš na ${ODSTAVKA_MAX_DNI} dní. Na déle vyber „Do odvolání“.`;
+  }
+  return null;
+}
+/** „dnes 18:00“, „zítra 8:00“, „8. 12. 8:00“ (pražský čas). */
+export function kdyOdstavky(ts, ted = new Date()) {
+  if (!ts) return '';
+  const den = dnesISO(new Date(ts));
+  const dnes = dnesISO(new Date(ted));
+  return `${den === dnes ? 'dnes' : den === pridejDny(dnes, 1) ? 'zítra' : formatDatum(den)} ${formatCas(ts)}`;
+}
+/** Krátce, do kdy je mimo provoz: „do 18:00“, „do zítra 8:00“, „do 8. 12. 8:00“, bez konce „do odvolání“. */
+export function doKdyOdstavky(konec, ted = new Date()) {
+  if (!konec) return 'do odvolání';
+  return `do ${kdyOdstavky(konec, ted).replace(/^dnes /, '')}`;
+}
+/** Délka česky: „30 min“, „2 h“, „1 h 30 min“, „3 dny“. */
+export function delkaOdstavky(ms) {
+  const m = Math.max(1, Math.round(ms / MIN_MS));
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) { const h = Math.floor(m / 60); const r = m % 60; return r ? `${h} h ${r} min` : `${h} h`; }
+  const d = Math.round(m / 1440);
+  return `${d} ${sklonujDny(d)}`;
+}
+/**
+ * Shrnutí v okně Vypnout: „Mimo provoz hned, na 2 h (do 18:30). Pak se to samo zapne.“
+ * U běžící odstávky (zacatek už byl): „Mimo provoz ještě 2 h (do 18:30). Pak se to samo zapne.“
+ */
+export function shrnutiOdstavky({ zacatek, konec = null }, ted = new Date(), { bezi = null } = {}) {
+  const t = +new Date(ted);
+  const z = msOdstavky(zacatek);
+  bezi ??= z < t - MIN_MS;
+  const zac = bezi ? 'Mimo provoz' : z <= t + MIN_MS ? 'Mimo provoz hned,'
+    : `Mimo provoz ${kdyOdstavky(zacatek, ted).replace(/ (\d+:\d+)$/, ' od $1')} (za ${delkaOdstavky(z - t)}),`;
+  if (!konec) return `${zac} do odvolání – zapneš ručně.`;
+  return `${zac} ${bezi ? 'ještě' : 'na'} ${delkaOdstavky(msOdstavky(konec) - Math.max(z, t))} (${doKdyOdstavky(konec, ted)}). Pak se to samo zapne.`;
+}
+
 // ---------- Česky ----------
 export function sklonujDny(n) {
   const a = Math.abs(n);
