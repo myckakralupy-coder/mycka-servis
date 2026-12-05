@@ -336,8 +336,11 @@ export function motohodinyZRadku(radky) {
 
 /** Z hlavního menu do SERVICE: tlačítko robot najde podle nápisu na právě vyfocené obrazovce, jinam neklepne. */
 async function otevriServis(panel, s, pinServis, log) {
-  const bod = await panel.najdi(s.png, /^SERVI(CE|S)?$/i);
-  if (!bod) throw new ChybaRobota('V hlavním menu jsem nenašel tlačítko SERVICE – robot nic nezmáčkl.');
+  const bod = await panel.najdi(s.png, /^SERV[A-Z0-9]{0,4}$/i);   // SERVICE (Tesseract občas „SERVlCE“)
+  if (!bod) {
+    const videl = panel.napisy?.() || [];
+    throw new ChybaRobota(`V hlavním menu jsem nenašel tlačítko SERVICE – robot nic nezmáčkl.${videl.length ? ` Přečetl jsem: ${videl.join(', ')}.` : ''}`);
+  }
   log('Panel: hlavní menu → SERVICE.');
   await panel.klikni(bod);
   s = await panel.cekejNaZmenu(s, ['servis', 'pin', 'stranka'], 15000);
@@ -360,8 +363,11 @@ async function otevriServis(panel, s, pinServis, log) {
 
 /** Na stránce SERVICE: záložka OPH (najde ji v horní liště podle nápisu) a dvě shodná čtení motohodin po sobě. */
 async function prectiOph(panel, s, log) {
-  const bod = await panel.najdiVListe(s.png, /^OPH$/i);
-  if (!bod) throw new ChybaRobota('Na stránce SERVICE jsem v horní liště nenašel záložku OPH – robot dál nic nemačká.');
+  const bod = await panel.najdiVListe(s.png, /(^|[^A-Z0-9])[O0Q]PH([^A-Z]|$)/i);   // „- OPH“ (i „0PH“)
+  if (!bod) {
+    const videl = panel.napisy?.() || [];
+    throw new ChybaRobota(`Na stránce SERVICE jsem v horní liště nenašel záložku OPH – robot dál nic nemačká.${videl.length ? ` V liště jsem přečetl: ${videl.join(' | ')}.` : ''}`);
+  }
   log('SERVICE → OPH.');
   await panel.klikni(bod);
   const po = await panel.cekejNaZmenu(s, ['servis', 'stranka'], 15000);
@@ -476,10 +482,35 @@ export async function ocr() {
 
   // Světlé písmo (bílé a světle šedé nápisy panelu) jako černé na bílém, 2× zvětšené – pro hledání nápisů a čtení řádků
   const MERITKO = 2;
-  const maska = async (png, o, prah) => {
+  // Rámečky kolem popisků a hodnot (SERVICE → OPH, 5. 12.) mají stejnou barvu jako písmo: dlouhé vodorovné a svislé
+  // čáry se z masky vymažou (tahy písmen jsou kratší), jinak by Tesseract řádek nepřečetl.
+  const bezCar = (ink, w, h) => {
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w;) {
+        if (!ink[y * w + x]) { x += 1; continue; }
+        let k = x;
+        while (k < w && ink[y * w + k]) k += 1;
+        if (k - x > 40) ink.fill(0, y * w + x, y * w + k);
+        x = k;
+      }
+    }
+    for (let x = 0; x < w; x += 1) {
+      for (let y = 0; y < h;) {
+        if (!ink[y * w + x]) { y += 1; continue; }
+        let k = y;
+        while (k < h && ink[k * w + x]) k += 1;
+        if (k - y > 24) for (let j = y; j < k; j += 1) ink[j * w + x] = 0;
+        y = k;
+      }
+    }
+  };
+  const maska = async (png, o, prah, { cary = false } = {}) => {
     const { data: px, info } = await sharp(png).extract(o).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const ink = new Uint8Array(px.length);
+    for (let i = 0; i < px.length; i += 1) ink[i] = px[i] > prah ? 1 : 0;
+    if (cary) bezCar(ink, info.width, info.height);
     const ven = Buffer.alloc(px.length);
-    for (let i = 0; i < px.length; i += 1) ven[i] = px[i] > prah ? 0 : 255;
+    for (let i = 0; i < px.length; i += 1) ven[i] = ink[i] ? 0 : 255;
     return sharp(ven, { raw: { width: info.width, height: info.height, channels: 1 } })
       .resize({ width: info.width * MERITKO, kernel: 'lanczos3' })
       .extend({ top: 16, bottom: 16, left: 16, right: 16, background: { r: 255, g: 255, b: 255 } }).png().toBuffer();
@@ -487,6 +518,23 @@ export async function ocr() {
   const prectiMaskou = async (png, o, prah = 170) => {
     await volne.setParameters({ tessedit_pageseg_mode: '7' });
     return (await volne.recognize(await maska(png, o, prah))).data.text.trim();
+  };
+  // Písmo tlačítka proti jeho vlastnímu podkladu (medián jasu výřezu): na světlém podkladu (vybraná zelená záložka)
+  // je písmo tmavé, na šedém světlé. Přechod barvy podkladu (tlačítka jsou nahoře světlejší) práh nesplete.
+  const kontrast = async (png, o) => {
+    const { data: px, info } = await sharp(png).extract(o).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const serazene = Uint8Array.from(px).sort();
+    const median = serazene[Math.floor(serazene.length / 2)];
+    const tmave = median > 140;
+    const ven = Buffer.alloc(px.length);
+    for (let i = 0; i < px.length; i += 1) ven[i] = (tmave ? px[i] < median - 60 : px[i] > median + 60) ? 0 : 255;
+    return sharp(ven, { raw: { width: info.width, height: info.height, channels: 1 } })
+      .resize({ width: info.width * 3, kernel: 'lanczos3' })
+      .extend({ top: 20, bottom: 20, left: 20, right: 20, background: { r: 255, g: 255, b: 255 } }).png().toBuffer();
+  };
+  const prectiKontrastem = async (png, o) => {
+    await volne.setParameters({ tessedit_pageseg_mode: '7' });
+    return (await volne.recognize(await kontrast(png, o))).data.text.trim();
   };
 
   // Tlačítko v horní liště podle nápisu: lišta je černá s tlačítky, tlačítko = souvislý pruh sloupců, které skoro celé
@@ -502,30 +550,43 @@ export async function ocr() {
         const i = (y * info.width + x) * info.channels;
         if (Math.max(px[i], px[i + 1], px[i + 2]) > 45) n += 1;
       }
-      plne.push(n >= info.height * 0.7);
+      // aspoň polovina sloupce není černá: tmavé písmo na zelené (vybrané) záložce tlačítko nerozdělí, černá mezera ano
+      plne.push(n >= info.height * 0.5);
     }
     const tlacitka = [];
     for (let x = 0, od = -1; x <= info.width; x += 1) {
       if (x < info.width && plne[x]) { if (od < 0) od = x; } else if (od >= 0) { tlacitka.push([od, x]); od = -1; }
     }
+    // Záložky stránek bývají těsně vedle sebe bez černé mezery (SERVICE 5. 12.: SER a MANON jako jeden pruh 224 px,
+    // záložka má 112 px) – široký pruh se rozdělí na díly po zhruba 113 px.
+    const dily = [];
     for (const [a, b] of tlacitka.reverse()) {
-      if (b - a < 40 || b - a > 260) continue;
-      const oblast = { left: o.left + a, top: o.top, width: b - a, height: o.height };
-      const cisty = (t) => String(t || '').trim().replace(/^[\s-]+|[\s-]+$/g, '');
-      // vybraná záložka svítí zeleně – tam práh Otsu bere černé okraje lišty za písmo, proto ještě maskou světlého písma
-      if (re.test(cisty(await prectiOblast(png, oblast))) || re.test(cisty(await prectiMaskou(png, oblast)))) {
-        return [o.left + Math.round((a + b) / 2), o.top + Math.round(o.height / 2)];
-      }
+      if (b - a < 40) continue;
+      const n = b - a > 200 ? Math.max(1, Math.round((b - a) / 113)) : 1;
+      for (let i = n - 1; i >= 0; i -= 1) dily.push([a + Math.round(((b - a) * i) / n), a + Math.round(((b - a) * (i + 1)) / n)]);
+    }
+    const cisty = (t) => String(t || '').trim().replace(/^[\s-]+|[\s-]+$/g, '');
+    napisyListy = [];
+    for (const [a, b] of dily) {
+      // jen vnitřek tlačítka (bez černých okrajů lišty): práh Otsu pak dělí jen písmo od podkladu – světlé písmo
+      // na šedé záložce i tmavé na zelené (vybrané); ještě jednou maskou světlého písma
+      const oblast = { left: o.left + a + 3, top: o.top + 4, width: Math.max(10, b - a - 6), height: o.height - 8 };
+      const napisy = [cisty(await prectiOblast(png, oblast))];
+      if (!re.test(napisy[0])) napisy.push(cisty(await prectiKontrastem(png, oblast)));
+      if (!napisy.some((t) => re.test(t))) napisy.push(cisty(await prectiMaskou(png, oblast)));
+      napisyListy.push(napisy.find((t) => /[A-Za-z]{2}/.test(t)) || '?');
+      if (napisy.some((t) => re.test(t))) return [o.left + Math.round((a + b) / 2), o.top + Math.round(o.height / 2)];
     }
     return null;
   };
+  let napisyListy = [];
   const najdiZpet = (png) => najdiVListe(png, /\bBACK\b/i);
 
   const naPanel = (b, o) => ({ x0: o.left + (b.x0 - 16) / MERITKO, y0: o.top + (b.y0 - 16) / MERITKO, x1: o.left + (b.x1 - 16) / MERITKO, y1: o.top + (b.y1 - 16) / MERITKO });
   // Řádky a slova s polohou na panelu (psm 11 = roztroušené nápisy, psm 6 = blok řádků)
-  const radky = async (png, o, prah, psm) => {
+  const radky = async (png, o, prah, psm, volby = {}) => {
     await volne.setParameters({ tessedit_pageseg_mode: psm });
-    const r = await volne.recognize(await maska(png, o, prah), {}, { blocks: true, text: true });
+    const r = await volne.recognize(await maska(png, o, prah, volby), {}, { blocks: true, text: true });
     const out = [];
     for (const b of r.data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
       out.push({ text: l.text.trim(), ...naPanel(l.bbox, o), y: o.top + ((l.bbox.y0 + l.bbox.y1) / 2 - 16) / MERITKO,
@@ -533,13 +594,29 @@ export async function ocr() {
     }
     return out;
   };
-  /** Nápis kdekoli v oblasti (třeba SERVICE v hlavním menu): střed nejjistějšího slova, které sedí na `re`. */
+  /**
+   * Nápis kdekoli v oblasti (třeba SERVICE v hlavním menu): střed nejjistějšího slova, které sedí na `re`. Když ho
+   * maska světlého písma nenajde, přečte tlačítka hlavního menu jedno po druhém (mřížka: SYSTEMS 400/63, ECONOMICS
+   * 400/183, sloupce i řádky po 120 a 240 px) prahem Otsu – ten zvládne světlé i tmavé písmo.
+   */
+  const MRIZKA_X = [160, 400, 640, 880, 1120];
+  const MRIZKA_Y = [63, 183, 303, 423, 543, 663];
   const najdiSlovo = async (png, re, o = OBLASTI.cela) => {
-    for (const prah of [170, 120]) {
-      const slova = (await radky(png, o, prah, '11')).flatMap((r) => r.slova).filter((w) => re.test(w.text.replace(/[^A-Za-z0-9]/g, '')));
-      const w = slova.sort((a, b) => b.conf - a.conf)[0];
+    const videno = new Set();
+    for (const [prah, cary] of [[170, true], [170, false], [120, true]]) {
+      const vsechna = (await radky(png, o, prah, '11', { cary })).flatMap((r) => r.slova);
+      for (const w of vsechna) { const t = w.text.replace(/[^A-Za-z]/g, ''); if (t.length >= 3) videno.add(t.toUpperCase()); }
+      const w = vsechna.filter((x) => re.test(x.text.replace(/[^A-Za-z0-9]/g, ''))).sort((a, b) => b.conf - a.conf)[0];
       if (w) return [Math.round((w.x0 + w.x1) / 2), Math.round((w.y0 + w.y1) / 2)];
     }
+    for (const y of MRIZKA_Y) {
+      for (const x of MRIZKA_X) {
+        const t = (await prectiOblast(png, { left: x - 78, top: Math.max(0, y - 16), width: 156, height: 32 })).replace(/[^A-Za-z0-9]/g, '');
+        if (t.replace(/[^A-Za-z]/g, '').length >= 3) videno.add(t.replace(/[^A-Za-z]/g, '').toUpperCase());
+        if (re.test(t)) return [x, y];
+      }
+    }
+    napisyListy = [...videno].slice(0, 24);
     return null;
   };
   /**
@@ -549,11 +626,13 @@ export async function ocr() {
   const motohodiny = async (png) => {
     let nalezeno = {};
     let radkyBoxu = [];
-    for (const prah of [170, 120, 90]) {
-      const r = await radky(png, OBLASTI.obsah, prah, '6');
-      const h = motohodinyZRadku(r);
-      if (Object.keys(h).length > Object.keys(nalezeno).length) { nalezeno = h; radkyBoxu = r; }
-      if (Object.keys(h).length === 5) break;
+    hledani: for (const cary of [true, false]) {
+      for (const prah of [170, 120, 90]) {
+        const r = await radky(png, OBLASTI.obsah, prah, '6', { cary });
+        const h = motohodinyZRadku(r);
+        if (Object.keys(h).length > Object.keys(nalezeno).length) { nalezeno = h; radkyBoxu = r; }
+        if (Object.keys(h).length === 5) break hledani;
+      }
     }
     const hodnoty = {};
     for (const [box, mth] of Object.entries(nalezeno)) {
@@ -606,6 +685,7 @@ export async function ocr() {
   return {
     rozpoznej, druh, najdiZpet, najdiVListe, najdiSlovo, motohodiny, lista, stejnaLista, pokusy: (png) => precti(png, 'pokusy', cisla), zelena, stejne,
     texty: () => posledniTexty,
+    napisy: () => napisyListy,   // nápisy tlačítek, které robot přečetl při posledním hledání (jen písmena, do výpisu)
     konec: async () => { await text.terminate(); await cisla.terminate(); await volne.terminate(); },
   };
 }
@@ -703,6 +783,7 @@ export function vytvorPanel({ snimek: vyfot, klepni, cekej, ctecka, log = () => 
     posledniSnimek: () => naposledy,
     najdi: (png, re) => ctecka.najdiSlovo(png, re),
     najdiVListe: (png, re) => ctecka.najdiVListe(png, re),
+    napisy: () => ctecka.napisy(),
     // Dvě čtení motohodin po sobě z různých snímků (panel mezitím dokreslí): platí jen čísla, na kterých se shodnou.
     async cekejNaMotohodiny(ms) {
       const konec = Date.now() + ms;
