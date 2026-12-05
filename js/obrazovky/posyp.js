@@ -2,6 +2,8 @@
 // Sníh (Michal 30. 11.): když podle přehledu kamer padá sníh, svítí všem „Padá sníh – odhrnout“ a vyskočí hláška,
 // dokud někdo neťukne „✓ Odhrnuto“. Odhrnutí platí 3 hodiny, pak se při dalším sněžení hlásí znovu.
 // Posyp: když sněží nebo mrzne, svítí „Je potřeba posypat“, dokud někdo neťukne „✓ Posypáno“ (platí 6 hodin).
+// Michal 5. 12.: „přidat do sypání ‚není třeba sypat‘“ – kdo zkontroluje, že sypat není potřeba (suchý beton, sůl
+// ještě drží), ťukne „Není třeba sypat“: platí stejně jako posyp (6 hodin) a razítko ukáže kdo a v kolik (druh 'nesypat').
 // Obě ťuknutí podepíše databáze (kdo a v kolik, tabulka posyp, druh 'odhrnuti' / 'posyp') a razítko uvidí všichni.
 // Hláška vyskočí každému nejvýš jednou za dobu platnosti. Dokud není odhrnuto, posyp se nehlásí (napřed odhrnout,
 // pak posypat) – po ťuknutí „Odhrnuto“ se hned ozve posyp. V nočním klidu (Nastavení, výchozí 20–7 h) hláška
@@ -99,7 +101,8 @@ export function hlidaniPosypu(ctx, hlavicka) {
   window.addEventListener('mycka:dochazka', poDochazce);
 
   const kdo = (p) => (p.zapsal ? ctx.jmeno(p.zapsal) : '–');
-  const razitko = (p) => `${formatCas(p.kdy)} · ${kdo(p)}`;
+  const razitko = (p) => `${formatCas(p.kdy)} · ${kdo(p)}${p.druh === 'nesypat' ? ' (není třeba)' : ''}`;
+  const naposledy = (p) => (p.druh === 'nesypat' ? `Naposledy: není třeba sypat, ${formatCas(p.kdy)} · ${kdo(p)}` : `Naposledy posypáno: ${razitko(p)}`);
   const razitkoUzel = (p, nadpis = 'Posypáno') => h('div', {
     class: 'razitko-posyp', role: 'img', 'aria-label': `${nadpis} v ${formatCas(p.kdy)}, ${kdo(p)}`,
   }, h('small', null, nadpis), h('b', null, formatCas(p.kdy)), h('span', null, kdo(p)));
@@ -116,10 +119,11 @@ export function hlidaniPosypu(ctx, hlavicka) {
     } catch (e) { ctx.chyba(e); } finally { odesilam = false; }
   };
   const odkliknout = (p) => zapsat({ druh: 'posyp', duvod: p.duvod, teplota: teplotaZapisu(p.teplota) }, 'Posypáno');
+  const nesypat = (p) => zapsat({ druh: 'nesypat', duvod: p.duvod, teplota: teplotaZapisu(p.teplota) }, 'Není třeba sypat');
   const odhrnout = () => zapsat({ druh: 'odhrnuti', duvod: 'snezi', teplota: teplotaZapisu(kamery?.teplota) }, 'Odhrnuto');
 
   const zrusit = async (x) => {
-    const co = jeOdhrnuti(x) ? 'odhrnutí' : 'posyp';
+    const co = jeOdhrnuti(x) ? 'odhrnutí' : x.druh === 'nesypat' ? '„není třeba sypat“' : 'posyp';
     if (!await potvrd(`Zrušit ${co}?`, `Smaže se ťuknutí ${razitko(x)}. Hodí se jen při omylu.`, { ano: `Zrušit ${co}`, nebezpecne: true })) return;
     try {
       await ctx.data.zrusPosyp(x.id);
@@ -153,7 +157,8 @@ export function hlidaniPosypu(ctx, hlavicka) {
     if (hlavicka) {
       nahrad(hlavicka, stav.length ? stav.join(' · ') : null,
         snezi && zapisyNacteny ? h('span', { class: `posyp-hlavicka${sn.hotovo ? ' hotovo' : ''}` }, sn.hotovo ? `✓ odhrnuto ${formatCas(sn.posledni.kdy)}` : '🌨️ odhrnout!') : null,
-        p && zapisyNacteny ? h('span', { class: `posyp-hlavicka${s.hotovo ? ' hotovo' : ''}` }, s.hotovo ? `✓ posypáno ${formatCas(s.posledni.kdy)}` : '🧂 posypat!') : null);
+        p && zapisyNacteny ? h('span', { class: `posyp-hlavicka${s.hotovo ? ' hotovo' : ''}` }, s.hotovo
+          ? (s.posledni.druh === 'nesypat' ? `✓ není třeba sypat (${formatCas(s.posledni.kdy)})` : `✓ posypáno ${formatCas(s.posledni.kdy)}`) : '🧂 posypat!') : null);
     }
     if (!zapisyNacteny || (!p && !snezi)) { nahrad(misto); return; }
 
@@ -178,7 +183,12 @@ export function hlidaniPosypu(ctx, hlavicka) {
 
     // Posyp
     let kartaPosypu = null;
-    if (p && s.hotovo) {
+    if (p && s.hotovo && s.posledni.druh === 'nesypat') {
+      kartaPosypu = kartaHotovo({
+        trida: 'nesypat', ikona: '👌', nadpis: 'Sypat není potřeba', s, razitkoNadpis: 'Není třeba', dnesNadpis: 'Dnešní posypy',
+        popis: `${kdo(s.posledni)} zkontroloval(a), že sypat není potřeba. Když bude pořád sněžit nebo mrznout, ozve se znovu v ${formatCas(s.platnyDo)}.`,
+      });
+    } else if (p && s.hotovo) {
       kartaPosypu = kartaHotovo({
         trida: '', ikona: '🧂', nadpis: 'Je posypáno', s, razitkoNadpis: 'Posypáno', dnesNadpis: 'Dnešní posypy',
         popis: `Když bude pořád sněžit nebo mrznout, ozve se znovu v ${formatCas(s.platnyDo)}.`,
@@ -191,7 +201,8 @@ export function hlidaniPosypu(ctx, hlavicka) {
             h('h2', null, 'Je potřeba posypat'),
             h('p', { class: 'popis' }, snezi && !sn.hotovo ? `${proc(p)} Nejdřív odhrnout sníh, pak posypat.` : proc(p)))),
         h('button', { class: 'tl velke plne posyp-tl', onclick: () => odkliknout(p) }, '✓ Posypáno'),
-        h('p', { class: 'posyp-posledni' }, s.posledni ? `Naposledy posypáno: ${razitko(s.posledni)}` : 'Ťukni, až bude posypáno – ostatní uvidí kdo a v kolik.'));
+        h('button', { class: 'tl svetle plne posyp-ne', onclick: () => nesypat(p) }, 'Není třeba sypat'),
+        h('p', { class: 'posyp-posledni' }, s.posledni ? naposledy(s.posledni) : 'Ťukni, až bude posypáno – ostatní uvidí kdo a v kolik. Když sypat není potřeba, ťukni „Není třeba sypat“.'));
     }
     nahrad(misto, kartaSnihu, kartaPosypu);
 
@@ -201,7 +212,7 @@ export function hlidaniPosypu(ctx, hlavicka) {
     kdyzNaObrazovce(misto, async () => {
       if (!await overVPraci()) return;
       if (snezi && !odhrnuto) upozorniSnih(ctx, kamery, odhrnout);
-      else if (p && !hotovo) upozorni(ctx, p, () => odkliknout(p));
+      else if (p && !hotovo) upozorni(ctx, p, () => odkliknout(p), () => nesypat(p));
     });
   }
 
@@ -251,14 +262,18 @@ async function upozorniSnih(ctx, kamery, odhrnout) {
   if (akce === 'odhrnuto') await odhrnout();
 }
 
-async function upozorni(ctx, p, odkliknout) {
+async function upozorni(ctx, p, odkliknout, nesypat) {
   if (!smiHlasit(ctx, klic(ctx, p.duvod), ZNOVU_MS)) return;
   const akce = await panel({
     titulek: p.duvod === 'snezi' ? '🌨️ Sněží – je potřeba posypat' : '🧊 Mrzne – je potřeba posypat',
-    podtitulek: `${proc(p)} Posyp, ať nikdo neuklouzne. Pak ťukni „Posypáno“ – ostatní uvidí, že je hotovo.`,
-    obsah: (zavrit) => h('div', { class: 'tlacitka' },
-      h('button', { class: 'tl svetle velke', onclick: () => zavrit(null) }, 'Později'),
-      h('button', { class: 'tl velke posyp-tl', onclick: () => zavrit('posypano') }, '✓ Posypáno')),
+    podtitulek: `${proc(p)} Posyp, ať nikdo neuklouzne. Pak ťukni „Posypáno“ – ostatní uvidí, že je hotovo. `
+      + 'Když sypat není potřeba (třeba je sucho), ťukni „Není třeba sypat“.',
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'tlacitka' },
+        h('button', { class: 'tl svetle velke', onclick: () => zavrit(null) }, 'Později'),
+        h('button', { class: 'tl velke posyp-tl', onclick: () => zavrit('posypano') }, '✓ Posypáno')),
+      h('button', { class: 'tl text plne posyp-ne', onclick: () => zavrit('nesypat') }, 'Není třeba sypat')),
   });
   if (akce === 'posypano') await odkliknout();
+  else if (akce === 'nesypat') await nesypat();
 }

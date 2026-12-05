@@ -111,8 +111,10 @@ function kartaRobota(ctx) {
     stav);
   let sledovany = null;   // běh, na který se čeká – až doběhne, obrazovka se obnoví i s novým zápisem
   let casovac = null;
+  // jen tržby z Ekonomiky; motohodiny a snímek panelu jsou v Servisu → Panel (db/029)
+  const ekonomika = (s) => (s?.behy || []).filter((x) => (x.prikaz || 'ekonomika') === 'ekonomika');
   const vykresli = (s) => {
-    const b = s?.behy?.[0];
+    const b = ekonomika(s)[0];
     const casti = [];
     let tonina = 'info';
     if (s?.ukazka) casti.push('V ukázce robot k panelu nejde.');
@@ -136,12 +138,13 @@ function kartaRobota(ctx) {
     try {
       const s = await ctx.data.stavRobota();
       vykresli(s);
-      const b = s?.behy?.[0];
-      const bezi = ['ceka', 'bezi'].includes(b?.stav);
-      tlacitko.disabled = bezi || !s?.token || Boolean(s?.ukazka);
-      tlacitko.textContent = bezi ? '🤖 Robot pracuje…' : '🤖 Vyfotit panel a zapsat';
-      if (bezi) {
-        sledovany = b.id;
+      const b = ekonomika(s)[0];
+      const aktivni = (s?.behy || []).find((x) => ['ceka', 'bezi'].includes(x.stav));
+      const bezi = Boolean(aktivni) && (aktivni.prikaz || 'ekonomika') === 'ekonomika';
+      tlacitko.disabled = Boolean(aktivni) || !s?.token || Boolean(s?.ukazka);
+      tlacitko.textContent = bezi ? '🤖 Robot pracuje…' : aktivni ? '🤖 Robot dělá jiný příkaz…' : '🤖 Vyfotit panel a zapsat';
+      if (aktivni) {
+        if (bezi) sledovany = aktivni.id;
         casovac = setTimeout(nacti, 8000);
       } else if (sledovany && b?.id === sledovany) {
         sledovany = null;
@@ -156,7 +159,7 @@ function kartaRobota(ctx) {
   tlacitko.onclick = async () => {
     tlacitko.disabled = true;
     try {
-      await ctx.data.spustitRobota();
+      await ctx.data.spustitRobota('ekonomika');
       toast('Robot startuje – výsledek tu bude asi za 3 minuty.');
     } catch (e) {
       ctx.chyba(e);

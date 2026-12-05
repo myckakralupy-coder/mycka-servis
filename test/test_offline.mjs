@@ -15,7 +15,7 @@ localStorage.setItem('mycka.relace', JSON.stringify({ access_token: 't', refresh
 // Falešný server: tabulky v paměti, filtry se ignorují (testy hlídají práci s kopiemi, ne PostgREST).
 let signal = true;
 const tabulky = {
-  osoba: [{ id: JA, jmeno: 'Já', email: 'ja@test', role: 'zamestnanec', aktivni: true, heslo_zmeneno: true, opravneni: 'zelena' }],
+  osoba: [{ id: JA, jmeno: 'Já', email: 'ja@test', role: 'zamestnanec', aktivni: true, heslo_zmeneno: true, opravneni: 'zelena', upozorneni: ['firma', 'klub'] }],
   smena: [{ id: 's1', osoba_id: JA, den: '2026-11-30', zacatek: '08:00:00', konec: '16:00:00' },
     { id: 's2', osoba_id: JA, den: '2026-12-08', zacatek: '08:00:00', konec: '16:00:00' }],
   zaznam: [{ id: 'z1', plan_id: 'prasek', mista: ['box1'], datum: '2026-09-17', zapsano: '2026-09-17T12:00:00Z', fotky: [] }],
@@ -36,7 +36,12 @@ globalThis.fetch = async (adresa, moznosti = {}) => {
   const m = u.pathname.match(/^\/rest\/v1\/(?:rpc\/)?(\w+)/);
   if (!m) return odpoved({ message: 'neznámé' }, 404);
   if (u.pathname.includes('/rpc/')) return odpoved(m[1] === 'dochazka_akce' ? { id: 'd-server', osoba_id: JA } : null);
-  if (metoda === 'GET') return odpoved(structuredClone(tabulky[m[1]] || []));
+  if (metoda === 'GET') {
+    // výčet sloupců (select=id,jmeno) se dodrží, ať test pozná zapomenutý sloupec; jiné tvary vrátí celé řádky
+    const sel = u.searchParams.get('select');
+    const radky = structuredClone(tabulky[m[1]] || []);
+    return odpoved(sel && /^[\w,]+$/.test(sel) ? radky.map((r) => Object.fromEntries(sel.split(',').filter((k) => k in r).map((k) => [k, r[k]]))) : radky);
+  }
   if (metoda === 'POST') {
     const radky = [].concat(JSON.parse(moznosti.body));
     tabulky[m[1]] = [...(tabulky[m[1]] || []), ...radky];
@@ -60,6 +65,7 @@ const over = (popis, je, ma) => {
 
 await d.obnovit();
 over('přihlášený člověk', d.ja?.id, JA);
+over('po obnovení appka ví, co mu má chodit (přepínače upozornění se nevypnou)', d.ja?.upozorneni, ['firma', 'klub']);
 
 // 1) Se signálem se uloží široké kopie.
 await d.smeny('2026-11-16', '2026-12-31');

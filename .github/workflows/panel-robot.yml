@@ -1,13 +1,16 @@
-# Robot tržeb (Michal 4. 12. 2026): sám se přihlásí do M2Web (Talk2M) a na vzdálenou obrazovku panelu Ehrle,
-# otevře Ekonomiku (PIN), vyfotí TOTAL – záložky CASH CZK a CREDIT CARD – a pošle obrázky do schránky bota;
-# hned je přečte a zapíše do Tržby → Počítadla, fotky zůstanou v appce u zápisu (scripts/panel_robot.mjs).
-# Spouští ho databáze (db/026_robot_trzeb.sql) přes API workflow_dispatch: tlačítkem v appce (Tržby → Počítadla)
-# a vždy poslední den v měsíci ve 23:30 pražského času (pg_cron – na minutu přesně, GitHub plán by se zpožďoval).
-# Číslo běhu (beh) dostane od databáze a hlásí appce, jak to jde. Ručně jde pustit i tady (Run workflow);
+# Robot panelu myčky (scripts/panel_robot.mjs): sám se přihlásí do M2Web (Talk2M) a na vzdálenou obrazovku panelu
+# Ehrle a udělá jeden příkaz (prikaz):
+#   ekonomika  – otevře Ekonomiku (PIN), vyfotí TOTAL – záložky CASH CZK a CREDIT CARD – a pošle obrázky do schránky
+#                bota; hned je přečte a zapíše do Tržby → Počítadla, fotky zůstanou v appce u zápisu,
+#   motohodiny – hlavní menu → SERVICE → OPH, přečte motohodiny boxů 1–5 a databáze je zapíše i s fotkou obrazovky,
+#   snimek     – jen vyfotí, co panel zrovna ukazuje (nic nezmáčkne), a pošle to do appky (Servis → Panel myčky).
+# Spouští ho databáze (db/026, db/029) přes API workflow_dispatch: tlačítky v appce, ekonomiku vždy poslední den
+# v měsíci ve 23:30 a motohodiny každý večer ve 21:00 pražského času (pg_cron – na minutu přesně, GitHub plán by se
+# zpožďoval). Číslo běhu (beh) dostane od databáze a hlásí appce, jak to jde. Ručně jde pustit i tady (Run workflow);
 # duvod=zkouska jen ověří cestu po panelu: z aktuální stránky BACK do hlavního menu a zpět na SYSTEMS, bez Ekonomiky.
-# Potřebuje tajné údaje repozitáře PANEL_ROBOT (víceřádkový: ucet=, jmeno=, heslo=, vnc=, pin=) a PANEL_BOT_KLIC.
-# Repozitář je veřejný: výpis neobsahuje žádná čísla, hesla ani obrázky.
-name: Robot tržeb – screenshoty panelu
+# Potřebuje tajné údaje repozitáře PANEL_ROBOT (víceřádkový: ucet=, jmeno=, heslo=, vnc=, pin=, nepovinně pin_servis=)
+# a PANEL_BOT_KLIC. Repozitář je veřejný: výpis neobsahuje žádná čísla, hesla ani obrázky.
+name: Robot panelu – tržby, motohodiny, snímek
 
 on:
   workflow_dispatch:
@@ -18,9 +21,14 @@ on:
         default: ''
         type: string
       duvod:
-        description: 'rucne, konec_mesice, nebo zkouska (jen cesta do menu a zpět na SYSTEMS, Ekonomiku neotevře)'
+        description: 'rucne, konec_mesice, denne, nebo zkouska (jen cesta do menu a zpět na SYSTEMS, Ekonomiku neotevře)'
         required: false
         default: 'rucne'
+        type: string
+      prikaz:
+        description: 'ekonomika (tržby), motohodiny (SERVICE → OPH), nebo snimek (jen vyfotí panel)'
+        required: false
+        default: 'ekonomika'
         type: string
 
 permissions:
@@ -39,6 +47,7 @@ jobs:
       PANEL_BOT_KLIC: ${{ secrets.PANEL_BOT_KLIC }}
       PANEL_ROBOT_BEH: ${{ inputs.beh }}
       PANEL_ROBOT_DUVOD: ${{ inputs.duvod }}
+      PANEL_ROBOT_PRIKAZ: ${{ inputs.prikaz }}
       PANEL_ROBOT_ODKAZ: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +64,7 @@ jobs:
           npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.65.2 tesseract.js@7.0.0 sharp@0.34 @tesseract.js-data/eng@1.0.0
           npx playwright install --with-deps --only-shell chromium
 
-      - name: Vyfotit panel, poslat a přečíst
+      - name: Udělat příkaz na panelu, poslat a zapsat
         run: node scripts/panel_robot.mjs
 
       - name: Nahlásit pád do appky

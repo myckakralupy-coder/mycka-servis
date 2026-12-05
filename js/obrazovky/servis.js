@@ -12,18 +12,22 @@ import { nactiStavy } from './dnes.js';
 import { oznacHlaseniVidene } from './hlaseni.js';
 import { naplanovatServis, kdyDen, rozplanovatServis } from './kalendar.js';
 import { kartaZarizeni, tlacitkaZavady, vypnout, zapnout, mimoProvoz, zarizeniZavady, oknoOdstavky } from './odstavky.js';
+import { obrazovkaPanelu } from './panel.js';
 
 const ZALOZKY = [['reseni', 'K řešení'], ['zavady', 'Závady'], ['kniha', 'Kniha']];
+// Panel myčky (db/029): robot panelu – snímek obrazovky a motohodiny; jen správce
+const ZALOZKA_PANELU = ['panel', '📟 Panel'];
 
 export async function obrazovkaServis(ctx, zalozka = 'reseni') {
+  const zalozky = ctx.spravce ? [...ZALOZKY, ZALOZKA_PANELU] : ZALOZKY;
   // Plány jsou od 29. 11. součástí K řešení (jedna tabulka); stará adresa vede tam.
-  if (!ZALOZKY.some(([z]) => z === zalozka)) zalozka = 'reseni';
-  const obsah = await { reseni: kResenu, zavady, kniha }[zalozka](ctx);
+  if (!zalozky.some(([z]) => z === zalozka)) zalozka = 'reseni';
+  const obsah = zalozka === 'panel' ? obrazovkaPanelu(ctx) : await { reseni: kResenu, zavady, kniha }[zalozka](ctx);
   return h('div', null,
     hlavicka(ctx, 'Servis'),
     obrazovka(
       pruhUkazky(ctx),
-      h('nav', { class: 'zalozky' }, ZALOZKY.map(([z, text]) =>
+      h('nav', { class: 'zalozky' }, zalozky.map(([z, text]) =>
         h('a', { href: `#/servis/${z}`, class: z === zalozka ? 'aktivni' : '' }, text))),
       // Nahlížející jen čte, brigádník smí jen nahlásit závadu.
       ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginBottom: '14px' } },
@@ -89,13 +93,14 @@ function kartaMotohodin(ctx, odecty) {
   const rady = radyOdectu(odecty);
   const posledni = BOXY.map((b) => ({ b, o: (rady.get(b) || []).at(-1) })).filter((x) => x.o);
   const datum = posledni.map((x) => x.o.datum).sort().at(-1);
+  const robot = posledni.some((x) => x.o.datum === datum && x.o.robot);
   const denOdectu = posledniDenOdectu(ctx.dnes, dnyOdectu(ctx));
   const chybi = chybejiciOdecty(rady, ctx.dnes, dnyOdectu(ctx)).length > 0;
   return h('a', { class: 'karta karta-odkaz', href: '#/motohodiny' },
     h('div', { class: 'radek' },
       h('div', { class: 'hlavni' },
         h('h2', null, '⏱️ Motohodiny'),
-        h('p', { class: 'popis' }, datum ? `naposledy ${formatDatum(datum)}` : 'zatím žádný odečet',
+        h('p', { class: 'popis' }, datum ? `naposledy ${formatDatum(datum)}${robot ? ' · 🤖 z panelu (robot čte každý večer)' : ''}` : 'zatím žádný odečet',
           chybi ? h('span', { style: { color: 'var(--oranzova)', fontWeight: 600 } },
             denOdectu === ctx.dnes ? ' · dnes je den odečtu' : ` · ${odDne(denOdectu)} ještě chybí`) : null)),
       h('span', { class: 'tl svetle' }, 'Zapsat')),

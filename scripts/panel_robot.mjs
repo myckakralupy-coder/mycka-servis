@@ -1,5 +1,13 @@
-// Robot tržeb (Michal 4. 12. 2026): „skript, který se připojí přes dvojí přihlášení k panelu na myčce, klikne
-// na Ekonomiku, vyťuká PIN, udělá screenshot dvou tabů – hotové platby a kreditky –, vyčte čísla a zapíše“.
+// Robot panelu myčky – jeden robot s příkazy (PANEL_ROBOT_PRIKAZ, db/029):
+//   ekonomika  (Michal 4. 12. 2026): „skript, který se připojí přes dvojí přihlášení k panelu na myčce, klikne
+//              na Ekonomiku, vyťuká PIN, udělá screenshot dvou tabů – hotové platby a kreditky –, vyčte čísla a zapíše“,
+//   motohodiny (Michal 5. 12.): „stejný skript jako na vyčítání ekonomiky, ale na motohodiny na každý den večer – je to
+//              servis v hlavním menu a pak záložka OPH“: hlavní menu → SERVICE → OPH, přečte WASH BAY 1–5 dvakrát po sobě
+//              (obě čtení se musí shodnout), pošle čísla i fotku obrazovky do schránky a databáze je zapíše do motohodin,
+//   snimek     (Michal 5. 12.): „tlačítko zobrazit hlavní panel, abych viděl, že je vše OK“: jen vyfotí, co panel
+//              zrovna ukazuje – nic nezmáčkne.
+// Tlačítka SERVICE a OPH robot najde podle nápisu na právě vyfocené obrazovce (přečte ho a teprve pak klepne).
+// Když něco nevyjde, pošle do appky (jen správci) i obrázek obrazovky, kterou viděl.
 //
 // Cesta (ověřená 4. a 5. 12. v Michalově prohlížeči):
 //   M2Web (Talk2M: účet, jméno, heslo) → zařízení Ehrle_PL_CZ_K_Kralupy → Touchpanel = vzdálená obrazovka
@@ -12,8 +20,9 @@
 // počká v appce na kontrolu. Obrázky zůstanou v appce u zápisu.
 //
 // Bezpečnost panelu (je to řízení myčky):
-//   - kliká jen na BACK vpravo nahoře, SYSTEMS a ECONOMICS v hlavním menu, číslice PINu, „- TOTAL“, CASH CZK
-//     a CREDIT CARD; BACK zmáčkne jen tam, kde ho na právě vyfocené obrazovce našel a přečetl,
+//   - kliká jen na BACK vpravo nahoře, SYSTEMS, ECONOMICS a SERVICE v hlavním menu, číslice PINu, „- TOTAL“, CASH CZK,
+//     CREDIT CARD a záložku OPH; BACK, SERVICE a OPH zmáčkne jen tam, kde nápis na právě vyfocené obrazovce našel
+//     a přečetl; snímek panelu nezmáčkne nic,
 //   - panel může být na jakékoli stránce (Michal 5. 12.: „hlavní panel nemusí být v systému, ale na jiné stránce –
 //     skript by si to měl umět dát do hlavního menu, než bude spouštět ekonomiku“): do hlavního menu se dostane jen
 //     přes BACK (nejvýš 6×); stránku bez BACK (třeba hlášení na panelu) nechá být, nic nezmáčkne a skončí,
@@ -21,9 +30,9 @@
 //     čeká, dál nepokračuje,
 //   - PIN zadá jen tehdy, když panel ukazuje 3 zbývající pokusy, a nikdy ne znovu: když po PINu nenaskočí Ekonomika,
 //     vrátí se BACK a skončí chybou – panel se kvůli robotovi nikdy nezamkne,
-//   - na konci – i po chybě – vždycky opustí Ekonomiku: BACK do hlavního menu a pak SYSTEMS (Michal 5. 12.: „je nutný
-//     vždy hlavně opustit ekonomiku zpět aspoň do menu, lépe na hlavní panel – system“). Když se to nepovede,
-//     napíše to do appky, ať se na panel někdo podívá.
+//   - na konci – i po chybě – vždycky opustí Ekonomiku i SERVICE: BACK do hlavního menu a pak SYSTEMS (Michal 5. 12.:
+//     „je nutný vždy hlavně opustit ekonomiku zpět aspoň do menu, lépe na hlavní panel – system“). Když se to
+//     nepovede, napíše to do appky, ať se na panel někdo podívá.
 //
 // Spouští ho databáze přes GitHub Actions (.github/workflows/panel-robot.yml, db/026_robot_trzeb.sql): tlačítkem
 // v appce (Tržby → Počítadla) a vždy poslední den v měsíci ve 23:30 pražského času (Michal 4. 12.: „zápis vždy poslední
@@ -35,6 +44,7 @@
 //                       heslo=…  (Talk2M Password)
 //                       vnc=…    (heslo VNC, druhé přihlášení)
 //                       pin=…    (PIN Ekonomiky, 4 číslice)
+//                       pin_servis=… (nepovinné: PIN pro SERVICE, kdyby ho panel chtěl; bez něj robot PIN nezadá)
 //   PANEL_BOT_KLIC  – klíč bota ze Správy → Nastavení → 🤖 Bot tržeb (už nastavený kvůli čtení)
 //   npm install --no-save playwright@1.65.2 tesseract.js@7.0.0 sharp@0.34 @tesseract.js-data/eng@1.0.0
 //   npx playwright install --with-deps --only-shell chromium
@@ -75,18 +85,23 @@ export const OBLASTI = {
   cash: { left: 280, top: 190, width: 140, height: 32 },        // „CASH CZK“ (zelená, když je vybraná)
   karta: { left: 860, top: 190, width: 146, height: 32 },       // „CREDIT CARD“
   lista: { left: 0, top: 6, width: 1280, height: 44 },          // horní lišta stránek: tlačítka (a v ní BACK)
+  obsah: { left: 0, top: 90, width: 1280, height: 480 },        // SERVICE → OPH: řádky WASH BAY 1–5 s motohodinami
+  cela: { left: 0, top: 0, width: 1280, height: 800 },          // celá obrazovka (hledání tlačítka SERVICE v menu)
 };
+const BOXY = ['box1', 'box2', 'box3', 'box4', 'box5'];
+export const PRIKAZY = ['ekonomika', 'motohodiny', 'snimek'];
 
 export class ChybaRobota extends Error {}
 
-/** Údaje z tajného údaje PANEL_ROBOT: řádky „klíč=hodnota“ (nebo „klíč: hodnota“), klíče i česky. */
-export function udajeRobota(text) {
+/** Údaje z tajného údaje PANEL_ROBOT: řádky „klíč=hodnota“ (nebo „klíč: hodnota“), klíče i česky. PIN Ekonomiky jen pro ni. */
+export function udajeRobota(text, { pin = true } = {}) {
   const klice = {
     ucet: 'ucet', 'účet': 'ucet', account: 'ucet',
     jmeno: 'jmeno', 'jméno': 'jmeno', username: 'jmeno', uzivatel: 'jmeno', 'uživatel': 'jmeno',
     heslo: 'heslo', password: 'heslo',
     vnc: 'vnc', heslo_vnc: 'vnc', vnc_heslo: 'vnc',
     pin: 'pin',
+    pin_servis: 'pin_servis', pin_service: 'pin_servis', servis_pin: 'pin_servis',
   };
   const u = {};
   for (const radek of String(text || '').split(/\r?\n/)) {
@@ -95,9 +110,10 @@ export function udajeRobota(text) {
     if (k && m[2] && !u[k]) u[k] = m[2];
   }
   const nazvy = { ucet: 'ucet (Talk2M Account)', jmeno: 'jmeno (Username)', heslo: 'heslo (Password)', vnc: 'vnc (heslo VNC)', pin: 'pin (PIN Ekonomiky)' };
-  const chybi = Object.keys(nazvy).filter((k) => !u[k]);
+  const chybi = Object.keys(nazvy).filter((k) => !u[k] && (k !== 'pin' || pin));
   if (chybi.length) throw new ChybaRobota(`V tajném údaji PANEL_ROBOT chybí: ${chybi.map((k) => nazvy[k]).join(', ')}.`);
-  if (!/^\d{4}$/.test(u.pin)) throw new ChybaRobota('PIN v tajném údaji PANEL_ROBOT musí mít přesně 4 číslice.');
+  if ((pin || u.pin) && !/^\d{4}$/.test(u.pin)) throw new ChybaRobota('PIN v tajném údaji PANEL_ROBOT musí mít přesně 4 číslice.');
+  if (u.pin_servis && !/^\d{4,8}$/.test(u.pin_servis)) throw new ChybaRobota('pin_servis v tajném údaji PANEL_ROBOT musí být jen číslice (4–8).');
   return u;
 }
 
@@ -134,7 +150,8 @@ export async function hlas(stav, zprava) {
 
 /**
  * Která obrazovka panelu to je, podle textů na známých místech (a jestli robot v horní liště našel BACK – texty.zpet):
- * menu (hlavní menu), pin, ekonomika, systemy (SYSTEMS, kterákoli záložka), stranka (jiná stránka s BACK), nebo jina.
+ * menu (hlavní menu), pin, ekonomika, systemy (SYSTEMS, kterákoli záložka), servis (SERVICE, kterákoli záložka),
+ * stranka (jiná stránka s BACK), nebo jina.
  */
 export function druhObrazovky(texty) {
   const t = (k) => String(texty[k] || '').toUpperCase().replace(/\s+/g, ' ');
@@ -143,14 +160,15 @@ export function druhObrazovky(texty) {
   if (/TOTAL/.test(t('total')) && (/CASH/.test(t('cash')) || /CRED|CARD/.test(t('karta')))) return 'ekonomika';
   if (!zpet && /ECONOM/.test(t('ekonomika')) && /SYSTEM/.test(t('systemy'))) return 'menu';
   if (zpet && /\bSYS\b/.test(t('titulek'))) return 'systemy';
+  if (zpet && /\bSER(V|VI|VIS|VICE)?\b/.test(t('titulek'))) return 'servis';
   if (zpet) return 'stranka';
   return 'jina';
 }
 
 /** Jak robot obrazovky jmenuje ve výpisu (z panelu do výpisu nejde žádný text kromě nápisů tlačítek). */
-const NAZVY = { menu: 'hlavní menu', pin: 'zadávání PINu', ekonomika: 'Ekonomika', systemy: 'SYSTEMS', stranka: 'jiná stránka', jina: 'neznámá obrazovka' };
+const NAZVY = { menu: 'hlavní menu', pin: 'zadávání PINu', ekonomika: 'Ekonomika', systemy: 'SYSTEMS', servis: 'SERVICE', stranka: 'jiná stránka', jina: 'neznámá obrazovka' };
 /** Obrazovky, ze kterých se robot umí dostat do hlavního menu (všechny mají BACK, menu je cíl). */
-export const ZNAME = ['menu', 'pin', 'ekonomika', 'systemy', 'stranka'];
+export const ZNAME = ['menu', 'pin', 'ekonomika', 'systemy', 'servis', 'stranka'];
 /** Varování do appky, když robot panel nedostal zpátky do menu ani na SYSTEMS. */
 export const ZKONTROLUJ = 'Pozor: robot nedostal panel zpátky do menu – podívej se na panel (M2Web), jestli nezůstal v Ekonomice.';
 
@@ -181,6 +199,12 @@ async function otevriEkonomiku(panel, s, pin, log) {
   }
   if (s.druh === 'ekonomika') return s;
   if (s.druh !== 'pin') throw new ChybaRobota('Po ECONOMICS se neukázal PIN ani Ekonomika – robot končí.');
+  return zadejPin(panel, s, pin, ['ekonomika'], log,
+    'Po PINu nenaskočila Ekonomika – PIN asi nesedí. Robot ho znovu nezkouší; oprav PIN v tajném údaji PANEL_ROBOT.');
+}
+
+/** PIN jen při 3 zbývajících pokusech a jen jednou – panel se kvůli robotovi nikdy nezamkne. */
+async function zadejPin(panel, s, pin, cile, log, chybaPinu) {
   const pokusy = String(await panel.pokusy(s.png) || '').trim();
   if (pokusy !== '3') {
     throw new ChybaRobota(`Panel hlásí ${pokusy ? `${pokusy} zbývající pokusy` : 'neznámý počet pokusů'} na PIN – robot PIN nezadá, aby se panel nezamkl. `
@@ -190,8 +214,8 @@ async function otevriEkonomiku(panel, s, pin, log) {
     await panel.klikni(BODY.klavesy[c]);
     await panel.cekej(450);
   }
-  s = await panel.cekejNa(['ekonomika'], 20000);
-  if (s.druh !== 'ekonomika') throw new ChybaRobota('Po PINu nenaskočila Ekonomika – PIN asi nesedí. Robot ho znovu nezkouší; oprav PIN v tajném údaji PANEL_ROBOT.');
+  s = await panel.cekejNa(cile, 20000);
+  if (!cile.includes(s.druh)) throw new ChybaRobota(chybaPinu);
   log('PIN přijat.');
   return s;
 }
@@ -279,6 +303,129 @@ export async function zkusCestu(panel, { log = () => {} } = {}) {
   return kde;
 }
 
+// ---------- Motohodiny: hlavní menu → SERVICE → OPH (Michal 5. 12.) ----------
+
+/**
+ * Motohodiny z řádků obrazovky OPH („WASH BAY 1   2572 h“): { box1: 2572, … }. Řádek bez čitelného čísla boxu se vezme
+ * podle pořadí shora, jen když je takových řádků přesně pět (Tesseract občas přečte „BAY 1“ jako „BAY l“).
+ */
+export function motohodinyZRadku(radky) {
+  const out = {};
+  const bezCisla = [];
+  for (const r of [...(radky || [])].sort((a, b) => (a.y ?? 0) - (b.y ?? 0))) {
+    const t = String(r.text || '').replace(/[|]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!/BAY|WASH/i.test(t)) continue;
+    const m = /BAY\s*([1-5])(?![0-9])\D*?(\d{1,3}(?:[ .,]\d{3})+|\d{1,7})(?:[.,]\d{1,2})?\s*h\b/i.exec(t)
+      || /BAY\s*([1-5])(?![0-9])\D*?(\d{2,7})(?:[.,]\d{1,2})?\s*$/i.exec(t);
+    if (m) {
+      const box = `box${m[1]}`;
+      if (!(box in out)) out[box] = Number(m[2].replace(/[ .,]/g, ''));
+      continue;
+    }
+    const c = /(?:BAY|WASH)\D*?(\d{2,7})(?:[.,]\d{1,2})?\s*h\b/i.exec(t.replace(/BAY\s*\S/i, 'BAY '));
+    bezCisla.push(c ? Number(c[1]) : null);
+  }
+  const radkuCelkem = Object.keys(out).length + bezCisla.length;
+  if (radkuCelkem === 5 && Object.keys(out).length < 5) {
+    // pořadí shora: chybějící boxy doplní řádky bez čitelného čísla boxu (jen když sedí počet)
+    const volne = BOXY.filter((b) => !(b in out));
+    if (volne.length === bezCisla.length) volne.forEach((b, i) => { if (Number.isFinite(bezCisla[i])) out[b] = bezCisla[i]; });
+  }
+  return Object.fromEntries(BOXY.filter((b) => Number.isFinite(out[b])).map((b) => [b, out[b]]));
+}
+
+/** Z hlavního menu do SERVICE: tlačítko robot najde podle nápisu na právě vyfocené obrazovce, jinam neklepne. */
+async function otevriServis(panel, s, pinServis, log) {
+  const bod = await panel.najdi(s.png, /^SERVI(CE|S)?$/i);
+  if (!bod) throw new ChybaRobota('V hlavním menu jsem nenašel tlačítko SERVICE – robot nic nezmáčkl.');
+  log('Panel: hlavní menu → SERVICE.');
+  await panel.klikni(bod);
+  s = await panel.cekejNaZmenu(s, ['servis', 'pin', 'stranka'], 15000);
+  if (s.druh === 'menu') {   // klepnutí se ztratilo
+    log('Panel pořád ukazuje hlavní menu – klepnu na SERVICE ještě jednou.');
+    await panel.klikni(bod);
+    s = await panel.cekejNaZmenu(s, ['servis', 'pin', 'stranka'], 15000);
+  }
+  if (s.druh === 'pin') {
+    if (!pinServis) {
+      throw new ChybaRobota('SERVICE chce PIN a robot ho nezná – nic nezadal. Když má motohodiny číst robot, doplň do tajného údaje '
+        + 'PANEL_ROBOT řádek pin_servis=… (nebo je zapisujte ručně jako dřív).');
+    }
+    s = await zadejPin(panel, s, pinServis, ['servis', 'stranka'], log,
+      'Po PINu nenaskočil SERVICE – pin_servis asi nesedí. Robot ho znovu nezkouší; oprav ho v tajném údaji PANEL_ROBOT.');
+  }
+  if (s.druh !== 'servis' && s.druh !== 'stranka') throw new ChybaRobota('Po SERVICE nenaskočila stránka servisu – robot končí.');
+  return s;
+}
+
+/** Na stránce SERVICE: záložka OPH (najde ji v horní liště podle nápisu) a dvě shodná čtení motohodin po sobě. */
+async function prectiOph(panel, s, log) {
+  const bod = await panel.najdiVListe(s.png, /^OPH$/i);
+  if (!bod) throw new ChybaRobota('Na stránce SERVICE jsem v horní liště nenašel záložku OPH – robot dál nic nemačká.');
+  log('SERVICE → OPH.');
+  await panel.klikni(bod);
+  const po = await panel.cekejNaZmenu(s, ['servis', 'stranka'], 15000);
+  if (po.zmena === false) {   // horní lišta se do 15 s nezměnila – klepnutí se asi ztratilo
+    log('Záložka OPH se nepřepnula – klepnu ještě jednou.');
+    await panel.klikni(bod);
+  }
+  const v = await panel.cekejNaMotohodiny(25000);
+  if (!v || !Object.keys(v.hodnoty).length) throw new ChybaRobota('Na záložce OPH jsem motohodiny nepřečetl (dvě čtení po sobě se neshodla).');
+  log(`OPH ✓ přečteno ${Object.keys(v.hodnoty).length} z 5 boxů.`);
+  return v;
+}
+
+/**
+ * Motohodiny (prikaz=motohodiny): z jakékoli stránky BACK do hlavního menu, SERVICE, OPH, přečíst – a vždycky zpátky
+ * do menu a na SYSTEMS. Vrací { hodnoty: { box1: … }, png (obrazovka OPH), varovani }. `panel` umí navíc:
+ *   najdi(png, re) → [x, y] | null          (nápis kdekoli na obrazovce, třeba SERVICE v hlavním menu)
+ *   najdiVListe(png, re) → [x, y] | null    (tlačítko v horní liště podle nápisu, třeba OPH)
+ *   cekejNaMotohodiny(ms) → { hodnoty, png } | null   (dvě čtení po sobě, platí jen shodná čísla)
+ *   posledniSnimek() → png                  (co robot viděl naposledy – při chybě jde do appky)
+ */
+export async function projdiServis(panel, { pinServis = null, log = () => {} } = {}) {
+  let s = await panel.cekejNa(ZNAME, 40000);
+  if (s.druh === 'jina') {
+    const e = new ChybaRobota('Panel neukazuje žádnou stránku, kterou robot zná, ani tlačítko BACK (třeba hlášení na panelu) – robot nic nezmáčkl.');
+    e.obrazovka = s.png;
+    throw e;
+  }
+  log(`Panel ukazuje: ${NAZVY[s.druh]}.`);
+  let v;
+  try {
+    if (s.druh !== 'servis') {
+      s = await doMenu(panel, s, { log });
+      s = await otevriServis(panel, s, pinServis, log);
+    }
+    v = await prectiOph(panel, s, log);
+  } catch (e) {
+    e.obrazovka = panel.posledniSnimek?.() || null;   // co robot viděl, než panel vrátil na SYSTEMS
+    const kde = await nechNaSystemech(panel, { log });
+    if (!kde) e.message = `${e.message} ${ZKONTROLUJ}`;
+    throw e;
+  }
+  const kde = await nechNaSystemech(panel, { log });
+  return { hodnoty: v.hodnoty, png: v.png, varovani: kde ? null : ZKONTROLUJ };
+}
+
+/** Snímek panelu (prikaz=snimek): jen vyfotí, co panel ukazuje (počká, až se načte), nic nezmáčkne. */
+export async function snimekPanelu(panel, { log = () => {} } = {}) {
+  const s = await panel.cekejNa(ZNAME, 20000);
+  log(`Panel ukazuje: ${NAZVY[s.druh] || NAZVY.jina} – vyfoceno, nic nezmáčknuto.`);
+  return { png: s.png, druh: s.druh };
+}
+
+/** Shrnutí motohodin pro appku z odpovědi databáze ({ ulozeno: ['box1', …], preskoceno: { box3: 'proč' } }). */
+export function zpravaMotohodin(v) {
+  const ulozeno = Array.isArray(v?.ulozeno) ? v.ulozeno : [];
+  const preskoceno = Object.entries(v?.preskoceno || {});
+  const jmeno = (b) => `Box ${String(b).replace('box', '')}`;
+  if (ulozeno.length === 5) return 'Motohodiny všech 5 boxů zapsané i s fotkou obrazovky OPH.';
+  const casti = [ulozeno.length ? `Zapsáno ${ulozeno.length} z 5 boxů.` : 'Motohodiny se nezapsaly.'];
+  for (const [b, proc] of preskoceno) casti.push(`${jmeno(b)}: ${proc}.`);
+  return casti.join(' ');
+}
+
 // ---------- Skutečný panel: Playwright + Tesseract ----------
 
 export async function ocr() {
@@ -293,6 +440,9 @@ export async function ocr() {
   await text.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -:', user_defined_dpi: '300' });
   const cisla = await createWorker('eng', 1, volby);
   await cisla.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789', user_defined_dpi: '300' });
+  // volné čtení (nápisy kdekoli na obrazovce, řádky motohodin): bez omezení znaků, rozložení stránky podle úlohy
+  const volne = await createWorker('eng', 1, volby);
+  await volne.setParameters({ user_defined_dpi: '300' });
 
   // Výřez → černé písmo na bílém (práh Otsu; písmo je to, čeho je méně – světlé na tmavém i tmavé na zeleném)
   const vyrez = async (png, o) => {
@@ -324,10 +474,25 @@ export async function ocr() {
   const prectiOblast = async (png, o, worker = text) => (await worker.recognize(await vyrez(png, o))).data.text.trim();
   const precti = (png, nazev, worker = text) => prectiOblast(png, OBLASTI[nazev], worker);
 
-  // BACK v horní liště: lišta je černá s tlačítky, tlačítko = souvislý pruh sloupců, které skoro celé nejsou černé.
-  // Každé tlačítko rozumné šířky (zprava, BACK bývá vpravo) robot přečte; vrátí střed toho s nápisem BACK.
+  // Světlé písmo (bílé a světle šedé nápisy panelu) jako černé na bílém, 2× zvětšené – pro hledání nápisů a čtení řádků
+  const MERITKO = 2;
+  const maska = async (png, o, prah) => {
+    const { data: px, info } = await sharp(png).extract(o).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const ven = Buffer.alloc(px.length);
+    for (let i = 0; i < px.length; i += 1) ven[i] = px[i] > prah ? 0 : 255;
+    return sharp(ven, { raw: { width: info.width, height: info.height, channels: 1 } })
+      .resize({ width: info.width * MERITKO, kernel: 'lanczos3' })
+      .extend({ top: 16, bottom: 16, left: 16, right: 16, background: { r: 255, g: 255, b: 255 } }).png().toBuffer();
+  };
+  const prectiMaskou = async (png, o, prah = 170) => {
+    await volne.setParameters({ tessedit_pageseg_mode: '7' });
+    return (await volne.recognize(await maska(png, o, prah))).data.text.trim();
+  };
+
+  // Tlačítko v horní liště podle nápisu: lišta je černá s tlačítky, tlačítko = souvislý pruh sloupců, které skoro celé
+  // nejsou černé. Každé tlačítko rozumné šířky (zprava, BACK bývá vpravo) robot přečte; vrátí střed toho s nápisem.
   // Na SYSTEMS i v Ekonomice je BACK v x 1019–1104, na PINu 986–1069 (5. 12.); hlavní menu lištu nemá.
-  const najdiZpet = async (png) => {
+  const najdiVListe = async (png, re) => {
     const o = OBLASTI.lista;
     const { data: px, info } = await sharp(png).extract(o).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const plne = [];
@@ -345,11 +510,65 @@ export async function ocr() {
     }
     for (const [a, b] of tlacitka.reverse()) {
       if (b - a < 40 || b - a > 260) continue;
-      if (/\bBACK\b/i.test(await prectiOblast(png, { left: o.left + a, top: o.top, width: b - a, height: o.height }))) {
+      const oblast = { left: o.left + a, top: o.top, width: b - a, height: o.height };
+      const cisty = (t) => String(t || '').trim().replace(/^[\s-]+|[\s-]+$/g, '');
+      // vybraná záložka svítí zeleně – tam práh Otsu bere černé okraje lišty za písmo, proto ještě maskou světlého písma
+      if (re.test(cisty(await prectiOblast(png, oblast))) || re.test(cisty(await prectiMaskou(png, oblast)))) {
         return [o.left + Math.round((a + b) / 2), o.top + Math.round(o.height / 2)];
       }
     }
     return null;
+  };
+  const najdiZpet = (png) => najdiVListe(png, /\bBACK\b/i);
+
+  const naPanel = (b, o) => ({ x0: o.left + (b.x0 - 16) / MERITKO, y0: o.top + (b.y0 - 16) / MERITKO, x1: o.left + (b.x1 - 16) / MERITKO, y1: o.top + (b.y1 - 16) / MERITKO });
+  // Řádky a slova s polohou na panelu (psm 11 = roztroušené nápisy, psm 6 = blok řádků)
+  const radky = async (png, o, prah, psm) => {
+    await volne.setParameters({ tessedit_pageseg_mode: psm });
+    const r = await volne.recognize(await maska(png, o, prah), {}, { blocks: true, text: true });
+    const out = [];
+    for (const b of r.data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+      out.push({ text: l.text.trim(), ...naPanel(l.bbox, o), y: o.top + ((l.bbox.y0 + l.bbox.y1) / 2 - 16) / MERITKO,
+        slova: (l.words || []).map((w) => ({ text: w.text.trim(), conf: w.confidence, ...naPanel(w.bbox, o) })) });
+    }
+    return out;
+  };
+  /** Nápis kdekoli v oblasti (třeba SERVICE v hlavním menu): střed nejjistějšího slova, které sedí na `re`. */
+  const najdiSlovo = async (png, re, o = OBLASTI.cela) => {
+    for (const prah of [170, 120]) {
+      const slova = (await radky(png, o, prah, '11')).flatMap((r) => r.slova).filter((w) => re.test(w.text.replace(/[^A-Za-z0-9]/g, '')));
+      const w = slova.sort((a, b) => b.conf - a.conf)[0];
+      if (w) return [Math.round((w.x0 + w.x1) / 2), Math.round((w.y0 + w.y1) / 2)];
+    }
+    return null;
+  };
+  /**
+   * Motohodiny ze stránky OPH: řádky „WASH BAY n … NNNN h“ (několik prahů jasu, než jsou všechny boxy), každé číslo
+   * ještě jednou jiným čtením (výřez s Otsuovým prahem) – platí jen čísla, na kterých se obě čtení shodnou.
+   */
+  const motohodiny = async (png) => {
+    let nalezeno = {};
+    let radkyBoxu = [];
+    for (const prah of [170, 120, 90]) {
+      const r = await radky(png, OBLASTI.obsah, prah, '6');
+      const h = motohodinyZRadku(r);
+      if (Object.keys(h).length > Object.keys(nalezeno).length) { nalezeno = h; radkyBoxu = r; }
+      if (Object.keys(h).length === 5) break;
+    }
+    const hodnoty = {};
+    for (const [box, mth] of Object.entries(nalezeno)) {
+      // slovo s číslem v řádku toho boxu → výřez kolem něj → přečíst znovu
+      const radek = radkyBoxu.find((x) => motohodinyZRadku([x])[box] === mth) || null;
+      const slovo = radek?.slova.find((w) => w.text.replace(/\D/g, '') === String(mth) || w.text.replace(/[^0-9]/g, '').startsWith(String(mth)));
+      if (!slovo) continue;
+      const o = { left: Math.max(0, Math.floor(slovo.x0) - 6), top: Math.max(0, Math.floor(slovo.y0) - 6) };
+      o.width = Math.min(SIRKA - o.left, Math.ceil(slovo.x1 - slovo.x0) + 12);
+      o.height = Math.min(VYSKA - o.top, Math.ceil(slovo.y1 - slovo.y0) + 12);
+      // písmena povolená (za číslem bývá „h“), platí první číslo – jiná cesta než maska, ať se chyby nesčítají
+      const znovu = Number((/\d{1,7}/.exec((await prectiOblast(png, o, text)).replace(/\s+/g, '')) || [])[0]);
+      if (znovu === mth) hodnoty[box] = mth;
+    }
+    return hodnoty;
   };
 
   let posledniTexty = {};
@@ -385,9 +604,9 @@ export async function ocr() {
     return x.equals(y);
   };
   return {
-    rozpoznej, druh, najdiZpet, lista, stejnaLista, pokusy: (png) => precti(png, 'pokusy', cisla), zelena, stejne,
+    rozpoznej, druh, najdiZpet, najdiVListe, najdiSlovo, motohodiny, lista, stejnaLista, pokusy: (png) => precti(png, 'pokusy', cisla), zelena, stejne,
     texty: () => posledniTexty,
-    konec: async () => { await text.terminate(); await cisla.terminate(); },
+    konec: async () => { await text.terminate(); await cisla.terminate(); await volne.terminate(); },
   };
 }
 
@@ -475,10 +694,33 @@ async function pripojPanel(u, log) {
  * Panel pro projdiPanel nad snímky obrazovky – bez prohlížeče, ať jde vyzkoušet i na uložených snímcích:
  *   snimek() → png 1280 × 800, klepni(x, y) v pixelech panelu, cekej(ms), ctecka = await ocr().
  */
-export function vytvorPanel({ snimek, klepni, cekej, ctecka, log = () => {} }) {
+export function vytvorPanel({ snimek: vyfot, klepni, cekej, ctecka, log = () => {} }) {
+  let naposledy = null;   // poslední snímek obrazovky, na který se robot díval (při chybě jde do appky)
+  const snimek = async () => (naposledy = await vyfot());
   return {
     cekej,
     klikni: ([x, y]) => klepni(x, y),
+    posledniSnimek: () => naposledy,
+    najdi: (png, re) => ctecka.najdiSlovo(png, re),
+    najdiVListe: (png, re) => ctecka.najdiVListe(png, re),
+    // Dvě čtení motohodin po sobě z různých snímků (panel mezitím dokreslí): platí jen čísla, na kterých se shodnou.
+    async cekejNaMotohodiny(ms) {
+      const konec = Date.now() + ms;
+      let predtim = null;
+      let nejlepsi = null;
+      do {
+        await cekej(1500);
+        const png = await snimek();
+        const hodnoty = await ctecka.motohodiny(png);
+        if (predtim) {
+          const shoda = Object.fromEntries(Object.entries(hodnoty).filter(([b, v]) => predtim[b] === v));
+          if (Object.keys(shoda).length === 5) return { hodnoty: shoda, png };
+          if (Object.keys(shoda).length > Object.keys(nejlepsi?.hodnoty || {}).length) nejlepsi = { hodnoty: shoda, png };
+        }
+        predtim = hodnoty;
+      } while (Date.now() < konec);
+      return nejlepsi;
+    },
     async cekejNa(druhy, ms) {
       const konec = Date.now() + ms;
       let posledni = { druh: 'jina', png: null, zpet: null };
@@ -509,7 +751,7 @@ export function vytvorPanel({ snimek, klepni, cekej, ctecka, log = () => {} }) {
         posledni = { ...(await ctecka.rozpoznej(png)), png };
         if (druhy.includes(posledni.druh)) return posledni;
       } while (Date.now() < konec);
-      if (!zmena) return { ...(await ctecka.rozpoznej(png)), png };
+      if (!zmena) return { ...(await ctecka.rozpoznej(png)), png, zmena: false };
       log(`Čekal jsem na ${druhy.join('/')}, panel ukazuje ${posledni.druh} – nápisy: ${JSON.stringify(ctecka.texty())}`);
       return posledni;
     },
@@ -543,18 +785,45 @@ async function posliDoSchranky(obrazky, cas) {
   if (!r.ok) throw new ChybaRobota(`Schránka bota obrázky nepřijala (${d.message || `HTTP ${r.status}`}).`);
 }
 
-/** Kontrola před instalací prohlížeče: údaje, čas (konec měsíce až po půlnoci nemá smysl). Vrací chybu nebo null. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * Snímek, motohodiny nebo co robot viděl při chybě do schránky panel-bot (s číslem běhu z appky). Obrázky jako JPEG,
+ * motohodiny jako JSON. Vrací odpověď schránky (u motohodin co databáze zapsala).
+ */
+async function posliRobotovi(akce, obrazky, pole = {}) {
+  const klic = klicBota();
+  const beh = process.env.PANEL_ROBOT_BEH || '';
+  if (!klic) throw new ChybaRobota('Chybí klíč bota (tajný údaj PANEL_BOT_KLIC).');
+  if (!UUID.test(beh)) throw new ChybaRobota('Robot nemá číslo běhu z appky – výsledek nemá kam poslat. Spusť ho z appky.');
+  const sharp = (await import('sharp')).default;
+  const telo = new FormData();
+  telo.append('akce', akce);
+  telo.append('beh', beh);
+  for (const [k, v] of Object.entries(pole)) telo.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+  for (const [i, png] of obrazky.entries()) {
+    telo.append('obrazek', new Blob([await sharp(png).jpeg({ quality: 85 }).toBuffer()], { type: 'image/jpeg' }), `panel-${i + 1}.jpg`);
+  }
+  const r = await fetch(ADRESA, { method: 'POST', headers: { Authorization: `Bearer ${klic}` }, body: telo });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ChybaRobota(`Schránka robota ${akce === 'snimek' ? 'snímek' : 'výsledek'} nepřijala (${d.message || `HTTP ${r.status}`}).`);
+  return d;
+}
+
+/** Kontrola před instalací prohlížeče: příkaz, údaje, čas (konec měsíce až po půlnoci nemá smysl). Vrací chybu nebo null. */
 export function priprava(env = process.env, ted = new Date()) {
-  if ((env.PANEL_ROBOT_DUVOD || 'rucne') === 'konec_mesice' && !jePosledniDen(ted)) {
+  const prikaz = env.PANEL_ROBOT_PRIKAZ || 'ekonomika';
+  if (!PRIKAZY.includes(prikaz)) return `Robot neumí příkaz „${String(prikaz).slice(0, 30)}“.`;
+  if (prikaz === 'ekonomika' && (env.PANEL_ROBOT_DUVOD || 'rucne') === 'konec_mesice' && !jePosledniDen(ted)) {
     return 'GitHub robota spustil až po půlnoci – zápis konce měsíce nevyšel. Udělej ho tlačítkem v Počítadlech (počítadlo Rok to dorovná).';
   }
   if (!env.PANEL_ROBOT) return 'Robot nemá přihlašovací údaje: na GitHubu chybí tajný údaj PANEL_ROBOT.';
   try {
-    udajeRobota(env.PANEL_ROBOT);
+    udajeRobota(env.PANEL_ROBOT, { pin: prikaz === 'ekonomika' });
   } catch (e) {
     return e.message;
   }
   if (!klicBota()) return 'Na GitHubu chybí klíč bota (tajný údaj PANEL_BOT_KLIC).';
+  if (prikaz !== 'ekonomika' && !UUID.test(env.PANEL_ROBOT_BEH || '')) return 'Snímek a motohodiny jdou spustit jen z appky (Servis → Panel myčky).';
   return null;
 }
 
@@ -567,12 +836,51 @@ export function zpravaPoCteni(vysledky) {
   return 'Vyfoceno, ale čísla se nepřečetla – fotky jsou v Počítadlech, přečti je v telefonu jedním klepnutím.';
 }
 
+/** Snímek panelu do appky: připojit, vyfotit, poslat. Nic nezmáčkne. */
+async function prikazSnimek(u) {
+  await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');
+  const { panel, zavri } = await pripojPanel(u, console.log);
+  let s;
+  try {
+    s = await snimekPanelu(panel, { log: console.log });
+  } finally {
+    await zavri();
+  }
+  await posliRobotovi('snimek', [s.png]);
+  console.log('Snímek poslaný do appky ✓');
+  await hlas('hotovo', `Snímek panelu je v appce (panel ukazoval ${NAZVY[s.druh] || NAZVY.jina}).`);
+}
+
+/** Motohodiny: SERVICE → OPH, přečíst, poslat (zapíše databáze), panel zpátky na SYSTEMS. */
+async function prikazMotohodiny(u) {
+  await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');
+  const { panel, zavri } = await pripojPanel(u, console.log);
+  let v;
+  try {
+    await hlas('bezi', 'Panel je otevřený – jdu do SERVICE → OPH…');
+    v = await projdiServis(panel, { pinServis: u.pin_servis || null, log: console.log });
+  } catch (e) {
+    if (e.obrazovka) await posliRobotovi('diagnostika', [e.obrazovka]).catch((x) => console.log(`Obrázek chyby se neposlal (${x.message}).`));
+    throw e;
+  } finally {
+    await zavri();
+  }
+  if (v.varovani) console.log(`::warning::${v.varovani}`);
+  const d = await posliRobotovi('motohodiny', [v.png], { hodnoty: v.hodnoty });
+  const zprava = zpravaMotohodin(d);
+  console.log(`Motohodiny: zapsáno ${(d.ulozeno || []).length} z 5 boxů.`);
+  await hlas((d.ulozeno || []).length ? 'hotovo' : 'chyba', v.varovani ? `${zprava} ${v.varovani}` : zprava);
+}
+
 async function hlavni() {
   const chyba = priprava();
   if (chyba) throw new ChybaRobota(chyba);
-  const u = udajeRobota(process.env.PANEL_ROBOT);
+  const prikaz = process.env.PANEL_ROBOT_PRIKAZ || 'ekonomika';
+  const u = udajeRobota(process.env.PANEL_ROBOT, { pin: prikaz === 'ekonomika' });
   // GitHub tajné údaje skrývá, víceřádkové ale až po řádcích – pro jistotu každou hodnotu zvlášť
   if (process.env.GITHUB_ACTIONS) for (const v of Object.values(u)) console.log(`::add-mask::${v}`);
+  if (prikaz === 'snimek') { console.log('Robot panelu: snímek obrazovky.'); return prikazSnimek(u); }
+  if (prikaz === 'motohodiny') { console.log('Robot panelu: motohodiny (SERVICE → OPH).'); return prikazMotohodiny(u); }
   const duvod = process.env.PANEL_ROBOT_DUVOD || 'rucne';
   console.log(`Robot tržeb: ${{ konec_mesice: 'konec měsíce', zkouska: 'zkouška cesty do menu a zpět na SYSTEMS (bez Ekonomiky)' }[duvod] || 'spuštěno ručně'}.`);
   await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');

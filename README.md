@@ -25,7 +25,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `027_vyplaty_zalohy.sql` (výplata pro každého: vlastní sazba a docházka od začátku minulého měsíce; zálohy s datem;
   vyplaceno za celé výplatní období najednou),
   `028_odstavky_cas.sql` (odstávka s časem: vypnout za chvíli – naplánovaně až 7 dní dopředu – a na jak dlouho, pak je
-  zařízení samo zase v provozu; důvod a konec jde upravit i po vypnutí; bez překryvu u jednoho zařízení)
+  zařízení samo zase v provozu; důvod a konec jde upravit i po vypnutí; bez překryvu u jednoho zařízení),
+  `029_velin.sql` (velín: robot panelu s příkazy – snímek panelu a motohodiny každý večer ve 21:00; platby z A5 po dnech
+  – vysavače kartou; druhy karet ve flotilách – flotila, QR kód, zdarma; posyp „Není třeba sypat“)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -35,9 +37,10 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
-- `scripts/panel_robot.mjs` + `.github/workflows/panel-robot.yml` – robot tržeb: přihlásí se do M2Web a na vzdálenou
-  obrazovku panelu, otevře Ekonomiku a pošle screenshoty do schránky bota (viz Bot tržeb). Spouští ho databáze tlačítkem
-  v appce a poslední den v měsíci ve 23:30. Potřebuje tajný údaj `PANEL_ROBOT` a v appce GitHub token.
+- `scripts/panel_robot.mjs` + `.github/workflows/panel-robot.yml` – robot panelu: přihlásí se do M2Web a na vzdálenou
+  obrazovku panelu a udělá příkaz – Ekonomika (tržby do Počítadel), motohodiny (SERVICE → OPH), snímek obrazovky
+  (viz Bot tržeb a Velín). Spouští ho databáze tlačítky v appce, Ekonomiku poslední den v měsíci ve 23:30 a motohodiny
+  každý večer ve 21:00. Potřebuje tajný údaj `PANEL_ROBOT` a v appce GitHub token.
 - `scripts/pocasi.py`, `scripts/navstevnost.py`, `scripts/provoz_pocasi.py` + `.github/workflows/data.yml` – každou hodinu
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
@@ -101,6 +104,35 @@ jednou, když první běh nedopadl). Token GitHubu (fine-grained, jen mycka-serv
 ve Správě → Nastavení → 🤖 Bot tržeb; uloží se do Vaultu a zpátky se neukáže. Robot hlásí průběh (`robot_stav`
 s klíčem bota) a appka ho ukazuje u tlačítka.
 
+## Velín: servis, web a Klub dohromady
+
+Servisní aplikace je velín (Michal 5. 12. 2026: „WEB, klub a servis by měly být co nejvíc provázané, ať se data neposílají
+napřeskáčku sem tam a něco nevypadne“). Všechno o provozu se řídí a sbíhá v servisní databázi; server webu
+(`api.myckakralupy.cz`, repozitář mycka-api) je brána ven – A5, kamery, e-maily, oznámení do telefonů, web a aplikace
+Klub. Mezi nimi vedou jen tři cesty:
+
+1. **databáze → web: události** hned po změně (odstávky, úkoly a závady, připomínky ze zápisníku, opravy docházky) –
+   jeden endpoint `/api/servis/udalost` (`db/004`),
+2. **web → databáze: hlášení a upozornění** od zákazníků a z webu (`nahlasit_zavadu`, `upozornit`),
+3. **data z A5**: databáze si každý den ve 20:00 (a tlačítkem Stáhnout teď ve Flotilách) řekne serveru o souhrn
+   a server pošle všechno najednou jednou funkcí `flotily_z_a5`: útratu karet s osobním číslem po měsících a od verze
+   serveru 1.38 i platby po dnech a zařízeních (`a5_den`: platební karta zvlášť od karet a QR kódů s osobním číslem).
+
+Panel myčky má jednoho robota s příkazy (`robot_beh.prikaz`) a jednu schránku (`panel-bot`): Ekonomika (tržby,
+Tržby → Počítadla), motohodiny a snímek obrazovky (Servis → 📟 Panel, jen správce). Další příkazy přibudou stejnou cestou:
+nový příkaz v `robot_beh`, větev v `scripts/panel_robot.mjs` a tlačítko v Servis → Panel.
+
+**Servis → 📟 Panel** (`js/obrazovky/panel.js`): „📺 Zobrazit panel teď“ – robot se přihlásí a jen vyfotí, co panel
+ukazuje (nic nezmáčkne), snímek je tam do 2 minut; „⏱️ Motohodiny z panelu“ – každý večer ve 21:00 (vypnout jde tamtéž,
+když první pokus nevyjde, zkusí to ve 21:15 znovu) a tlačítkem Přečíst teď. Robot jde z jakékoli stránky přes BACK
+do hlavního menu → SERVICE → záložka OPH (obě tlačítka najde podle nápisu na obrazovce), přečte WASH BAY 1–5 dvakrát
+po sobě z různých snímků (platí jen shodná čísla, každé ještě jednou jiným čtením) a vrátí panel na SYSTEMS. Databáze
+(`robot_motohodiny`) zapíše jen to, co sedí jako v appce (ne míň než minule, ne víc než 24 mth za den), ruční dnešní
+odečet nepřepíše a k odečtu přidá fotku obrazovky OPH. Kdyby SERVICE chtěl PIN, robot žádný nezadá a ohlásí to
+(PIN pro SERVICE jde doplnit do `PANEL_ROBOT` jako `pin_servis=…`). Když něco nevyjde, pošle do appky i obrázek
+obrazovky, kterou viděl (jen správce, drží se u posledních 10 běhů). Večerní odečet robota stačí na den odečtu – ráno
+se nikdo nemusí ptát (karta „Zapsat motohodiny“ se ukáže, jen když robot nečetl).
+
 ## Flotily (kdo zaplatil a kdo dluží)
 
 Tržby → Flotily ukazuje firmy z A5 (firma = jméno osoby, auto = příjmení), jejich útratu po měsících a platby z účtu Fio.
@@ -113,6 +145,14 @@ Měsíc je zaplacený, když přišla platba s variabilním symbolem faktury za 
 je po splatnosti (21 dní po konci měsíce) dluh. Firmy mimo fakturovanou skupinu (kredit, vouchery) se nefakturují, jde to
 přepnout; překlepy v názvu firmy v A5 jdou sloučit. Když A5 nedovolí serveru číst osoby, firmy jsou z exportu karet
 z A5Web (`flotily_import`).
+
+Druhy karet (Michal 5. 12., `db/029`): **flotila** (firma, dlužníci a čekající jsou jen mezi firmami), **QR kód**
+(soukromá osoba – neproplacené zvlášť v sekci QR kódy, platby z banky se k nim přiřazují stejně) a **zdarma**
+(zaměstnanci a benefity – nikdy dluh, jen kolik umyli po měsících; platby z banky se k nim nepárují). Bez ručního
+nastavení podle skupiny v A5 (benefit / zdarma → zdarma), jinak flotila; mění se u firmy výběrem. Karta, o které A5 nic
+neřeklo (neznámá, jen osobní číslo), jde pojmenovat a zařadit (třeba „ČENĚK Kralupy“ → zdarma); A5 ruční jméno
+nepřepíše. V Tržbách je karta **Platby z A5 po měsících** (vysavače kartou, flotily, QR kódy, zdarma) a ve výčetce
+měsíce nabídka „Převzít“ pro Vysavače kartami a Flotily (flotily i QR kódy; zdarma se do tržby nepočítá).
 
 ## Bankovní účet Fio
 

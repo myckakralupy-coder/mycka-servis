@@ -31,7 +31,7 @@ export async function obrazovkaMotohodiny(ctx) {
     return h('div', { class: 'pole' },
       h('div', { class: 'radek', style: { marginBottom: '6px' } },
         h('label', { class: 'hlavni', style: { fontWeight: 700, fontSize: '1.1rem' } }, ctx.misto(b)),
-        h('span', { class: 'tlumene', style: { fontSize: '.9rem' } }, posl ? `minule ${posl.mth} (${formatDatum(posl.datum)})` : 'zatím bez odečtu')),
+        h('span', { class: 'tlumene', style: { fontSize: '.9rem' } }, posl ? `minule ${posl.mth} (${formatDatum(posl.datum)}${posl.robot ? ', 🤖 z panelu' : ''})` : 'zatím bez odečtu')),
       vstup, hlaska);
   });
 
@@ -85,7 +85,9 @@ export async function obrazovkaMotohodiny(ctx) {
     hlavicka(ctx, 'Motohodiny', { pod: `odečet ${nazevDne(datum)} ${formatDatum(datum)}`, zpet: true }),
     obrazovka(
       pruhUkazky(ctx),
-      h('div', { class: 'pruh info' }, 'ℹ️', h('div', null, 'Opiš počítadlo motohodin (OPH) na panelu každého boxu. Celé číslo, bez desetin.')),
+      h('div', { class: 'pruh info' }, 'ℹ️', h('div', null, [...rady.values()].some((r) => r.some((o) => o.robot && o.datum >= pridejDny(ctx.dnes, -3)))
+        ? 'Motohodiny čte každý večer ve 21:00 z panelu robot (🤖, i s fotkou obrazovky OPH). Ručně je opiš, jen když chybí: počítadlo motohodin (OPH) na panelu každého boxu, celé číslo, bez desetin.'
+        : 'Opiš počítadlo motohodin (OPH) na panelu každého boxu. Celé číslo, bez desetin.')),
       h('section', { class: 'karta' }, radkyBoxu,
         h('div', { class: 'pole motohodiny-fotky' },
           h('div', { class: 'label' }, '📷 Fotka displeje s motohodinami (nepovinné)'),
@@ -119,7 +121,10 @@ function tabulkaHistorie(ctx, rady, fotkyKDatu) {
         h('thead', null, h('tr', null, h('th', null, ''), data.map((d) => h('th', { class: 'cislo' }, formatDatum(d))))),
         h('tbody', null, BOXY.map((b) => h('tr', null,
           h('td', null, ctx.misto(b)),
-          data.map((d) => h('td', { class: 'cislo' }, (rady.get(b) || []).find((o) => o.datum === d)?.mth ?? '–')))),
+          data.map((d) => {
+            const o = (rady.get(b) || []).find((x) => x.datum === d);
+            return h('td', { class: 'cislo', title: o?.robot ? 'Přečetl robot z panelu' : null }, o ? `${o.mth}${o.robot ? ' 🤖' : ''}` : '–');
+          }))),
         h('tr', null, h('td', null, 'Fotky'), data.map((d) => {
           const cesty = fotkyKDatu(d);
           return h('td', { class: 'cislo' }, cesty.length ? h('button', {

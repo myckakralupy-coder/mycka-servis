@@ -3,7 +3,10 @@
 // že se z jakékoli stránky dostane do hlavního menu jen přes BACK, Ekonomiku vždycky opustí (i po chybě) a nechá
 // panel na SYSTEMS, a že pozná obrazovky podle textů, jaké z nich Tesseract skutečně přečetl (4. a 5. 12. 2026, M2Web).
 // Použití: node test/test_robot.mjs
-import { BODY, ZKONTROLUJ, udajeRobota, jePosledniDen, priprava, zpravaPoCteni, druhObrazovky, projdiPanel, zkusCestu, ChybaRobota } from '../scripts/panel_robot.mjs';
+import {
+  BODY, ZKONTROLUJ, udajeRobota, jePosledniDen, priprava, zpravaPoCteni, druhObrazovky, projdiPanel, zkusCestu, ChybaRobota,
+  projdiServis, snimekPanelu, motohodinyZRadku, zpravaMotohodin,
+} from '../scripts/panel_robot.mjs';
 
 let ok = 0;
 const chyby = [];
@@ -70,9 +73,16 @@ const STRANKY = {
   nastaveni: { druh: 'stranka', zpet: [1040, 30], nahoru: 'menu' },   // třeba SETTINGS
   detail: { druh: 'stranka', zpet: [1050, 26], nahoru: 'nastaveni' }, // o úroveň hloub
   hlaseni: { druh: 'jina', zpet: null },                              // hlášení bez BACK
+  servis: { druh: 'servis', zpet: ZPET_LISTA, nahoru: 'menu' },       // SERVICE (záložky v liště, mezi nimi OPH)
+  pinServis: { druh: 'pin', zpet: [1028, 28], nahoru: 'menu' },       // kdyby SERVICE chtěl PIN
 };
+const SERVIS_BOD = [867, 64];   // kde robot v menu najde nápis SERVICE (jinak se tam neklepe)
+const OPH_BOD = [623, 28];      // záložka OPH v liště stránky SERVICE (5. 12., Michalův snímek)
 const vsechnyKliky = [];
-function falesnyPanel({ start = 'systemy', pokusy = '3', pin = '4821', poEkonomice = 'pin', zalozkyFunguji = true, ztratit = {}, zasekle = [], poSystemech = 'systemy' } = {}) {
+function falesnyPanel({
+  start = 'systemy', pokusy = '3', pin = '4821', poEkonomice = 'pin', zalozkyFunguji = true, ztratit = {}, zasekle = [], poSystemech = 'systemy',
+  servisVMenu = true, poServisu = 'servis', pinServisu = '5555', ophVListe = true, motohodiny = { box1: 2572, box2: 3319, box3: 3307, box4: 2714, box5: 2516 },
+} = {}) {
   const s = { obrazovka: start, zadano: '', pokusy, zalozka: null, kliky: [], zamceno: false };
   const ztracene = { ...ztratit };
   vsechnyKliky.push(s.kliky);
@@ -80,6 +90,8 @@ function falesnyPanel({ start = 'systemy', pokusy = '3', pin = '4821', poEkonomi
   const jmeno = (bod) => {
     const j = JSON.stringify(bod);
     if (STRANKY[s.obrazovka].zpet && j === JSON.stringify(STRANKY[s.obrazovka].zpet)) return 'zpet';
+    if (j === JSON.stringify(SERVIS_BOD)) return 'servis';
+    if (j === JSON.stringify(OPH_BOD)) return 'oph';
     for (const [k, v] of Object.entries(BODY)) {
       if (k === 'klavesy') { for (const [c, b] of Object.entries(v)) if (JSON.stringify(b) === j) return c; } else if (k !== 'zpet' && JSON.stringify(v) === j) return k;
     }
@@ -92,6 +104,10 @@ function falesnyPanel({ start = 'systemy', pokusy = '3', pin = '4821', poEkonomi
     async cekejNaZmenu() { return ted(); },
     async pokusy() { return s.pokusy; },
     async snimekZalozky() { return zalozkyFunguji && s.obrazovka === 'ekonomika' ? `png:${s.zalozka}` : null; },
+    posledniSnimek: () => `png:${s.obrazovka}`,
+    async najdi(png, re) { return s.obrazovka === 'menu' && servisVMenu && re.test('SERVICE') ? SERVIS_BOD : null; },
+    async najdiVListe(png, re) { return s.obrazovka === 'servis' && ophVListe && re.test('OPH') ? OPH_BOD : null; },
+    async cekejNaMotohodiny() { return s.obrazovka === 'servis' && s.zalozka === 'oph' && motohodiny ? { hodnoty: motohodiny, png: 'png:oph' } : null; },
     async klikni(bod) {
       const k = jmeno(bod);
       s.kliky.push(k);
@@ -99,7 +115,17 @@ function falesnyPanel({ start = 'systemy', pokusy = '3', pin = '4821', poEkonomi
       const o = s.obrazovka;
       if (k === 'zpet') { if (!zasekle.includes(o)) s.obrazovka = STRANKY[o].nahoru; } else if (o === 'menu' && k === 'ekonomika') s.obrazovka = poEkonomice;
       else if (o === 'menu' && k === 'systemy') s.obrazovka = poSystemech;
-      else if (o === 'pin' && /^\d$/.test(k)) {
+      else if (o === 'menu' && k === 'servis') { s.obrazovka = poServisu; s.zalozka = null; } else if (o === 'servis' && k === 'oph') s.zalozka = 'oph';
+      else if (o === 'pinServis' && /^\d$/.test(k)) {
+        s.zadano += k;
+        if (s.zadano.length === pinServisu.length) {
+          if (s.zadano === pinServisu) { s.obrazovka = 'servis'; s.pokusy = '3'; } else {
+            s.pokusy = String(Number(s.pokusy) - 1);
+            if (s.pokusy === '0') s.zamceno = true;
+          }
+          s.zadano = '';
+        }
+      } else if (o === 'pin' && /^\d$/.test(k)) {
         s.zadano += k;
         if (s.zadano.length === 4) {
           if (s.zadano === pin) { s.obrazovka = 'ekonomika'; s.pokusy = '3'; s.zalozka = 'cash'; } else {
@@ -219,7 +245,98 @@ p = falesnyPanel({ start: 'hlaseni' });
 z = await zkus(p);
 over('zkouška na stránce bez BACK: nic nezmáčkne', [Boolean(z.chyba?.includes('nic nezmáčkl')), p.s.kliky], [true, []]);
 
-const povolene = new Set(['ekonomika', 'systemy', 'zpet', 'total', 'cash', 'karta', ...'0123456789']);
+// ---------- Motohodiny: hlavní menu → SERVICE → OPH (prikaz=motohodiny) ----------
+const servisem = async (p, volby = {}) => {
+  const log = [];
+  try {
+    const v = await projdiServis(p, { log: (t) => log.push(t), ...volby });
+    return { hodnoty: v.hodnoty, png: v.png, varovani: v.varovani, chyba: null, obrazovka: null, log };
+  } catch (e) { return { hodnoty: null, chyba: e instanceof ChybaRobota ? e.message : `jiná chyba: ${e.message}`, obrazovka: e.obrazovka ?? null, log }; }
+};
+const PET = { box1: 2572, box2: 3319, box3: 3307, box4: 2714, box5: 2516 };
+p = falesnyPanel();
+r = await servisem(p);
+over('motohodiny ze SYSTEMS: BACK, SERVICE, OPH, přečíst, BACK, SYSTEMS', [r.hodnoty, r.png, r.varovani, p.s.kliky, p.s.obrazovka],
+  [PET, 'png:oph', null, ['zpet', 'servis', 'oph', 'zpet', 'systemy'], 'systemy']);
+p = falesnyPanel({ start: 'menu' });
+r = await servisem(p);
+over('motohodiny z hlavního menu: rovnou SERVICE', p.s.kliky, ['servis', 'oph', 'zpet', 'systemy']);
+p = falesnyPanel({ start: 'servis' });
+r = await servisem(p);
+over('panel už je v SERVICE: jen OPH a zpátky', [r.hodnoty, p.s.kliky], [PET, ['oph', 'zpet', 'systemy']]);
+p = falesnyPanel({ start: 'detail' });
+r = await servisem(p);
+over('motohodiny z hloubky: 2× BACK, pak SERVICE', p.s.kliky, ['zpet', 'zpet', 'servis', 'oph', 'zpet', 'systemy']);
+p = falesnyPanel({ start: 'ekonomika' });
+r = await servisem(p);
+over('panel nechaný v Ekonomice: BACK, pak SERVICE (Ekonomiku nefotí)', [r.hodnoty, p.s.kliky], [PET, ['zpet', 'servis', 'oph', 'zpet', 'systemy']]);
+p = falesnyPanel({ servisVMenu: false });
+r = await servisem(p);
+over('SERVICE v menu není: nic dalšího nezmáčkne, vrátí panel na SYSTEMS a pošle obrázek menu',
+  [Boolean(r.chyba?.includes('nenašel tlačítko SERVICE')), p.s.kliky, p.s.obrazovka, r.obrazovka], [true, ['zpet', 'systemy'], 'systemy', 'png:menu']);
+p = falesnyPanel({ ophVListe: false });
+r = await servisem(p);
+over('OPH v liště není: BACK, SYSTEMS a chyba', [Boolean(r.chyba?.includes('nenašel záložku OPH')), p.s.kliky, p.s.obrazovka, r.obrazovka],
+  [true, ['zpet', 'servis', 'zpet', 'systemy'], 'systemy', 'png:servis']);
+p = falesnyPanel({ motohodiny: null });
+r = await servisem(p);
+over('čtení se neshodla: nic nezapíše, panel zpátky na SYSTEMS', [Boolean(r.chyba?.includes('nepřečetl')), p.s.kliky.slice(-2), p.s.obrazovka], [true, ['zpet', 'systemy'], 'systemy']);
+p = falesnyPanel({ poServisu: 'pinServis' });
+r = await servisem(p);
+over('SERVICE chce PIN a robot ho nemá: žádné číslo nezadá, BACK a SYSTEMS',
+  [Boolean(r.chyba?.includes('SERVICE chce PIN')), p.s.kliky.filter((k) => /^\d$/.test(k)).length, p.s.kliky.slice(-2), p.s.pokusy, p.s.obrazovka],
+  [true, 0, ['zpet', 'systemy'], '3', 'systemy']);
+p = falesnyPanel({ poServisu: 'pinServis' });
+r = await servisem(p, { pinServis: '5555' });
+over('SERVICE s PINem z tajného údaje: zadá ho jednou a přečte motohodiny', [r.hodnoty, p.s.kliky], [PET, ['zpet', 'servis', '5', '5', '5', '5', 'oph', 'zpet', 'systemy']]);
+p = falesnyPanel({ poServisu: 'pinServis' });
+r = await servisem(p, { pinServis: '1234' });
+over('špatný pin_servis: jeden pokus, nikdy znovu, panel na SYSTEMS', [Boolean(r.chyba?.includes('pin_servis asi nesedí')), p.s.pokusy, p.s.zamceno, p.s.obrazovka], [true, '2', false, 'systemy']);
+p = falesnyPanel({ poServisu: 'pinServis', pokusy: '2' });
+r = await servisem(p, { pinServis: '5555' });
+over('PIN servisu při 2 zbývajících pokusech nezadá', [Boolean(r.chyba?.includes('robot PIN nezadá')), p.s.kliky.filter((k) => /^\d$/.test(k)).length], [true, 0]);
+p = falesnyPanel({ start: 'hlaseni' });
+r = await servisem(p);
+over('motohodiny na stránce bez BACK: nic nezmáčkne, obrázek pro appku', [Boolean(r.chyba?.includes('nic nezmáčkl')), p.s.kliky, r.obrazovka], [true, [], 'png:hlaseni']);
+p = falesnyPanel({ zasekle: ['servis'] });
+r = await servisem(p);
+over('ze SERVICE nejde odejít: motohodiny jsou, ale s upozorněním', [r.hodnoty, r.varovani], [PET, ZKONTROLUJ]);
+
+// Snímek (prikaz=snimek): nic nezmáčkne, ať je panel kdekoli
+for (const start of ['systemy', 'menu', 'ekonomika', 'hlaseni']) {
+  p = falesnyPanel({ start });
+  const v = await snimekPanelu(p);
+  over(`snímek na ${start}: jen fotka, žádné klepnutí`, [v.png, p.s.kliky], [`png:${start}`, []]);
+}
+
+// Čtení řádků OPH (texty, jaké vrací Tesseract)
+const radky = (...t) => t.map((text, y) => ({ text, y }));
+over('řádky OPH', motohodinyZRadku(radky('WASH BAY 1 2572 h', 'WASH BAY 2 3319 h', 'WASH BAY 3 3307 h', 'WASH BAY 4 2714 h', 'WASH BAY 5 2516 h')), PET);
+over('řádky OPH: oddělovač tisíců, svislá čára, h hned za číslem', motohodinyZRadku(radky('WASH BAY 1 | 2 572 h', 'WASH BAY2 3319h', 'WASH BAY 3 3,307 h')),
+  { box1: 2572, box2: 3319, box3: 3307 });
+over('řádky OPH: „BAY l“ podle pořadí, když je řádků přesně 5', motohodinyZRadku(radky('WASH BAY l 2572 h', 'WASH BAY 2 3319 h', 'WASH BAY 3 3307 h', 'WASH BAY 4 2714 h', 'WASH BAY 5 2516 h')), PET);
+over('řádky OPH: bez čísla boxu a jen 4 řádky → nehádá', motohodinyZRadku(radky('WASH BAY l 2572 h', 'WASH BAY 2 3319 h', 'WASH BAY 3 3307 h', 'WASH BAY 4 2714 h')),
+  { box2: 3319, box3: 3307, box4: 2714 });
+over('řádky OPH: cizí čísla na stránce se nepočítají', motohodinyZRadku(radky('SERVICE INTERVAL 150 h', 'OPERATING HOURS', 'WASH BAY 1 2572 h')), { box1: 2572 });
+over('řádky OPH: desetinné motohodiny jen celé', motohodinyZRadku(radky('WASH BAY 1 2572.5 h')), { box1: 2572 });
+over('zpráva: všech 5', zpravaMotohodin({ ulozeno: ['box1', 'box2', 'box3', 'box4', 'box5'], preskoceno: {} }), 'Motohodiny všech 5 boxů zapsané i s fotkou obrazovky OPH.');
+over('zpráva: 4 z 5 a proč', zpravaMotohodin({ ulozeno: ['box1', 'box2', 'box4', 'box5'], preskoceno: { box3: 'dnes už zapsal člověk' } }), 'Zapsáno 4 z 5 boxů. Box 3: dnes už zapsal člověk.');
+over('zpráva: nic', zpravaMotohodin({ ulozeno: [], preskoceno: { box1: 'nepřečteno' } }), 'Motohodiny se nezapsaly. Box 1: nepřečteno.');
+
+// Údaje a příprava pro další příkazy
+over('motohodiny a snímek nepotřebují PIN Ekonomiky', udajeRobota('ucet=a\njmeno=b\nheslo=c\nvnc=d', { pin: false }), { ucet: 'a', jmeno: 'b', heslo: 'c', vnc: 'd' });
+over('pin_servis nepovinně', udajeRobota('ucet=a\njmeno=b\nheslo=c\nvnc=d\npin=1234\npin_servis=987654').pin_servis, '987654');
+over('pin_servis jen číslice', chyba(() => udajeRobota('ucet=a\njmeno=b\nheslo=c\nvnc=d\npin=1234\npin servis=12ab')), 'pin_servis v tajném údaji PANEL_ROBOT musí být jen číslice (4–8).');
+process.env.PANEL_BOT_KLIC = 'mkb_' + 'a'.repeat(64);
+const BEH = '11111111-2222-4333-8444-555555555555';
+over('příprava: motohodiny bez PINu Ekonomiky', priprava({ PANEL_ROBOT: 'ucet=a\njmeno=b\nheslo=c\nvnc=d', PANEL_ROBOT_PRIKAZ: 'motohodiny', PANEL_ROBOT_BEH: BEH }), null);
+over('příprava: snímek jen z appky (s číslem běhu)', priprava({ PANEL_ROBOT: UDAJE, PANEL_ROBOT_PRIKAZ: 'snimek' }), 'Snímek a motohodiny jdou spustit jen z appky (Servis → Panel myčky).');
+over('příprava: neznámý příkaz', priprava({ PANEL_ROBOT: UDAJE, PANEL_ROBOT_PRIKAZ: 'smaz' }), 'Robot neumí příkaz „smaz“.');
+over('příprava: motohodiny po půlnoci klidně (konec měsíce se týká jen Ekonomiky)', priprava({ PANEL_ROBOT: UDAJE, PANEL_ROBOT_PRIKAZ: 'motohodiny', PANEL_ROBOT_DUVOD: 'konec_mesice', PANEL_ROBOT_BEH: BEH }, new Date('2027-01-01T00:20:00+01:00')), null);
+process.env.PANEL_BOT_KLIC = '';
+over('SERVICE (nápis SER v liště)', druhObrazovky({ ekonomika: '', systemy: '', titulek: 'SER', passcode: '', total: '- GEN', cash: '', karta: '', zpet: 'BACK' }), 'servis');
+
+const povolene = new Set(['ekonomika', 'systemy', 'servis', 'oph', 'zpet', 'total', 'cash', 'karta', ...'0123456789']);
 over('ve všech průchodech kliká jen na povolená místa (BACK jen tam, kde je)', vsechnyKliky.flat().filter((k) => !povolene.has(k)), []);
 over('ve výpisu nejsou žádné texty z panelu, jen názvy kroků', r.log.every((t) => !/png:|\d{3,}/.test(t)), true);
 

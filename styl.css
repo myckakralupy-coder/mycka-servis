@@ -569,6 +569,11 @@ body { background: linear-gradient(180deg, #eef0f4 0, var(--bg) 320px); backgrou
 .posyp-dnes li { background: rgba(255, 255, 255, .7); border-radius: 999px; padding: 3px 10px; font-weight: 600; }
 .posyp-dnes .posyp-dnes-nadpis { background: none; padding-left: 0; color: #276749; }
 .tl.text.posyp-zrusit { margin-top: 6px; min-height: 34px; font-size: .86rem; color: #276749; padding: 0; }
+/* „Není třeba sypat“ (Michal 5. 12.): méně výrazné než Posypáno, ať se netiskne omylem */
+.karta.posyp .tl.posyp-ne { margin-top: 8px; min-height: 46px; background: rgba(255, 255, 255, .75); color: #7c3a06; box-shadow: inset 0 0 0 1.5px #f2b56b; }
+.karta.posyp .tl.posyp-ne:hover { background: #fff; }
+.zaclona .tl.text.posyp-ne { margin-top: 10px; min-height: 44px; color: var(--text2); }
+.karta.posyp.nesypat.hotovo .razitko-posyp { border-color: #4b7a5f; color: #4b7a5f; }
 .posyp-hlavicka { padding: 1px 8px; border-radius: 999px; background: #fff; color: var(--znacka); font-weight: 800; font-size: .8rem; }
 .posyp-hlavicka.hotovo { background: rgba(255, 255, 255, .22); color: #fff; font-weight: 700; }
 /* Padá sníh – odhrnout (modrá, ať se nesplete s posypem); hotovo je zelené jako posyp */
@@ -1182,6 +1187,18 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-panel-grok .tlacitka { margin: 6px 0 4px; }
 .trzby-panel-prevzit { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: var(--modra-bg); color: #1e3a8a; font-size: .86rem; }
 .trzby-panel-prevzit .tl { flex: none; min-height: 38px; }
+.trzby-panel-prevzit.trzby-a5-prevzit { background: #eef6ff; }
+/* Platby z A5 po měsících (Tržby, db/029) */
+.trzby-a5-tabulka { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.trzby-a5-tabulka th, .trzby-a5-tabulka td { padding: 6px 4px; border-top: 1px solid var(--cara); text-align: right; white-space: nowrap; }
+.trzby-a5-tabulka thead th { border-top: 0; font-size: .74rem; color: var(--text2); font-weight: 700; white-space: normal; vertical-align: bottom; }
+.trzby-a5-tabulka tbody th { text-align: left; font-weight: 700; }
+.trzby-a5-tabulka tbody th a { color: inherit; }
+.trzby-a5-tabulka tbody th small { display: block; color: var(--text2); font-weight: 500; font-size: .72rem; }
+.trzby-a5-tabulka thead th:first-child { text-align: left; }
+.trzby-a5-tabulka td:last-child { color: var(--text2); }
+.trzby-a5-tabulka tr.bezi td { color: var(--text2); }
+.trzby-a5 > p.vedlejsi { color: var(--text2); font-size: .84rem; margin: 8px 0 0; }
 
 /* ---------- Fotky displeje a počítadel s návodem ---------- */
 .fotky-s-navodem { margin-top: 6px; }
@@ -1415,6 +1432,17 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .flotily-nastaveni label { display: grid; gap: 4px; font-weight: 600; font-size: .9rem; }
 .flotily-nastaveni small { color: var(--text2); font-weight: 400; }
 @media (max-width: 420px) { .flotily-souhrn { grid-template-columns: 1fr 1fr; } .flotily-souhrn > div:last-child { grid-column: span 2; } }
+/* QR kódy a karty zdarma pod souhrnem firem (db/029): odkaz na jejich sekci */
+.flotily-druhy-souhrn { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 8px; }
+.flotily-druhy-souhrn a { display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border-radius: 12px; background: #eef0f3; color: inherit; text-decoration: none; min-width: 0; }
+.flotily-druhy-souhrn a.cervene { background: var(--cervena-bg); }
+.flotily-druhy-souhrn a.oranzove { background: var(--oranzova-bg); }
+.flotily-druhy-souhrn span { font-size: .8rem; color: var(--text2); font-weight: 600; }
+.flotily-druhy-souhrn b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.flotily-druhy-souhrn small { font-size: .76rem; color: var(--text2); }
+.flotily-druh, .flotily-nezname { scroll-margin-top: 70px; }
+.flotily-pojmenovat { display: flex; flex-direction: column; gap: 10px; }
+.flotily-pojmenovat label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: .9rem; }
 
 /* ---------- Hledání v celé appce (Michal 2. 12.) ---------- */
 .hledat-tl { text-decoration: none; color: var(--text); }
@@ -1635,3 +1663,19 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   .vyplaty-vsech > .seznam { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
   .vyplaty-vsech > .seznam > li, .vyplaty-vsech > .seznam > li:first-child { border-top: 1px solid var(--cara); padding: 12px 0; }
 }
+
+/* ---------- Servis → Panel: robot panelu (snímek, motohodiny, příkazy; db/029) ---------- */
+.panel-velin .karta h2 { margin-bottom: 6px; }
+.panel-snimek .foto-nahled { display: block; }
+.panel-snimek .foto-nahled a { display: block; }
+.panel-snimek .foto-nahled img { width: 100%; height: auto; max-height: none; aspect-ratio: 1280 / 800; object-fit: contain; background: #000; border-radius: 10px; }
+.panel-velin .tlacitka { margin: 10px 0; }
+.panel-velin .web-stav { margin: 8px 0 0; }
+.panel-motohodiny .prepinac { margin: 8px 0 4px; }
+.panel-motohodiny .stitky { margin-top: 8px; }
+.panel-behy-seznam li { padding: 8px 0; border-top: 1px solid var(--cara); }
+.panel-behy-seznam li:first-child { border-top: 0; }
+.panel-behy-seznam .foto-nahled img { max-height: 120px; }
+.panel-behy-seznam .nazev { font-weight: 700; }
+.panel-behy-seznam .vedlejsi { color: var(--text2); font-size: .86rem; margin-top: 2px; }
+.panel-velin p.tlumene { font-size: .86rem; margin: 6px 0 0; }

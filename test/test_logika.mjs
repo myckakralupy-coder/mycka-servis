@@ -389,7 +389,7 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('VEN: platba bez VS pokryje říjen (po slevě)', st('ven'), ['2026-10:zaplaceno']);
   over('vouchery se nefakturují', [f('vouchery').stav, f('vouchery').jmeno], ['nefakturuje', 'Vouchery']);
   over('dlužníci a součty', [s.dluznici.map((x) => x.klic), s.dluh, s.cekaji.map((x) => x.klic), s.ceka], [['kredaz'], 140, ['synthos kralupy'], 900]);
-  over('neznámé osoby', s.nezname, { osob: 1, utrata: 300 });
+  over('neznámé osoby', [s.nezname.osob, s.nezname.utrata, s.nezname.karty], [1, 300, [{ osobni: 'X9', karta: null, utrata: 300, mesice: { '2026-10': 300 } }]]);
   over('nepřiřazené: nejdřív s VS faktury, „není od flotily“ ne', s.neprirazene.map((p) => p.id), [6, 7]);
   over('pořadí: dlužník první', s.firmy.map((x) => x.klic), ['kredaz', 'synthos kralupy', 'ven', 'vouchery']);
   // ručně zaplaceno a po splatnosti
@@ -403,6 +403,48 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   // sloučená firma: platba na překlep jde k hlavní
   s = stavFlotil({ ...data, alias: { 'kredaz sro': 'kredaz' }, platby: [...data.platby, { id: 9, datum: '2026-11-20', castka: 126, vs: '120261009', firma: 'kredaz sro', prirazeno: true }] }, '2026-12-01');
   over('platba sloučené firmy', s.firmy.find((x) => x.klic === 'kredaz').mesice.map((m) => m.stav), ['zaplaceno', 'zaplaceno']);
+
+  // druhy karet (db/029): zaměstnanci zdarma nejsou dlužníci, QR kódy soukromých osob zvlášť od firem
+  const sDruhy = {
+    ...data,
+    karty: [...data.karty,
+      { osobni: 'E1', firma: 'JANA Kralupy', spz: 'ŠKODA', skupina: 'Firemní flotily fakturované no limit', klic: 'jana kralupy' },
+      { osobni: 'Q1', firma: 'Petr Gabčo', spz: 'auto', skupina: 'Firemní flotily fakturované no limit', klic: 'petr gabco' }],
+    utrata: [...data.utrata,
+      { osobni: 'E1', mesic: '2026-10-01', castka: 900, pocet: 9 }, { osobni: 'E1', mesic: '2026-11-01', castka: 390, pocet: 4 }, { osobni: 'E1', mesic: '2026-12-01', castka: 90, pocet: 1 },
+      { osobni: 'Q1', mesic: '2026-10-01', castka: 800, pocet: 5 }],
+    fakturovane: [...data.fakturovane, 'petr gabco'],
+    druhy: { 'synthos kralupy': 'flotila', kredaz: 'flotila', ven: 'flotila', vouchery: 'flotila', 'jana kralupy': 'zdarma', 'petr gabco': 'qr' },
+    firmy: [...data.firmy, { klic: 'jana kralupy', druh: 'zdarma', ucty: [] }, { klic: 'petr gabco', druh: 'qr', ucty: [] }],
+  };
+  s = stavFlotil(sDruhy, '2026-12-01');
+  const fd = (k) => s.firmy.find((x) => x.klic === k);
+  over('zaměstnankyně zdarma: žádný dluh, měsíce jen pro info', [fd('jana kralupy').stav, fd('jana kralupy').dluh, fd('jana kralupy').mesice.map((m) => m.stav)],
+    ['zdarma', 0, ['zdarma', 'zdarma', 'bezi']]);
+  over('zdarma: kolik umyli po měsících a teď', [s.zdarma.mesice, s.zdarma.ted, s.zdarma.firmy.length], [{ '2026-10': 900, '2026-11': 390, '2026-12': 90 }, 90, 1]);
+  over('QR kód soukromé osoby dluží zvlášť, ne mezi flotilami', [s.dluznici.map((x) => x.klic), s.dluh, s.qr.dluznici.map((x) => x.klic), s.qr.dluh, s.qr.neproplaceno],
+    [['kredaz'], 140, ['petr gabco'], 800, 800]);
+  over('fakturovaných flotil (bez QR a zdarma)', s.flotil, 3);
+  const { a5Mesice } = await import('../js/logika.js');
+  const a5 = a5Mesice({ flotily: { ...sDruhy, stav: { ...sDruhy.stav, a5_dny_od: '2026-10-20' } }, dnes: '2026-12-01', dny: [
+    { den: '2026-10-25', zarizeni: 'vys1', karta: 120, osobni: 20, pocet_karta: 6 }, { den: '2026-11-02', zarizeni: 'vys2', karta: 60, osobni: 0, pocet_karta: 3 },
+    { den: '2026-11-03', zarizeni: 'vys1', karta: 40.5, osobni: 10 }, { den: '2026-11-03', zarizeni: 'box2', karta: 300, osobni: 50 }] });
+  const rij = a5.get('2026-10');
+  const lis = a5.get('2026-11');
+  over('A5 po měsících: říjen – vysavače kartou (jen od 20. 10.), flotily, QR, zdarma, ostatní', [rij.vysavaceKarta, rij.castecne, rij.flotily, rij.qr, rij.zdarma, rij.ostatni],
+    [120, true, 3140, 800, 900, 520]);
+  over('A5 po měsících: listopad – vysavače kartou, boxy zvlášť', [lis.vysavaceKarta, lis.vysavaceOsobni, lis.boxyKarta, lis.castecne, lis.zdarma], [101, 10, 300, false, 390]);
+}
+
+// Motohodiny čte robot každý večer (db/029): jeho odečet z večera před dnem odečtu stačí, ruční zápis se nechce
+{
+  const { chybejiciOdecty, radyOdectu } = await import('../js/logika.js');
+  const odecty = (datum, zdroj, boxy = ['box1', 'box2', 'box3', 'box4', 'box5']) => boxy.map((b) => ({ misto_id: b, datum, mth: 100, zdroj }));
+  // čtvrtek 10. 12. 2026 je den odečtu (po, čt)
+  over('robot četl ve středu večer → ve čtvrtek nic nechybí', chybejiciOdecty(radyOdectu(odecty('2026-12-09', 'robot')), '2026-12-10', [1, 4]), []);
+  over('ruční odečet ze středy nestačí (jako dřív)', chybejiciOdecty(radyOdectu(odecty('2026-12-09', null)), '2026-12-10', [1, 4]).length, 5);
+  over('robot naposledy v úterý → ve čtvrtek chybí', chybejiciOdecty(radyOdectu(odecty('2026-12-08', 'robot')), '2026-12-10', [1, 4]).length, 5);
+  over('robot nepřečetl box 3 → chybí jen box 3', chybejiciOdecty(radyOdectu([...odecty('2026-12-09', 'robot', ['box1', 'box2', 'box4', 'box5']), ...odecty('2026-12-01', null, ['box3'])]), '2026-12-10', [1, 4]), ['box3']);
 }
 
 // Výčetka bez 5, 2 a 1 Kč (Michal 1. 12.), starší uložené výčetky s nimi se pořád spočítají celé

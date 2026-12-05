@@ -44,7 +44,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad',
-  'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno'];
+  'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -125,11 +125,16 @@ function ukazkaFlotil(dnes) {
     { osobni: 'U2', karta: '1002', firma: 'Doprava Vltava s.r.o.', spz: '2CD 6789', skupina, klic: 'doprava vltava' },
     { osobni: 'U3', karta: '1003', firma: 'Stavby Kralupy a.s.', spz: '3EF 1111', skupina, klic: 'stavby kralupy' },
     { osobni: 'U4', karta: '1004', firma: 'Pekárna U Mostu', spz: '4GH 2222', skupina, klic: 'pekarna u mostu' },
+    { osobni: 'U5', karta: '1005', firma: 'PETRA Kralupy', spz: 'ŠKODA', skupina, klic: 'petra kralupy' },
+    { osobni: 'U6', karta: '1006', firma: 'Karel Novák', spz: 'auto', skupina, klic: 'karel novak' },
+    { osobni: '2026000123', karta: '2026000123', firma: null, spz: null, skupina: null, klic: null },
   ];
   const utrata = [];
   for (const n of [-3, -2, -1, 0]) {
     utrata.push({ osobni: 'U1', mesic: ym(n), castka: 2400 + n * 100, pocet: 16 }, { osobni: 'U2', mesic: ym(n), castka: 900, pocet: 6 },
-      { osobni: 'U3', mesic: ym(n), castka: 1200, pocet: 8 }, { osobni: 'U4', mesic: ym(n), castka: 360, pocet: 3 });
+      { osobni: 'U3', mesic: ym(n), castka: 1200, pocet: 8 }, { osobni: 'U4', mesic: ym(n), castka: 360, pocet: 3 },
+      { osobni: 'U5', mesic: ym(n), castka: 450 + n * 30, pocet: 4 }, { osobni: 'U6', mesic: ym(n), castka: n === -1 ? 640 : 0, pocet: n === -1 ? 4 : 0 },
+      { osobni: '2026000123', mesic: ym(n), castka: 280, pocet: 2 });
   }
   const den = (n, d) => `${ym(n).slice(0, 8)}${String(d).padStart(2, '0')}`;
   const platby = [
@@ -144,8 +149,24 @@ function ukazkaFlotil(dnes) {
   const ted = new Date().toISOString();
   return {
     stav: { od: ym(-3), splatnost_dni: 21, tolerance_pct: 15, a5_stazeno: ted, fio_stazeno: ted, osoby: 'ok', fio_pripojeno: true },
-    karty, utrata, platby, fakturovane: ['doprava vltava', 'stavby kralupy', 'pekarna u mostu'], firmy: [], alias: {}, mesice: [],
+    karty, utrata, platby, fakturovane: ['doprava vltava', 'stavby kralupy', 'pekarna u mostu', 'karel novak'],
+    firmy: [{ klic: 'petra kralupy', druh: 'zdarma', ucty: [] }, { klic: 'karel novak', druh: 'qr', ucty: [] }],
+    druhy: { 'doprava vltava': 'flotila', 'stavby kralupy': 'flotila', 'pekarna u mostu': 'flotila', 'petra kralupy': 'zdarma', 'karel novak': 'qr' },
+    alias: {}, mesice: [],
   };
+}
+
+/** Vymyšlené platby z A5 po dnech pro ukázku (Tržby: vysavače kartou). */
+function ukazkaA5Dnu(dnes) {
+  const out = [];
+  const zacatek = new Date(`${dnes.slice(0, 7)}-01T12:00:00Z`);
+  zacatek.setUTCMonth(zacatek.getUTCMonth() - 3);
+  for (let d = new Date(zacatek); d.toISOString().slice(0, 10) <= dnes; d.setUTCDate(d.getUTCDate() + 1)) {
+    const den = d.toISOString().slice(0, 10);
+    const n = d.getUTCDate();
+    for (const v of [1, 2, 3, 4]) out.push({ den, zarizeni: `vys${v}`, karta: 20 * ((n * v) % 5 + 1), osobni: v === 2 ? 20 : 0, pocet_karta: (n * v) % 5 + 1, pocet_osobni: v === 2 ? 1 : 0 });
+  }
+  return out;
 }
 
 function supabaseData({ url, klic }) {
@@ -508,7 +529,7 @@ function supabaseData({ url, klic }) {
     const r = sb.relace();
     if (!r) { d.ja = null; d.cekani = null; return null; }
     try {
-      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni,oblasti,platnost_do&id=eq.${r.user.id}`);
+      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni,oblasti,platnost_do,upozorneni&id=eq.${r.user.id}`);
       d.zprava = null;
       d.cekani = null;
       if (ja?.aktivni && skoncilPristup(ja)) {
@@ -581,7 +602,7 @@ function supabaseData({ url, klic }) {
     return { mista, plany, rutina, nastaveni: Object.fromEntries(nastaveni.map((n) => [n.klic, n.hodnota])), osoby };
   });
   d.odecty = ({ od } = {}) => cti(`odecty.${od || ''}`, () =>
-    sb.select('odecet', `select=misto_id,datum,mth,zapsal,fotky&order=datum${od ? `&datum=gte.${od}` : ''}`));
+    sb.select('odecet', `select=misto_id,datum,mth,zapsal,fotky,zdroj&order=datum${od ? `&datum=gte.${od}` : ''}`));
   d.posledni = () => cti('posledni', () => sb.select('plan_posledni', 'select=*'));
   // Odložit servisní úkon na vybraných místech o dny / motohodiny (jen správce, db/022) a zrušit odklad.
   d.odlozitUkon = ({ plan_id, mista, o_dni = null, o_mth = null, duvod = null }) =>
@@ -821,6 +842,11 @@ function supabaseData({ url, klic }) {
   d.flotilySloucit = (klic, hlavni) => sb.rpc('flotily_sloucit', { p_klic: klic, p_hlavni: hlavni });
   d.flotilyNastav = ({ od = null, splatnost_dni = null, tolerance_pct = null } = {}) =>
     sb.rpc('flotily_nastav', { p_od: od, p_splatnost_dni: splatnost_dni, p_tolerance_pct: tolerance_pct });
+  // Druh karty (db/029): 'flotila' | 'qr' | 'zdarma' | null (podle skupiny v A5); neznámá karta jde pojmenovat.
+  d.flotilyDruh = (firma, druh) => sb.rpc('flotily_druh', { p_firma: firma, p_druh: druh });
+  d.flotilyPojmenuj = (osobni, jmeno, druh = null) => sb.rpc('flotily_pojmenuj', { p_osobni: osobni, p_jmeno: jmeno, p_druh: druh });
+  // Platby z A5 po dnech a zařízeních (vysavače kartou), posílá je server webu ve 20:00 s útratou karet (db/029).
+  d.a5Dny = (od, doDne) => cti(`a5Dny.${od}.${doDne}`, () => sb.select('a5_den', `select=*&den=gte.${od}&den=lte.${doDne}&order=den`));
 
   // ---------- Zápisy ----------
   d.ulozOdecty = (radky) => zapis('ulozOdecty', radky);
@@ -892,7 +918,9 @@ function supabaseData({ url, klic }) {
   d.vyridBota = (id, zmeny) => sb.update('panel_bot', `id=eq.${id}`, zmeny);
   d.smazBota = (id) => sb.delete('panel_bot', `id=eq.${id}`);
   // Robot tržeb (Michal 4. 12.): tlačítko spustí robota na GitHubu (přes databázi), stav běhů, token GitHubu do trezoru.
-  d.spustitRobota = () => sb.rpc('spustit_robota', {});
+  // příkaz: 'ekonomika' (Tržby → Počítadla), 'motohodiny' a 'snimek' (Servis → Panel myčky), db/029
+  d.spustitRobota = (prikaz = 'ekonomika') => sb.rpc('spustit_robota', { p_prikaz: prikaz });
+  d.motohodinyVecer = (zapnuto) => d.ulozNastaveni('robot_motohodiny', Boolean(zapnuto));
   d.stavRobota = () => sb.rpc('stav_robota', {});
   d.nastavTokenRobota = (token) => sb.rpc('robot_nastav_token', { p_token: token });
   // Přihlášení do správy webu a Klubu bez hesla (Michal 30. 11.): server webu token ověří u Supabase a zeptá se je_spravce().
@@ -1595,7 +1623,8 @@ function ukazkaData(config) {
   d.novyKlicBota = async () => chyba('V ukázce se klíč bota nevytváří.');
   d.stavBota = async () => ({ klic: false, ukazka: true, ceka: 0, ke_kontrole: 0 });
   d.spustitRobota = async () => chyba('V ukázce robot k panelu nejde.');
-  d.stavRobota = async () => ({ token: false, ukazka: true, behy: [] });
+  d.stavRobota = async () => ({ token: false, ukazka: true, behy: [], motohodiny_vecer: true, snimek: null });
+  d.motohodinyVecer = async () => chyba('V ukázce robot k panelu nejde.');
   d.nastavTokenRobota = async () => chyba('V ukázce se token neukládá.');
   d.panelOdBota = async () => { cteTrzby(); return [...(st.panelBot || [])].sort((a, b) => (a.prijato < b.prijato ? 1 : -1)); };
   d.vyridBota = async (id, zmeny) => {
@@ -2022,8 +2051,9 @@ function ukazkaData(config) {
   d.odpojDiskZalohy = async () => { jenSpravce(); chyba('V ukázce se Disk neodpojuje.'); };
   // Flotily v ukázce: tři vymyšlené firmy za poslední tři měsíce (jedna dluží, jedna čeká, jedna zaplatila).
   d.flotily = async () => { cteTrzby(); return ukazkaFlotil(dnesISO()); };
+  d.a5Dny = async (od, doDne) => { cteTrzby(); return ukazkaA5Dnu(dnesISO()).filter((x) => x.den >= od && x.den <= doDne); };
   d.flotilyStahni = async () => { jenSpravce(); return { ok: true, ukazka: true }; };
-  for (const k of ['flotilyPriradPlatbu', 'flotilyMesic', 'flotilyFakturovat', 'flotilySloucit', 'flotilyNastav']) {
+  for (const k of ['flotilyPriradPlatbu', 'flotilyMesic', 'flotilyFakturovat', 'flotilySloucit', 'flotilyNastav', 'flotilyDruh', 'flotilyPojmenuj']) {
     d[k] = async () => { jenSpravce(); chyba('V ukázce se flotily nemění – ukazuji vymyšlené firmy.'); };
   }
   d.panelOdecty = async () => { cteTrzby(); return [...st.panelOdecty].sort((a, b) => (a.cas < b.cas ? 1 : -1)); };

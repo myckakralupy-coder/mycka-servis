@@ -8,7 +8,7 @@ import { h, panel, potvrd, toast, nahrad } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import {
   vypocetTrzby, souhrnRokuTrzeb, cteniCisla, vypocetRozdeleni, nakladyMesice, dluhFirmy, druhNakladu,
-  TRZBY_BANKOVKY, TRZBY_MINCE, TRZBY_DROBNE, DRUHY_VYDAJU, NAZVY_MESICU, panelZaMesic, dnesISO, formatCas,
+  TRZBY_BANKOVKY, TRZBY_MINCE, TRZBY_DROBNE, DRUHY_VYDAJU, NAZVY_MESICU, panelZaMesic, dnesISO, formatCas, a5Mesice, formatDatum,
 } from '../logika.js';
 import {
   kc, ks, velke, nazevMesice, kdy, datumKratce, rokZAdresy, navigaceTrzeb, nastaveniRozdeleni,
@@ -76,8 +76,9 @@ export async function obrazovkaTrzby(ctx, parametr) {
 // =====================================================================
 async function rokTrzeb(ctx) {
   const rok = rokZAdresy(ctx);
-  const [radky, naklady, kProplaceni] = await Promise.all([
+  const [radky, naklady, kProplaceni, a5] = await Promise.all([
     ctx.data.trzby(rok), ctx.data.naklady(rok), ctx.data.nakladyKProplaceni().catch(() => []),
+    nactiA5(ctx, `${rok}-01-01`, `${rok}-12-31`),
   ]);
   const s = souhrnRokuTrzeb(radky, naklady);
   const pripojeno = googlePripojeno(ctx);
@@ -130,8 +131,46 @@ async function rokTrzeb(ctx) {
               : h('span', { class: 'stitek', title: 'Čeká na propsání do Google tabulky' }, '☁️ …')) : null) : null));
       })),
       h('p', { class: 'trzby-legenda' }, h('i', { class: 'pocitadla' }), ' celková tržba z panelu (i karty a flotily) ', h('i', null), ' spočítaná hotovost'),
+      kartaA5(ctx, rok, a5),
       kartaGoogle(ctx, { rok, radky, naklady, cekaji, pripojeno }),
       autoPropsat(ctx, rok, cekaji, naklady)));
+}
+
+// ---------- Platby z A5 (Michal 5. 12.: „napojit z A5 flotily a vysavače karty“ a „v přehledu tržeb výpis, kolik
+// dělaly platby kartou za vysavače a za kolik promyli lidi, co to mají zdarma“) ----------
+// Server webu je posílá každý den ve 20:00 (db/029): vysavače kartou z plateb po dnech, flotily, QR kódy a zdarma
+// z útraty karet s osobním číslem. Mince A5 nevidí. Když data nejsou (starší měsíce, chyba), karta se neukáže.
+async function nactiA5(ctx, od, doDne) {
+  try {
+    const [flotily, dny] = await Promise.all([
+      ctx.data.flotily ? ctx.data.flotily().catch(() => null) : null,
+      ctx.data.a5Dny ? ctx.data.a5Dny(od, doDne).catch(() => []) : [],
+    ]);
+    return { mesice: a5Mesice({ flotily, dny: dny || [], dnes: ctx.dnes }), odDnu: flotily?.stav?.a5_dny_od || null, stazeno: flotily?.stav?.a5_stazeno || null };
+  } catch {
+    return null;
+  }
+}
+
+function kartaA5(ctx, rok, a5) {
+  const mesice = [...(a5?.mesice?.values() || [])].filter((x) => x.mesic.startsWith(`${rok}-`) && (x.dny || x.utrata))
+    .sort((a, b) => b.mesic.localeCompare(a.mesic));
+  if (!mesice.length) return null;
+  const ted = ctx.dnes.slice(0, 7);
+  const cislo = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 0 });
+  const bunka = (castka, ma = true) => h('td', null, ma ? cislo.format(castka) : '–');
+  return h('details', { class: 'karta trzby-oddil trzby-a5', open: true },
+    h('summary', null, h('span', { 'aria-hidden': 'true' }, '💳'), h('span', { class: 'trzby-oddil-nazev' }, 'Platby z A5 po měsících'),
+      h('small', null, a5.stazeno ? `stav ${kdy(a5.stazeno)}` : '')),
+    h('div', { class: 'tabulka-obal' }, h('table', { class: 'trzby-a5-tabulka' },
+      h('thead', null, h('tr', null, h('th', null, 'Kč'), h('th', null, 'Vysavače kartou'), h('th', null, 'Flotily'), h('th', null, 'QR kódy'), h('th', null, 'Zdarma (info)'))),
+      h('tbody', null, mesice.map((x) => h('tr', { class: x.mesic === ted ? 'bezi' : '' },
+        h('th', null, h('a', { href: `#/trzby/${rok}-${Number(x.mesic.slice(5, 7))}` }, velke(NAZVY_MESICU[Number(x.mesic.slice(5, 7)) - 1])),
+          x.mesic === ted ? h('small', null, 'zatím') : x.castecne ? h('small', null, 'část') : null),
+        bunka(x.vysavaceKarta, x.dny), bunka(x.flotily, x.utrata), bunka(x.qr, x.utrata), bunka(x.zdarma, x.utrata)))))),
+    h('p', { class: 'vedlejsi' }, 'Vysavače kartou = platební karty u vysavačů (mince A5 nevidí). Flotily a QR kódy = útrata karet s osobním číslem, '
+      + 'zdarma = zaměstnanci a benefity – do tržby se nepočítá, je to jen pro informaci. Chodí to z A5 každý večer ve 20:00, '
+      + `druhy karet jdou změnit ve Flotilách.${mesice.some((x) => x.castecne) && a5.odDnu ? ` „Část“ = vysavače až od ${formatDatum(String(a5.odDnu).slice(0, 10))}.` : ''}`));
 }
 
 // Měsíce, které čekají na propsání (upravené v Google tabulce, uložené bez signálu…), se propíšou samy při otevření
@@ -299,10 +338,13 @@ async function nastaveniGoogle(ctx) {
 // =====================================================================
 async function mesicTrzeb(ctx, rok, mesic) {
   if (mesic < 1 || mesic > 12) { ctx.prejdi('/trzby'); return h('div'); }
-  const [radky, naklady, panelOdecty] = await Promise.all([
+  const mm = String(mesic).padStart(2, '0');
+  const [radky, naklady, panelOdecty, a5] = await Promise.all([
     ctx.data.trzby(rok), ctx.data.naklady(rok), ctx.data.panelOdecty ? ctx.data.panelOdecty().catch(() => []) : [],
+    nactiA5(ctx, `${rok}-${mm}-01`, dnesISO(new Date(Date.UTC(rok, mesic, 0, 12)))),
   ]);
   const zPanelu = panelZaMesic(panelOdecty, rok, mesic);
+  const zA5 = a5?.mesice?.get(`${rok}-${mm}`) || null;
   const mesicni = nakladyMesice(naklady, rok, mesic).sort((a, b) => String(a.datum || '').localeCompare(String(b.datum || '')));
   const ulozeny = radky.find((r) => r.mesic === mesic) || null;
   const puvodni = JSON.stringify(uplnyVstup(ulozeny?.vstup));
@@ -469,6 +511,24 @@ async function mesicTrzeb(ctx, rok, mesic) {
           toast('Převzato z panelu – zkontroluj a ulož.');
         },
       }, 'Převzít')) : h('p', { class: 'vedlejsi' }, h('a', { href: `#/trzby/pocitadla?rok=${rok}` }, 'Stav panelu zapíšeš v Počítadlech →')),
+    zA5 && (zA5.dny || zA5.utrata) ? h('div', { class: 'trzby-panel-prevzit trzby-a5-prevzit' },
+      h('span', null, `Z A5${`${rok}-${mm}` === ctx.dnes.slice(0, 7) ? ' (měsíc ještě běží)' : ''}: vysavače kartou `, h('b', null, zA5.dny ? kc(zA5.vysavaceKarta) : '–'),
+        zA5.castecne ? ' (jen část měsíce)' : '', ', flotily ', h('b', null, kc(zA5.flotily + zA5.qr)), zA5.qr ? ` (z toho QR kódy ${kc(zA5.qr)})` : '',
+        zA5.zdarma ? [' · zdarma umyli za ', h('b', null, kc(zA5.zdarma)), ' (nepočítá se)'] : ''),
+      h('button', {
+        class: 'tl svetle', type: 'button',
+        onclick: (e) => {
+          const oddil = e.target.closest('.trzby-panel');
+          const pole = [['pocitadla.flotily', zA5.flotily + zA5.qr]];
+          if (zA5.dny) pole.push(['pocitadla.vysavace_karty', zA5.vysavaceKarta]);
+          for (const [cestaPole, hodnota] of pole) {
+            const vstup = oddil.querySelector(`[data-pole="${cestaPole}"]`);
+            vstup.value = String(hodnota);
+            vstup.dispatchEvent(new Event('input'));
+          }
+          toast('Převzato z A5 – zkontroluj a ulož.');
+        },
+      }, 'Převzít')) : null,
     h('div', { class: 'trzby-mince-pole' },
       pole('pocitadla.cash', 'Myčka hotově – z panelu (Kč)', { jednotka: 'Kč' }), pole('pocitadla.karty', 'Myčka kartami – z panelu (Kč)', { jednotka: 'Kč' }),
       polePocitadla, pole('pocitadla.vysavace_karty', 'Vysavače kartami (Kč)', { jednotka: 'Kč' }),

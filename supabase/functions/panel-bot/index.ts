@@ -14,6 +14,12 @@
 // POST JSON { akce: 'vysledek', id, spojit?, hodnoty, reset?, nejiste?, zpravy?, jiste } → { ok, stav, odecet_id?, spojeno? }
 //   spojit = další položky, které skript četl spolu s touhle (bot poslal záložky CASH a CREDIT CARD zvlášť ve stejnou
 //   chvíli): jejich obrázky přejdou k téhle položce (nejvýš 4) a samy ze schránky zmizí – zápis je jeden.
+//
+// Robot panelu s příkazy (db/029, Michal 5. 12.): multipart s polem „akce“ a číslem běhu „beh“ (běh musí právě běžet):
+//   akce=snimek      obrazek             → snímek obrazovky panelu pro appku (Servis → Panel myčky), jen správce ho vidí
+//   akce=motohodiny  obrazek, hodnoty    → motohodiny všech boxů ({"box1": 2572, …}) + fotka obrazovky OPH k odečtu;
+//                                           zapíše a ohlídá je databáze (robot_motohodiny)
+//   akce=diagnostika obrazek (1–3)       → co robot viděl, když něco nevyšlo (u běhu v appce, jen správce)
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -80,9 +86,78 @@ const vPraze = (d: Date) => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 }).format(d).replace(' ', '-').replace(/:/g, '');
 
+// ---------- Robot panelu: snímek, motohodiny a co viděl při chybě ----------
+const SLOZKA_ROBOTA: Record<string, string> = { snimek: 'spravce/panel/snimek', diagnostika: 'spravce/panel/robot', motohodiny: 'motohodiny' };
+const DRZET_SNIMKU = 10;   // obrázky robota ve složce správce: jen u posledních 10 běhů, starší se smažou
+
+async function smazObrazky(cesty: string[]) {
+  if (!cesty.length) return;
+  await fetch(`${URL_}/storage/v1/object/fotky`, {
+    method: 'DELETE', headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefixes: cesty }),
+  }).catch(() => {});
+}
+
+async function prijmiOdRobota(akce: string, form: FormData) {
+  const slozka = SLOZKA_ROBOTA[akce];
+  if (!slozka) return chyba('Neznámá akce robota.');
+  const beh = String(form.get('beh') || '').trim();
+  if (!UUID.test(beh)) return chyba('Chybí číslo běhu robota (pole „beh“).');
+  const [b] = await rest(`robot_beh?select=id,prikaz,stav&id=eq.${beh}`);
+  if (!b || !['ceka', 'bezi'].includes(b.stav)) return chyba('Takový běh robota není (nebo už skončil).', 404);
+  if (akce !== 'diagnostika' && b.prikaz !== akce) return chyba('Tenhle běh robota dělá něco jiného.');
+  const soubory = form.getAll('obrazek').filter((v): v is File => v instanceof File && v.size > 0);
+  if (!soubory.length || soubory.length > 3) return chyba('Čekám 1–3 obrázky (pole „obrazek“).');
+  if (soubory.some((f) => f.size > MAX_VELIKOST)) return chyba('Obrázek je větší než 8 MB.', 413);
+  let hodnoty: unknown = null;
+  if (akce === 'motohodiny') {
+    try { hodnoty = JSON.parse(String(form.get('hodnoty') || '')); } catch { hodnoty = null; }
+    if (!hodnoty || typeof hodnoty !== 'object' || Array.isArray(hodnoty)) return chyba('Chybí motohodiny (pole „hodnoty“ jako JSON).');
+  }
+  const obrazky: [Uint8Array, [string, string]][] = [];
+  for (let i = 0; i < soubory.length; i += 1) {
+    const data = new Uint8Array(await soubory[i].arrayBuffer());
+    const typ = typObrazku(data);
+    if (!typ) return chyba(`Soubor ${i + 1} není obrázek PNG, JPEG ani WebP.`);
+    obrazky.push([data, typ]);
+  }
+  const ted = new Date();
+  const zaklad = `${slozka}/${akce === 'motohodiny' ? 'robot-' : ''}${vPraze(ted)}-${crypto.randomUUID().slice(0, 6)}`;
+  const cesty: string[] = [];
+  try {
+    for (const [i, [data, typ]] of obrazky.entries()) {
+      const cesta = `${zaklad}${obrazky.length > 1 ? `-${i + 1}` : ''}.${typ[1]}`;
+      const r = await fetch(`${URL_}/storage/v1/object/fotky/${cesta}`, {
+        method: 'POST', headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': typ[0], 'x-upsert': 'false' }, body: data,
+      });
+      if (!r.ok) throw new Error(`Obrázek se nepodařilo uložit (${r.status}).`);
+      cesty.push(cesta);
+    }
+    await rest('bot_klic?id=eq.panel', 'PATCH', { naposledy: ted.toISOString() });
+    if (akce === 'motohodiny') {
+      const v = await rest('rpc/robot_motohodiny', 'POST', { p_beh: beh, p_hodnoty: hodnoty, p_fotka: cesty[0] });
+      return odpoved({ ok: true, ...v, obrazky: cesty });
+    }
+    await rest(`robot_beh?id=eq.${beh}`, 'PATCH', { obrazky: cesty, zmeneno: ted.toISOString() });
+  } catch (e) {
+    await smazObrazky(cesty);
+    throw e;
+  }
+  // úklid: obrázky robota ve složce správce jen u posledních běhů (motohodiny zůstávají u odečtu)
+  const behy = await rest('robot_beh?select=id,obrazky&order=spusteno.desc&limit=200').catch(() => []);
+  const sObrazky = (behy as { id: string; obrazky: string[] }[]).filter((x) => (x.obrazky || []).some((c) => c.startsWith('spravce/panel/')));
+  for (const x of sObrazky.slice(DRZET_SNIMKU)) {
+    await smazObrazky(x.obrazky.filter((c) => c.startsWith('spravce/panel/')));
+    await rest(`robot_beh?id=eq.${x.id}`, 'PATCH', { obrazky: x.obrazky.filter((c) => !c.startsWith('spravce/panel/')) }).catch(() => {});
+  }
+  return odpoved({ ok: true, obrazky: cesty });
+}
+
 async function prijmi(req: Request) {
   const form = await req.formData().catch(() => null);
   if (!form) return chyba('Čekám multipart/form-data s obrázkem (pole „obrazek“).');
+  const akce = String(form.get('akce') || '').trim();
+  if (akce) return await prijmiOdRobota(akce, form);
   const soubory = [...form.values()].filter((v): v is File => v instanceof File && v.size > 0);
   if (!soubory.length) return chyba('Chybí obrázek (pole „obrazek“).');
   if (soubory.length > 4) return chyba('Nejvýš 4 obrázky najednou.');

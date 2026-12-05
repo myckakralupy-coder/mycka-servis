@@ -228,15 +228,18 @@ export async function obrazovkaUpozorneni(ctx) {
     seznam.forEach((u) => videna.add(u.id));
     ulozVidena(ctx.ja.id, videna);
   }
+  // Co mi chodí (osoba.upozorneni; do 5. 12. se po obnovení stránky nenačítalo a přepínače vypadaly vypnuté)
   const moje = new Set(ctx.ja?.upozorneni || []);
+  const vstupy = {};
   const prepinace = druhyProMe(ctx).map((k) => {
     const vstup = h('input', { type: 'checkbox', checked: DRUHY[k].povinne || moje.has(k), disabled: !!DRUHY[k].povinne, 'aria-label': DRUHY[k].nazev });
+    if (!DRUHY[k].povinne) vstupy[k] = vstup;
     if (!DRUHY[k].povinne) vstup.addEventListener('change', async () => {
       vstup.disabled = true;
-      const chci = new Set(ctx.ja?.upozorneni || []);
-      if (vstup.checked) chci.add(k); else chci.delete(k);
+      // uloží se přesně to, co je vidět na obrazovce (ne starší seznam v paměti, který by jiné volby přepsal)
+      const chci = Object.keys(vstupy).filter((x) => vstupy[x].checked);
       try {
-        await ctx.data.nastavUpozorneni([...chci]);
+        await ctx.data.nastavUpozorneni(chci);
         toast(vstup.checked ? `Zapnuto: ${DRUHY[k].nazev.toLowerCase()}` : `Vypnuto: ${DRUHY[k].nazev.toLowerCase()}`);
       } catch (e) {
         vstup.checked = !vstup.checked;
