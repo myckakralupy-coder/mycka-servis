@@ -20,6 +20,11 @@
 //   akce=motohodiny  obrazek, hodnoty    → motohodiny všech boxů ({"box1": 2572, …}) + fotka obrazovky OPH k odečtu;
 //                                           zapíše a ohlídá je databáze (robot_motohodiny)
 //   akce=diagnostika obrazek (1–3)       → co robot viděl, když něco nevyšlo (u běhu v appce, jen správce)
+//   akce=kontrola    vysledek, obrazek?  → kontrola chyb na přehledu SYSTEMS – GEN (Michal 5. 12. večer): co na panelu
+//                                           svítí červeně ({"prehled": true, "chyby": [{x, y, w, h, nazev, text}], …});
+//                                           obrázek (se zvýrazněnými chybami) jen když něco svítí – do složky panel/,
+//                                           kterou vidí celý tým. Chyby si pohlídá a upozornění rozešle databáze
+//                                           (robot_kontrola), MOTOVLOD přeskočí i ona.
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -87,8 +92,11 @@ const vPraze = (d: Date) => new Intl.DateTimeFormat('sv-SE', {
 }).format(d).replace(' ', '-').replace(/:/g, '');
 
 // ---------- Robot panelu: snímek, motohodiny a co viděl při chybě ----------
-const SLOZKA_ROBOTA: Record<string, string> = { snimek: 'spravce/panel/snimek', diagnostika: 'spravce/panel/robot', motohodiny: 'motohodiny' };
-const DRZET_SNIMKU = 10;   // obrázky robota ve složce správce: jen u posledních 10 běhů, starší se smažou
+const SLOZKA_ROBOTA: Record<string, string> = {
+  snimek: 'spravce/panel/snimek', diagnostika: 'spravce/panel/robot', motohodiny: 'motohodiny', kontrola: 'panel/chyby',
+};
+const DRZET_SNIMKU = 10;   // obrázky robota ve složce správce: jen u posledních 10 běhů (a vždy poslední snímek), starší se smažou
+const DRZET_KONTROL = 48;  // obrázky chyb z kontrol: posledních 48 kontrol (den po půlhodinách) a ty u chyb v appce
 
 async function smazObrazky(cesty: string[]) {
   if (!cesty.length) return;
@@ -107,12 +115,21 @@ async function prijmiOdRobota(akce: string, form: FormData) {
   if (!b || !['ceka', 'bezi'].includes(b.stav)) return chyba('Takový běh robota není (nebo už skončil).', 404);
   if (akce !== 'diagnostika' && b.prikaz !== akce) return chyba('Tenhle běh robota dělá něco jiného.');
   const soubory = form.getAll('obrazek').filter((v): v is File => v instanceof File && v.size > 0);
-  if (!soubory.length || soubory.length > 3) return chyba('Čekám 1–3 obrázky (pole „obrazek“).');
+  if (akce === 'kontrola' ? soubory.length > 1 : !soubory.length || soubory.length > 3) {
+    return chyba(akce === 'kontrola' ? 'Ke kontrole nejvýš 1 obrázek.' : 'Čekám 1–3 obrázky (pole „obrazek“).');
+  }
   if (soubory.some((f) => f.size > MAX_VELIKOST)) return chyba('Obrázek je větší než 8 MB.', 413);
   let hodnoty: unknown = null;
   if (akce === 'motohodiny') {
     try { hodnoty = JSON.parse(String(form.get('hodnoty') || '')); } catch { hodnoty = null; }
     if (!hodnoty || typeof hodnoty !== 'object' || Array.isArray(hodnoty)) return chyba('Chybí motohodiny (pole „hodnoty“ jako JSON).');
+  }
+  let kontrola: unknown = null;
+  if (akce === 'kontrola') {
+    const text = String(form.get('vysledek') || '');
+    if (text.length > 20000) return chyba('Výsledek kontroly je moc dlouhý.');
+    try { kontrola = JSON.parse(text); } catch { kontrola = null; }
+    if (!kontrola || typeof kontrola !== 'object' || Array.isArray(kontrola)) return chyba('Chybí výsledek kontroly (pole „vysledek“ jako JSON).');
   }
   const obrazky: [Uint8Array, [string, string]][] = [];
   for (let i = 0; i < soubory.length; i += 1) {
@@ -138,19 +155,40 @@ async function prijmiOdRobota(akce: string, form: FormData) {
       const v = await rest('rpc/robot_motohodiny', 'POST', { p_beh: beh, p_hodnoty: hodnoty, p_fotka: cesty[0] });
       return odpoved({ ok: true, ...v, obrazky: cesty });
     }
+    if (akce === 'kontrola') {
+      const v = await rest('rpc/robot_kontrola', 'POST', { p_beh: beh, p_vysledek: kontrola, p_fotka: cesty[0] || null });
+      await uklidKontrol().catch(() => {});
+      return odpoved({ ok: true, ...v, obrazky: cesty });
+    }
     await rest(`robot_beh?id=eq.${beh}`, 'PATCH', { obrazky: cesty, zmeneno: ted.toISOString() });
   } catch (e) {
     await smazObrazky(cesty);
     throw e;
   }
-  // úklid: obrázky robota ve složce správce jen u posledních běhů (motohodiny zůstávají u odečtu)
-  const behy = await rest('robot_beh?select=id,obrazky&order=spusteno.desc&limit=200').catch(() => []);
-  const sObrazky = (behy as { id: string; obrazky: string[] }[]).filter((x) => (x.obrazky || []).some((c) => c.startsWith('spravce/panel/')));
-  for (const x of sObrazky.slice(DRZET_SNIMKU)) {
+  // úklid: obrázky robota ve složce správce jen u posledních běhů (motohodiny zůstávají u odečtu, poslední snímek
+  // přehledu taky – ať ho nevytlačí obrázky z nepovedených kontrol)
+  const behy = await rest('robot_beh?select=id,prikaz,obrazky&order=spusteno.desc&limit=200').catch(() => []);
+  const sObrazky = (behy as { id: string; prikaz: string; obrazky: string[] }[]).filter((x) => (x.obrazky || []).some((c) => c.startsWith('spravce/panel/')));
+  const posledniSnimek = sObrazky.find((x) => x.prikaz === 'snimek')?.id;
+  for (const x of sObrazky.slice(DRZET_SNIMKU).filter((y) => y.id !== posledniSnimek)) {
     await smazObrazky(x.obrazky.filter((c) => c.startsWith('spravce/panel/')));
     await rest(`robot_beh?id=eq.${x.id}`, 'PATCH', { obrazky: x.obrazky.filter((c) => !c.startsWith('spravce/panel/')) }).catch(() => {});
   }
   return odpoved({ ok: true, obrazky: cesty });
+}
+
+// Obrázky chyb z kontrol: jen u posledních kontrol a u chyb, které appka ukazuje (panel_chyba.fotka).
+async function uklidKontrol() {
+  const stare = await rest(`robot_beh?select=id,obrazky&prikaz=eq.kontrola&order=spusteno.desc&offset=${DRZET_KONTROL}&limit=200`);
+  const pryc = (stare as { id: string; obrazky: string[] }[]).filter((x) => (x.obrazky || []).some((c) => c.startsWith('panel/')));
+  if (!pryc.length) return;
+  const drzet = new Set((await rest('panel_chyba?select=fotka&fotka=not.is.null&limit=1000') as { fotka: string }[]).map((x) => x.fotka));
+  for (const x of pryc) {
+    const smazat = x.obrazky.filter((c) => c.startsWith('panel/') && !drzet.has(c));
+    if (!smazat.length) continue;
+    await smazObrazky(smazat);
+    await rest(`robot_beh?id=eq.${x.id}`, 'PATCH', { obrazky: x.obrazky.filter((c) => !smazat.includes(c)) });
+  }
 }
 
 async function prijmi(req: Request) {

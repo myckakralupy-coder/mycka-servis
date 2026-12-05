@@ -29,7 +29,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `029_velin.sql` (velín: robot panelu s příkazy – snímek panelu a motohodiny každý večer ve 21:00; platby z A5 po dnech
   – vysavače kartou; druhy karet ve flotilách – flotila, QR kód, zdarma; posyp „Není třeba sypat“),
   `030_zamestnanci_zdarma.sql` (zaměstnanci – pracovní QR kódy – jako vlastní druh vedle mytí zdarma (Erikova skupina);
-  platby z A5 jednotlivě `a5_pouziti` pro mytí po dnech; výzva pro server nese karty obou skupin kvůli fotkám z kamer)
+  platby z A5 jednotlivě `a5_pouziti` pro mytí po dnech; výzva pro server nese karty obou skupin kvůli fotkám z kamer),
+  `031_kontrola_panelu.sql` (kontrola chyb panelu: robot každou půlhodinu, když nikdo není v práci, na přehledu SYSTEMS –
+  GEN hledá červené hlášky – MOTOVLOD ne; nová chyba `panel_chyba` všem do appky, do telefonů a na osobní e-maily)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -40,9 +42,10 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
 - `scripts/panel_robot.mjs` + `.github/workflows/panel-robot.yml` – robot panelu: přihlásí se do M2Web a na vzdálenou
-  obrazovku panelu a udělá příkaz – Ekonomika (tržby do Počítadel), motohodiny (SERVICE → OPH), snímek obrazovky
-  (viz Bot tržeb a Velín). Spouští ho databáze tlačítky v appce, Ekonomiku poslední den v měsíci ve 23:30 a motohodiny
-  každý večer ve 21:00. Potřebuje tajný údaj `PANEL_ROBOT` a v appce GitHub token.
+  obrazovku panelu a udělá příkaz – Ekonomika (tržby do Počítadel), motohodiny (SERVICE → OPH), snímek přehledu
+  SYSTEMS – GEN a kontrola chyb na něm (viz Bot tržeb a Velín). Spouští ho databáze tlačítky v appce, Ekonomiku poslední
+  den v měsíci ve 23:30, motohodiny každý večer ve 21:00 a kontrolu každou půlhodinu, když nikdo není v práci.
+  Potřebuje tajný údaj `PANEL_ROBOT` a v appce GitHub token.
 - `scripts/pocasi.py`, `scripts/navstevnost.py`, `scripts/provoz_pocasi.py` + `.github/workflows/data.yml` – každou hodinu
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
@@ -121,11 +124,24 @@ Klub. Mezi nimi vedou jen tři cesty:
    serveru 1.38 i platby po dnech a zařízeních (`a5_den`: platební karta zvlášť od karet a QR kódů s osobním číslem).
 
 Panel myčky má jednoho robota s příkazy (`robot_beh.prikaz`) a jednu schránku (`panel-bot`): Ekonomika (tržby,
-Tržby → Počítadla), motohodiny a snímek obrazovky (Servis → 📟 Panel, jen správce). Další příkazy přibudou stejnou cestou:
+Tržby → Počítadla), motohodiny, přehled panelu a kontrola chyb (Servis → 📟 Panel, jen správce). Další příkazy přibudou stejnou cestou:
 nový příkaz v `robot_beh`, větev v `scripts/panel_robot.mjs` a tlačítko v Servis → Panel.
 
-**Servis → 📟 Panel** (`js/obrazovky/panel.js`): „📺 Zobrazit panel teď“ – robot se přihlásí a jen vyfotí, co panel
-ukazuje (nic nezmáčkne), snímek je tam do 2 minut; „⏱️ Motohodiny z panelu“ – každý večer ve 21:00 (vypnout jde tamtéž,
+**Servis → 📟 Panel** (`js/obrazovky/panel.js`): „📺 Zobrazit přehled teď“ – robot se přihlásí, dá panel na SYSTEMS –
+záložku GEN (Michal 5. 12. večer: „bude ukazovat vždy systém, kde je přehled funkčnosti“) a vyfotí ho; zmáčkne jen BACK,
+SYSTEMS a záložku GEN (najde ji podle nápisu, a jen když nesvítí), a když už panel na přehledu je, nic. Stránku bez BACK
+(hlášení) vyfotí, jak je. „🚨 Kontrola chyb na panelu“ (`db/031`, Michal: „každou půlhodinu otevři systém hlavní
+přehled, zkontroluj chyby a kdyby se objevila nějaká chyba, pošli to všem do aplikace jako alert i na osobní e-maily
+… jen když není nikdo v práci“): pg_cron v 7. a 37. minutě každé hodiny spustí robota, když je kontrola zapnutá,
+nikdo nemá otevřenou docházku a robot nedělá nic jiného; tlačítko „Zkontrolovat teď“ kdykoli. Robot na přehledu
+najde červená pole (hlášky panelu svítí červeně: souvislá červená plocha aspoň 24 × 12 px, z poloviny vyplněná –
+oblouky budíků a čára pod lištou se nepočítají), dvakrát ze dvou snímků 3 s po sobě, přečte nápis v poli a popisek
+nad ním (WSPMP, FRWAT…). MOTOVLOD („není chyba, nemáme kotel – tuto hlášku úplně ignoruj“) přeskočí: nápis kdekoli
+i celé pole pod čerpadlem WSPMP (x 442 / y 209), robot i databáze. Nová chyba = řádek `panel_chyba` (vidí ho celý tým
+na úvodní obrazovce – červená karta s fotkou přehledu, kde je chyba žlutě orámovaná, a jednou vyskakovací okno)
+a jedna událost pro server webu za kontrolu: oznámení do telefonů celému týmu (jako závady – i mimo směnu) a e-mail
+na osobní adresu každého člena týmu. Chyba, která svítí dál, se znovu nehlásí; když zmizí, zmizí i z appky (vrátí-li
+se do 2 hodin, znovu se nehlásí). Do veřejného výpisu na GitHubu jdou jen počty. „⏱️ Motohodiny z panelu“ – každý večer ve 21:00 (vypnout jde tamtéž,
 když první pokus nevyjde, zkusí to ve 21:15 znovu) a tlačítkem Přečíst teď. Robot jde z jakékoli stránky přes BACK
 do hlavního menu → SERVICE → záložka OPH (obě tlačítka najde podle nápisu na obrazovce), přečte WASH BAY 1–5 dvakrát
 po sobě z různých snímků (platí jen shodná čísla, každé ještě jednou jiným čtením) a vrátí panel na SYSTEMS. Databáze

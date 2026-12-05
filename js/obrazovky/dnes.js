@@ -7,7 +7,7 @@ import {
   polozkyDne, postupRutiny, stavyPlanu, kReseni, radyOdectu, chybejiciOdecty, minutyUseku, dnesniUseky,
   formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, posledniDenOdectu, nazevDne, odDne, textOdkladu, prahyServisu,
 } from '../logika.js';
-import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti } from './spolecne.js';
+import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, nahledFotek } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
 import { kartaHlaseni } from './hlaseni.js';
 import { kartaProvozu } from './provoz.js';
@@ -18,6 +18,7 @@ import { kartaKalendare } from './kalendar.js';
 import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
 import { zimaDnes, zimaPodlePocasi } from '../zima.js';
 import { kartaInstalace } from '../instalace.js';
+import { kdyBeh, nazevChyby } from './panel.js';
 
 export async function nactiStavy(ctx) {
   const [posledni, odecty] = await Promise.all([ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) })]);
@@ -27,7 +28,7 @@ export async function nactiStavy(ctx) {
 
 export async function obrazovkaDnes(ctx) {
   zimaPodlePocasi(ctx); // počasí pro zimní položky rutiny se stahuje souběžně
-  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik] = await Promise.all([
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
     nactiStavy(ctx),
@@ -38,6 +39,8 @@ export async function obrazovkaDnes(ctx) {
     ctx.spravce ? ctx.data.zmenyDochazky({ nevidene: true }).catch(() => []) : [],
     // zápisník: úkoly s připomínkou na dnes a nové od ostatních (Michal 3. 12.)
     ctx.nahled ? [] : ctx.data.zapisnik().catch(() => []),
+    // chyby, které robot našel na panelu myčky (db/031) – celý tým
+    ctx.data.panelChyby ? ctx.data.panelChyby().catch(() => []) : [],
   ]);
   const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
@@ -148,6 +151,7 @@ export async function obrazovkaDnes(ctx) {
     hlava,
     obrazovkaKaret(
       pruhUkazky(ctx, true),
+      kartaChybPanelu(ctx, chybyPanelu),
       ctx.nahled || ctx.brigada ? null : kartaHlaseni(ctx, ukoly),
       kartaNovychZmen(ctx, zmenyDochazky),
       kartaZapisniku(ctx, zapisnik),
@@ -172,6 +176,43 @@ export async function obrazovkaDnes(ctx) {
       // Zástupce pro rychlé vypnutí celé myčky, jen boxů nebo jednotlivých zařízení (Michal 30. 11.)
       ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke vypnout-provoz', type: 'button', onclick: () => panelVypnuti(ctx) }, '🚦 Vypnout provoz'))));
+}
+
+/**
+ * Chyby panelu myčky (db/031, Michal 5. 12.: „kdyby se objevila nějaká chyba, pošli to všem do aplikace jako alert“):
+ * co robot při půlhodinové kontrole našel na přehledu SYSTEMS červeně. Vidí ji celý tým; karta zmizí sama, až robot
+ * chybu na panelu neuvidí. Novou chybu appka jednou ukáže i jako vyskakovací okno (na každém telefonu jednou).
+ */
+function kartaChybPanelu(ctx, chyby) {
+  if (!chyby?.length) return null;
+  const karta = h('section', { class: 'karta panel-chyby', role: 'alert' },
+    h('h2', null, `🚨 Panel myčky hlásí ${chyby.length > 1 ? 'chyby' : 'chybu'}`),
+    h('ul', { class: 'seznam' }, chyby.map((c) => h('li', null,
+      h('div', { class: 'nazev' }, nazevChyby(c)),
+      h('div', { class: 'vedlejsi' }, `svítí od ${kdyBeh(c.zjisteno)}${c.naposledy && c.naposledy !== c.zjisteno ? ` · robot ji viděl naposledy ${kdyBeh(c.naposledy)}` : ''}`)))),
+    nahledFotek(ctx, chyby.map((c) => c.fotka).filter(Boolean).slice(0, 1), 'Přehled panelu se zvýrazněnou chybou'),
+    h('p', { class: 'tlumene' }, 'Robot ji našel na přehledu SYSTEMS, když nikdo nebyl v práci (žlutý rámeček na fotce). Zmizí sama, až ji při další kontrole na panelu neuvidí.'),
+    ctx.spravce ? h('a', { class: 'tl svetle', href: '#/servis/panel' }, '📟 Panel myčky →') : null);
+  const nove = chyby.filter((c) => !zapamatovano(`mycka.panelChyba.${c.id}`));
+  if (nove.length) setTimeout(() => hlaskaChybPanelu(ctx, nove), 400);
+  return karta;
+}
+
+/** Vyskakovací upozornění na novou chybu panelu – na každém zařízení jednou. */
+async function hlaskaChybPanelu(ctx, chyby) {
+  for (let i = 0; i < 120 && document.querySelector('.zaclona'); i++) await new Promise((r) => setTimeout(r, 1000));
+  if (document.querySelector('.zaclona') || !document.querySelector('.panel-chyby')) return;
+  for (const c of chyby) zapamatuj(`mycka.panelChyba.${c.id}`);
+  const dal = await panel({
+    titulek: `🚨 Panel myčky hlásí ${chyby.length > 1 ? 'chyby' : 'chybu'}`,
+    podtitulek: `${chyby.map(nazevChyby).join(', ')} – svítí červeně na přehledu SYSTEMS (od ${kdyBeh(chyby.at(-1).zjisteno)}).`,
+    obsah: (zavrit) => h('div', null,
+      nahledFotek(ctx, chyby.map((c) => c.fotka).filter(Boolean).slice(0, 1), 'Přehled panelu se zvýrazněnou chybou'),
+      h('div', { class: 'tlacitka', style: { marginTop: '12px' } },
+        h('button', { class: 'tl svetle velke', onclick: () => zavrit(false) }, 'Rozumím'),
+        ctx.spravce ? h('button', { class: 'tl velke', onclick: () => zavrit(true) }, '📟 Panel myčky') : null)),
+  });
+  if (dal) ctx.prejdi('/servis/panel');
 }
 
 /** Úvod nahlížejícího: co smí vidět (rozcestník na jeho oblasti) a že nic nezapisuje. */

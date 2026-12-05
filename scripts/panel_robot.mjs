@@ -4,9 +4,14 @@
 //   motohodiny (Michal 5. 12.): „stejný skript jako na vyčítání ekonomiky, ale na motohodiny na každý den večer – je to
 //              servis v hlavním menu a pak záložka OPH“: hlavní menu → SERVICE → OPH, přečte WASH BAY 1–5 dvakrát po sobě
 //              (obě čtení se musí shodnout), pošle čísla i fotku obrazovky do schránky a databáze je zapíše do motohodin,
-//   snimek     (Michal 5. 12.): „tlačítko zobrazit hlavní panel, abych viděl, že je vše OK“: jen vyfotí, co panel
-//              zrovna ukazuje – nic nezmáčkne.
-// Tlačítka SERVICE a OPH robot najde podle nápisu na právě vyfocené obrazovce (přečte ho a teprve pak klepne).
+//   snimek     (Michal 5. 12.): „tlačítko zobrazit hlavní panel, abych viděl, že je vše OK“ – a večer: „bude ukazovat
+//              vždy systém, kde je přehled funkčnosti“: dá panel na SYSTEMS, záložku GEN (přehled), a vyfotí ho,
+//   kontrola   (Michal 5. 12.): „každou půlhodinu otevři systém hlavní přehled, zkontroluj chyby a kdyby se objevila
+//              nějaká chyba, pošli to všem do aplikace jako alert i na osobní e-maily … jen když není nikdo v práci“:
+//              SYSTEMS – GEN, na snímku najde červená pole (hlášky panelu svítí červeně), přečte je a pošle databázi;
+//              upozornění rozešle databáze a server webu. „MOTOVLOD není chyba, nemáme kotel. Tuto hlášku úplně
+//              ignoruj“ – MOTOVLOD (pole pod čerpadlem WSPMP) robot přeskočí vždycky.
+// Tlačítka SERVICE, OPH a GEN robot najde podle nápisu na právě vyfocené obrazovce (přečte ho a teprve pak klepne).
 // Když něco nevyjde, pošle do appky (jen správci) i obrázek obrazovky, kterou viděl.
 //
 // Cesta (ověřená 4. a 5. 12. v Michalově prohlížeči):
@@ -21,8 +26,8 @@
 //
 // Bezpečnost panelu (je to řízení myčky):
 //   - kliká jen na BACK vpravo nahoře, SYSTEMS, ECONOMICS a SERVICE v hlavním menu, číslice PINu, „- TOTAL“, CASH CZK,
-//     CREDIT CARD a záložku OPH; BACK, SERVICE a OPH zmáčkne jen tam, kde nápis na právě vyfocené obrazovce našel
-//     a přečetl; snímek panelu nezmáčkne nic,
+//     CREDIT CARD a záložky OPH a GEN; BACK, SERVICE, OPH a GEN zmáčkne jen tam, kde nápis na právě vyfocené obrazovce
+//     našel a přečetl; snímek a kontrola zmáčknou jen BACK, SYSTEMS a GEN (a když panel už je na SYSTEMS – GEN, nic),
 //   - panel může být na jakékoli stránce (Michal 5. 12.: „hlavní panel nemusí být v systému, ale na jiné stránce –
 //     skript by si to měl umět dát do hlavního menu, než bude spouštět ekonomiku“): do hlavního menu se dostane jen
 //     přes BACK (nejvýš 6×); stránku bez BACK (třeba hlášení na panelu) nechá být, nic nezmáčkne a skončí,
@@ -81,7 +86,7 @@ export const OBLASTI = {
   titulek: { left: 8, top: 10, width: 100, height: 36 },        // první tlačítko lišty: „SYS“, „- ECO“, „PASSWORD“
   passcode: { left: 540, top: 182, width: 200, height: 38 },    // „Enter Passcode“
   pokusy: { left: 505, top: 396, width: 40, height: 34 },       // číslo v „3 : attempts remaining“
-  total: { left: 128, top: 10, width: 96, height: 30 },         // „- TOTAL“
+  total: { left: 128, top: 10, width: 96, height: 30 },         // „- TOTAL“ (na SYSTEMS tu je záložka „- GEN“, vybraná svítí zeleně)
   cash: { left: 280, top: 190, width: 140, height: 32 },        // „CASH CZK“ (zelená, když je vybraná)
   karta: { left: 860, top: 190, width: 146, height: 32 },       // „CREDIT CARD“
   lista: { left: 0, top: 6, width: 1280, height: 44 },          // horní lišta stránek: tlačítka (a v ní BACK)
@@ -89,7 +94,15 @@ export const OBLASTI = {
   cela: { left: 0, top: 0, width: 1280, height: 800 },          // celá obrazovka (hledání tlačítka SERVICE v menu)
 };
 const BOXY = ['box1', 'box2', 'box3', 'box4', 'box5'];
-export const PRIKAZY = ['ekonomika', 'motohodiny', 'snimek'];
+export const PRIKAZY = ['ekonomika', 'motohodiny', 'snimek', 'kontrola'];
+/** Záložka GEN v liště SYSTEMS („- GEN“, Tesseract občas „-GEN“). */
+export const RE_GEN = /(^|[^A-Z])GEN([^A-Z]|$)/i;
+/**
+ * Pole pod WSPMP (čerpadlo okruhu kotle) na SYSTEMS – GEN, kde pořád svítí červeně MOTOVLOD (snímek 5. 12. 2026,
+ * pixely panelu). Michal 5. 12.: „MOTOVLOD není chyba, nemáme kotel. Tuto hlášku úplně ignoruj.“ Robot ho přeskočí
+ * vždycky – i když by se nápis nepřečetl; nápis MOTOVLOD přeskočí kdekoli na obrazovce.
+ */
+export const POLE_MOTOVLOD = { x: 442, y: 209, w: 110, h: 25 };
 
 export class ChybaRobota extends Error {}
 
@@ -236,6 +249,20 @@ async function vyfotTotal(panel, log) {
 }
 
 /**
+ * Z obrazovky `s` (známé, s BACK) do SYSTEMS: BACK do hlavního menu a SYSTEMS (když se klepnutí ztratí, ještě jednou).
+ * Vrací obrazovku, kterou panel pak ukazuje; když BACK nejde, vyhodí chybu (doMenu).
+ */
+async function doSystemu(panel, s, log) {
+  s = await doMenu(panel, s, { log });
+  for (let pokus = 1; pokus <= 2 && s.druh === 'menu'; pokus += 1) {
+    log(pokus === 1 ? 'Panel: hlavní menu → SYSTEMS.' : 'Panel pořád ukazuje hlavní menu – klepnu na SYSTEMS ještě jednou.');
+    await panel.klikni(BODY.systemy);
+    s = await panel.cekejNaZmenu(s, ['systemy', 'stranka'], 15000);
+  }
+  return s;
+}
+
+/**
  * Úklid na konci (i po chybě): pryč z Ekonomiky – BACK do hlavního menu – a SYSTEMS. Nikdy nevyhodí chybu.
  * Vrací, kde panel nechal: 'systemy', 'menu' (SYSTEMS se neotevřelo – Ekonomika je ale zavřená), nebo null.
  */
@@ -243,12 +270,7 @@ export async function nechNaSystemech(panel, { log = () => {} } = {}) {
   try {
     let s = await panel.cekejNa(ZNAME, 15000);
     if (s.druh === 'systemy') { log('Panel je na SYSTEMS ✓'); return 'systemy'; }
-    s = await doMenu(panel, s, { log });
-    for (let pokus = 1; pokus <= 2 && s.druh === 'menu'; pokus += 1) {
-      log(pokus === 1 ? 'Panel: hlavní menu → SYSTEMS.' : 'Panel pořád ukazuje hlavní menu – klepnu na SYSTEMS ještě jednou.');
-      await panel.klikni(BODY.systemy);
-      s = await panel.cekejNaZmenu(s, ['systemy', 'stranka'], 15000);
-    }
+    s = await doSystemu(panel, s, log);
     if (s.druh === 'systemy') { log('Panel nechán na SYSTEMS ✓'); return 'systemy'; }
     if (s.druh === 'stranka') { log('Panel nechán na stránce za tlačítkem SYSTEMS (nápis SYS se nepřečetl) ✓'); return 'systemy'; }
     if (s.druh === 'menu') { log('SYSTEMS se neotevřelo – panel zůstal v hlavním menu (Ekonomika je zavřená).'); return 'menu'; }
@@ -414,11 +436,190 @@ export async function projdiServis(panel, { pinServis = null, log = () => {} } =
   return { hodnoty: v.hodnoty, png: v.png, nejiste: v.nejiste || {}, varovani: kde ? null : ZKONTROLUJ };
 }
 
-/** Snímek panelu (prikaz=snimek): jen vyfotí, co panel ukazuje (počká, až se načte), nic nezmáčkne. */
+// ---------- Přehled SYSTEMS – GEN: snímek a kontrola chyb (Michal 5. 12. večer) ----------
+
+/** Svítí na SYSTEMS záložka GEN (přehled)? Skutečný panel to pozná podle zeleně záložky (panel.jeGen). */
+const jeGen = async (panel, s) => Boolean(s?.png) && (panel.jeGen ? Boolean(await panel.jeGen(s)) : s.druh === 'systemy');
+
+/**
+ * Hlavní přehled panelu – SYSTEMS, záložka GEN („přehled funkčnosti“: čerpadla, tlaky, teploty, hlášky). Z jakékoli
+ * stránky přes BACK do hlavního menu a SYSTEMS (jako na konci každého příkazu); na SYSTEMS klepne na záložku GEN v liště,
+ * jen když nesvítí (není vybraná). Když panel už je na SYSTEMS – GEN, nezmáčkne nic. Stránku bez BACK (třeba hlášení
+ * na panelu) nechá být. Vrací { s, prehled: true } nebo { s, prehled: false, proc } – s = obrazovka, kterou panel ukazuje.
+ */
+export async function naPrehled(panel, { log = () => {} } = {}) {
+  let s = await panel.cekejNa(ZNAME, 40000);
+  if (s.druh === 'jina') {
+    return { s, prehled: false, proc: 'Panel ukazuje obrazovku, kterou robot nezná, bez tlačítka BACK (třeba hlášení na panelu) – nic nezmáčkl.' };
+  }
+  log(`Panel ukazuje: ${NAZVY[s.druh]}.`);
+  if (s.druh !== 'systemy') {
+    try {
+      s = await doSystemu(panel, s, log);
+    } catch (e) {
+      return { s: { ...s, png: panel.posledniSnimek?.() || s.png }, prehled: false, proc: e.message };
+    }
+    if (s.druh !== 'systemy' && s.druh !== 'stranka') {
+      return { s, prehled: false, proc: s.druh === 'menu' ? 'SYSTEMS se z hlavního menu neotevřelo.' : `Po SYSTEMS panel ukazuje ${NAZVY[s.druh] || NAZVY.jina}.` };
+    }
+  }
+  for (let pokus = 1; pokus <= 2 && !(await jeGen(panel, s)); pokus += 1) {
+    const bod = await panel.najdiVListe(s.png, RE_GEN);
+    if (!bod) {
+      const videl = panel.napisy?.() || [];
+      return { s, prehled: false, proc: `V horní liště SYSTEMS jsem nenašel záložku GEN – dál nic nemačkám.${videl.length ? ` V liště jsem přečetl: ${videl.join(' | ')}.` : ''}` };
+    }
+    log(pokus === 1 ? 'SYSTEMS → GEN.' : 'Záložka GEN se nepřepnula – klepnu ještě jednou.');
+    await panel.klikni(bod);
+    s = await panel.cekejNaZmenu(s, ['systemy', 'stranka'], 15000);
+  }
+  if (!(await jeGen(panel, s))) return { s, prehled: false, proc: 'Záložka GEN se ani na druhé klepnutí nepřepnula.' };
+  log('Panel: SYSTEMS – GEN (přehled) ✓');
+  return { s, prehled: true };
+}
+
+/**
+ * Snímek panelu (prikaz=snimek): přehled SYSTEMS – GEN (počká, až se dokreslí). Když se tam robot nedostane, vyfotí,
+ * co panel ukazuje. Vrací { png, druh, prehled, proc }.
+ */
 export async function snimekPanelu(panel, { log = () => {} } = {}) {
-  const s = await panel.cekejNa(ZNAME, 20000);
-  log(`Panel ukazuje: ${NAZVY[s.druh] || NAZVY.jina} – vyfoceno, nic nezmáčknuto.`);
-  return { png: s.png, druh: s.druh };
+  const p = await naPrehled(panel, { log });
+  if (!p.prehled) {
+    log('Na přehled SYSTEMS – GEN se robot nedostal – vyfoceno, co panel ukazuje.');
+    return { png: p.s.png, druh: p.s.druh, prehled: false, proc: p.proc };
+  }
+  await panel.cekej(2500);   // hodnoty a hlášky po přepnutí naskakují postupně
+  const s = await panel.cekejNa(['systemy', 'stranka'], 10000);
+  return { png: s.png || p.s.png, druh: 'systemy', prehled: true, proc: null };
+}
+
+// Nápisy na panelu pro porovnání: velká písmena, záměny Tesseractu (0/Q → O, 1/I/| → L, U/Y → V), jen písmena.
+const pismena = (t) => String(t || '').toUpperCase().replace(/[0QØ]/g, 'O').replace(/[1I|!]/g, 'L').replace(/[UY]/g, 'V').replace(/[^A-Z]/g, '');
+function vzdalenost(a, b) {   // Levenshtein: kolik písmen je jinak
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    let predtim = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const x = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, predtim + (a[i - 1] === b[j - 1] ? 0 : 1));
+      predtim = x;
+    }
+  }
+  return d[b.length];
+}
+/** Je to hláška MOTOVLOD – i jak ji Tesseract občas zkomolí („M0T0VL0D“, „OTOVLO“, „MOTOVL0O“)? */
+export function jeMotovlod(text) {
+  const t = pismena(text);
+  if (t.length < 4) return false;
+  if (/MOTOV|OVLOD|TOVLO/.test(t) || 'MOTOVLOD'.includes(t)) return true;
+  return vzdalenost(t, 'MOTOVLOD') <= 2;
+}
+const blizko = (a, b, tol = 15) => Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol && Math.abs(a.w - b.w) <= tol && Math.abs(a.h - b.h) <= tol;
+
+/** Jasně červená (hláška MOTOVLOD 223/0/8, čára pod lištou 226/2/0); oranžová, hnědá ani tmavě červené písmo ne. */
+export const jeCervena = (r, g, b) => r > 140 && g < 100 && b < 100 && r - Math.max(g, b) > 80;
+
+/**
+ * Červená pole na obrazovce (hlášky panelu svítí červeně – 5. 12. MOTOVLOD pod WSPMP, 110 × 25 px): souvislé plochy
+ * jasně červených pixelů aspoň 24 × 12 px, z poloviny a víc vyplněné (písmo uvnitř je díra). Červené oblouky budíků
+ * (BOILER, FULL) a tenké čáry ne; horní lišta a červená čára pod ní (y < odY) se nepočítají.
+ * px = surové pixely (RGB nebo RGBA). Vrací [{ x, y, w, h }] (levý horní roh, rozměr).
+ */
+export function cervenaPole(px, sirka, vyska, kanaly = 3, { odY = 66 } = {}) {
+  const n = sirka * vyska;
+  const cervena = new Uint8Array(n);
+  for (let y = odY; y < vyska; y += 1) {
+    for (let x = 0; x < sirka; x += 1) {
+      const i = (y * sirka + x) * kanaly;
+      if (jeCervena(px[i], px[i + 1], px[i + 2])) cervena[y * sirka + x] = 1;
+    }
+  }
+  const videno = new Uint8Array(n);
+  const zasobnik = new Int32Array(n);
+  const pole = [];
+  for (let start = 0; start < n; start += 1) {
+    if (!cervena[start] || videno[start]) continue;
+    let sp = 0;
+    zasobnik[sp++] = start;
+    videno[start] = 1;
+    let pocet = 0; let x0 = sirka; let y0 = vyska; let x1 = -1; let y1 = -1;
+    while (sp) {
+      const j = zasobnik[--sp];
+      pocet += 1;
+      const x = j % sirka;
+      const y = (j - x) / sirka;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      for (const k of [x > 0 ? j - 1 : -1, x < sirka - 1 ? j + 1 : -1, y > 0 ? j - sirka : -1, y < vyska - 1 ? j + sirka : -1]) {
+        if (k >= 0 && cervena[k] && !videno[k]) { videno[k] = 1; zasobnik[sp++] = k; }
+      }
+    }
+    const w = x1 - x0 + 1;
+    const h = y1 - y0 + 1;
+    if (w >= 24 && h >= 12 && pocet >= 0.5 * w * h) pole.push({ x: x0, y: y0, w, h });
+  }
+  return pole;
+}
+
+/** Pole, která jsou na obou snímcích (stejné místo a velikost ±15 px); nápisy z toho čtení, které je přečetlo. */
+export function spolecnaPole(a, b) {
+  return (b || []).flatMap((x) => {
+    const y = (a || []).find((z) => blizko(x, z));
+    return y ? [{ ...x, nazev: x.nazev || y.nazev || '', text: x.text || y.text || '' }] : [];
+  });
+}
+
+/** Rozdělí červená pole na chyby a přeskočené (MOTOVLOD kdekoli, pole pod WSPMP vždycky). Chyb nejvýš 10. */
+export function rozdelPole(pole) {
+  const chyby = [];
+  const preskoceno = [];
+  for (const p of pole || []) {
+    if (jeMotovlod(p.text) || jeMotovlod(p.nazev) || blizko(p, POLE_MOTOVLOD) || /SPMP/.test(pismena(p.nazev))) preskoceno.push(p);
+    else if (chyby.length < 10) chyby.push(p);
+  }
+  return { chyby, preskoceno };
+}
+
+/**
+ * Kontrola chyb (prikaz=kontrola): přehled SYSTEMS – GEN a na něm červená pole ze dvou snímků 3 s po sobě – platí
+ * jen pole, která jsou na obou (panel po přepnutí dokresluje). MOTOVLOD (pole pod WSPMP) přeskočí. `panel` umí navíc
+ *   chybyPanelu(png) → [{ x, y, w, h, nazev, text }]   (červená pole: nápis uvnitř a popisek nad polem)
+ * Vrací { prehled, chyby, preskoceno, png, proc }.
+ */
+export async function kontrolaPanelu(panel, { log = () => {} } = {}) {
+  const p = await naPrehled(panel, { log });
+  if (!p.prehled) return { prehled: false, proc: p.proc, chyby: [], preskoceno: [], png: p.s?.png || null };
+  const prvni = await panel.chybyPanelu(p.s.png);
+  await panel.cekej(3000);
+  const s = await panel.cekejNa(['systemy', 'stranka'], 10000);
+  if (!(await jeGen(panel, s))) {
+    return { prehled: false, proc: 'Panel během kontroly přestal ukazovat SYSTEMS – GEN (někdo na něm kliká?).', chyby: [], preskoceno: [], png: s.png };
+  }
+  const pole = spolecnaPole(prvni, await panel.chybyPanelu(s.png));
+  const { chyby, preskoceno } = rozdelPole(pole);
+  log(`Kontrola: červených polí ${pole.length}, přeskočeno ${preskoceno.length} (MOTOVLOD), chyb ${chyby.length}.`);
+  return { prehled: true, chyby, preskoceno, png: s.png, proc: null };
+}
+
+/** Jak chybu jmenovat v appce a v upozornění: „WSWAT – LOW“ (popisek nad polem – nápis v poli). */
+export const nazevChyby = (c) => [c?.nazev, c?.text].filter(Boolean).join(' – ') || 'červené pole na přehledu';
+
+/** Shrnutí kontroly pro appku; d = odpověď databáze ({ nove, trvaji, vyreseno, zkouska }). */
+export function zpravaKontroly(v, d = {}) {
+  if (!v.prehled) return `Kontrola nevyšla: ${v.proc}`;
+  const casti = [];
+  if (!v.chyby.length) casti.push('Panel bez chyb.');
+  else {
+    casti.push(`Na panelu svítí červeně: ${v.chyby.map(nazevChyby).join(', ')}.`);
+    if (d.zkouska) casti.push('Zkouška – upozornění se neposílá.');
+    else casti.push(Number(d.nove) ? 'Nová chyba – upozornění odešlo všem (appka a e-maily).' : 'Hlášená už dřív – upozornění znovu nechodí.');
+  }
+  if (Number(d.vyreseno)) casti.push(`Zmizelo z panelu: ${d.vyreseno}.`);
+  if (v.preskoceno.length) casti.push('MOTOVLOD přeskočeno (kotel nemáte).');
+  return casti.join(' ');
 }
 
 /** Shrnutí motohodin pro appku z odpovědi databáze ({ ulozeno: ['box1', …], preskoceno: { box3: 'proč' } }). */
@@ -673,8 +874,65 @@ export async function ocr() {
     return { hodnoty, nejiste };
   };
 
+  // ---------- Červená pole na přehledu SYSTEMS – GEN (kontrola chyb) ----------
+  const cistyNapis = (t) => String(t || '').replace(/[^\p{L}\p{N} .,:%°/>+-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const STAVY = /^(OK|ON|OFF|PR|SV|TEMP|LTR|BAR|°C|C|%)$/i;   // nápisy buněk, které nejsou jméno zařízení
+  // Nápis v červeném poli: písmo je všechno, co není červené (tmavé i světlé písmo), černé na bílém, 3× zvětšené.
+  const napisVPoli = async (px, info, p) => {
+    const o = { left: p.x + 2, top: p.y + 2, width: Math.max(4, p.w - 4), height: Math.max(4, p.h - 4) };
+    const ven = Buffer.alloc(o.width * o.height, 255);
+    for (let y = 0; y < o.height; y += 1) {
+      for (let x = 0; x < o.width; x += 1) {
+        const i = ((o.top + y) * info.width + o.left + x) * info.channels;
+        if (!jeCervena(px[i], px[i + 1], px[i + 2])) ven[y * o.width + x] = 0;
+      }
+    }
+    const obr = await sharp(ven, { raw: { width: o.width, height: o.height, channels: 1 } })
+      .resize({ width: o.width * 3, kernel: 'lanczos3' })
+      .extend({ top: 20, bottom: 20, left: 20, right: 20, background: { r: 255, g: 255, b: 255 } }).png().toBuffer();
+    await volne.setParameters({ tessedit_pageseg_mode: p.h > 40 ? '6' : '7' });
+    return cistyNapis((await volne.recognize(obr)).data.text);
+  };
+  // Popisek pole: buňka nad ním (WSPMP, ROWAT…, světlé písmo na černé). Když tam nic není (pole vpravo ve
+  // víceřádkovém okénku jako FRWAT), hlavička okénka o řádek výš a nápis vlevo na stejném řádku („FRWAT PR15 bar“).
+  const popisekPole = async (png, p) => {
+    const horni = OBLASTI.lista.top + OBLASTI.lista.height + 12;
+    const nad = { left: p.x + 3, top: Math.max(horni, p.y - 24), width: Math.max(10, p.w - 6) };
+    nad.height = Math.min(21, p.y - 2 - nad.top);
+    const hlavicka = { left: Math.max(0, p.x - 170), top: nad.top, width: Math.min(SIRKA, p.x + p.w) - Math.max(0, p.x - 170), height: nad.height };
+    const vlevo = { left: Math.max(0, p.x - 170), top: p.y + 2, height: Math.max(8, p.h - 4) };
+    vlevo.width = p.x - 4 - vlevo.left;
+    const precti = async (o) => {
+      if (o.height < 8 || o.width < 10) return '';
+      for (const cti of [() => prectiOblast(png, o), () => prectiMaskou(png, o, 150)]) {
+        const t = cistyNapis(await cti());
+        if (/\p{L}{3}/u.test(t) && !STAVY.test(t)) return t;
+      }
+      return '';
+    };
+    const t = await precti(nad);
+    if (t) return t;
+    return [await precti(hlavicka), await precti(vlevo)].filter(Boolean).join(' ').slice(0, 60);
+  };
+  /** Červená pole na snímku (cervenaPole) s nápisem uvnitř a popiskem: [{ x, y, w, h, text, nazev }]. */
+  const chybyPanelu = async (png) => {
+    const { data: px, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const out = [];
+    for (const p of cervenaPole(px, info.width, info.height, info.channels).slice(0, 12)) {
+      out.push({ ...p, text: await napisVPoli(px, info, p), nazev: await popisekPole(png, p) });
+    }
+    return out;
+  };
+  /** Snímek se zvýrazněnými chybami (žlutý rámeček kolem každého pole) – ať je v appce hned vidět, co svítí. */
+  const zvyrazni = async (png, pole) => {
+    if (!pole?.length) return png;
+    const ramy = pole.map((p) => `<rect x="${p.x - 6}" y="${p.y - 6}" width="${p.w + 12}" height="${p.h + 12}" rx="5" fill="none" stroke="#ffd400" stroke-width="4"/>`).join('');
+    const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${SIRKA}" height="${VYSKA}">${ramy}</svg>`);
+    return sharp(png).composite([{ input: svg, top: 0, left: 0 }]).png().toBuffer();
+  };
+
   let posledniTexty = {};
-  /** Která obrazovka to je ({ druh, zpet }): texty na známých místech + BACK v liště (zpet = kam na něj klepnout). */
+  /** Která obrazovka to je ({ druh, zpet, texty }): texty na známých místech + BACK v liště (zpet = kam na něj klepnout). */
   const rozpoznej = async (png) => {
     const texty = {};
     for (const k of ['passcode', 'total', 'cash', 'karta', 'ekonomika', 'systemy', 'titulek']) texty[k] = await precti(png, k);
@@ -682,7 +940,7 @@ export async function ocr() {
     texty.zpet = zpet ? 'BACK' : '';
     posledniTexty = texty;
     const druh = druhObrazovky(texty);
-    return { druh, zpet: zpet || (druh === 'pin' || druh === 'ekonomika' ? BODY.zpet : null) };
+    return { druh, zpet: zpet || (druh === 'pin' || druh === 'ekonomika' ? BODY.zpet : null), texty };
   };
   const druh = async (png) => (await rozpoznej(png)).druh;
   // Podpis stránky = horní lišta zmenšená na čtvrtinu (šedá). Podle ní robot pozná, že po klepnutí naskočila jiná
@@ -707,6 +965,7 @@ export async function ocr() {
   };
   return {
     rozpoznej, druh, najdiZpet, najdiVListe, najdiSlovo, motohodiny, lista, stejnaLista, pokusy: (png) => precti(png, 'pokusy', cisla), zelena, stejne,
+    chybyPanelu, zvyrazni,
     texty: () => posledniTexty,
     napisy: () => napisyListy,   // nápisy tlačítek, které robot přečetl při posledním hledání (jen písmena, do výpisu)
     konec: async () => { await text.terminate(); await cisla.terminate(); await volne.terminate(); },
@@ -807,6 +1066,13 @@ export function vytvorPanel({ snimek: vyfot, klepni, cekej, ctecka, log = () => 
     najdi: (png, re) => ctecka.najdiSlovo(png, re),
     najdiVListe: (png, re) => ctecka.najdiVListe(png, re),
     napisy: () => ctecka.napisy(),
+    // SYSTEMS – záložka GEN svítí zeleně (vybraná); nápis GEN, nebo SYSTEMS poznané podle SYS v liště
+    async jeGen(s) {
+      if (!s?.png || !(RE_GEN.test(String(s.texty?.total || '')) || s.druh === 'systemy')) return false;
+      return (await ctecka.zelena(s.png, OBLASTI.total)) >= 0.5;
+    },
+    chybyPanelu: (png) => ctecka.chybyPanelu(png),
+    zvyrazni: (png, pole) => ctecka.zvyrazni(png, pole),
     // Dvě čtení motohodin po sobě z různých snímků (panel mezitím dokreslí): platí jen čísla, na kterých se shodnou.
     async cekejNaMotohodiny(ms) {
       // Čte znovu a znovu (panel mezitím dokreslí): box platí, když stejné číslo vyšlo ve dvou různých snímcích.
@@ -936,7 +1202,7 @@ export function priprava(env = process.env, ted = new Date()) {
     return e.message;
   }
   if (!klicBota()) return 'Na GitHubu chybí klíč bota (tajný údaj PANEL_BOT_KLIC).';
-  if (prikaz !== 'ekonomika' && !UUID.test(env.PANEL_ROBOT_BEH || '')) return 'Snímek a motohodiny jdou spustit jen z appky (Servis → Panel myčky).';
+  if (prikaz !== 'ekonomika' && !UUID.test(env.PANEL_ROBOT_BEH || '')) return 'Snímek, kontrola a motohodiny jdou spustit jen z appky (Servis → Panel myčky).';
   return null;
 }
 
@@ -949,19 +1215,45 @@ export function zpravaPoCteni(vysledky) {
   return 'Vyfoceno, ale čísla se nepřečetla – fotky jsou v Počítadlech, přečti je v telefonu jedním klepnutím.';
 }
 
-/** Snímek panelu do appky: připojit, vyfotit, poslat. Nic nezmáčkne. */
+/** Snímek přehledu panelu do appky: připojit, SYSTEMS – GEN, vyfotit, poslat. */
 async function prikazSnimek(u) {
   await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');
   const { panel, zavri } = await pripojPanel(u, console.log);
   let s;
   try {
+    await hlas('bezi', 'Panel je otevřený – přepínám na přehled SYSTEMS – GEN…');
     s = await snimekPanelu(panel, { log: console.log });
   } finally {
     await zavri();
   }
   await posliRobotovi('snimek', [s.png]);
   console.log('Snímek poslaný do appky ✓');
-  await hlas('hotovo', `Snímek panelu je v appce (panel ukazoval ${NAZVY[s.druh] || NAZVY.jina}).`);
+  await hlas('hotovo', (s.prehled ? 'Přehled panelu (SYSTEMS – GEN) je v appce.'
+    : `Na přehled SYSTEMS – GEN se robot nedostal – v appce je, co panel ukazoval (${NAZVY[s.druh] || NAZVY.jina}). ${s.proc || ''}`).trim().slice(0, 600));
+}
+
+/**
+ * Kontrola chyb: připojit, SYSTEMS – GEN, najít červená pole a poslat je databázi. Upozornění (appka, telefony,
+ * e-maily) rozešle databáze se serverem webu, jen u nové chyby. Do výpisu jdou jen počty.
+ */
+async function prikazKontrola(u) {
+  await hlas('bezi', 'Kontrola panelu: přihlašuji se (M2Web)…');
+  const { panel, zavri } = await pripojPanel(u, console.log);
+  let v;
+  let obrazek = null;
+  try {
+    await hlas('bezi', 'Kontrola panelu: přehled SYSTEMS – GEN…');
+    v = await kontrolaPanelu(panel, { log: console.log });
+    if (v.prehled && v.chyby.length) obrazek = await panel.zvyrazni(v.png, v.chyby).catch(() => v.png);
+  } finally {
+    await zavri();
+  }
+  if (!v.prehled && v.png) await posliRobotovi('diagnostika', [v.png]).catch((x) => console.log(`Obrázek obrazovky se neposlal (${x.message}).`));
+  const pole = (x) => ({ x: x.x, y: x.y, w: x.w, h: x.h, nazev: x.nazev || '', text: x.text || '' });
+  const vysledek = { prehled: v.prehled, proc: v.proc || null, chyby: v.chyby.map(pole), preskoceno: v.preskoceno.map(pole) };
+  const d = await posliRobotovi('kontrola', obrazek ? [obrazek] : [], { vysledek });
+  console.log(v.prehled ? `Kontrola hotová: chyb ${v.chyby.length}, nových ${Number(d.nove) || 0}.` : 'Kontrola: na přehled SYSTEMS – GEN se robot nedostal.');
+  await hlas(v.prehled ? 'hotovo' : 'chyba', zpravaKontroly(v, d).slice(0, 600));
 }
 
 /** Motohodiny: SERVICE → OPH, přečíst, poslat (zapíše databáze), panel zpátky na SYSTEMS. */
@@ -994,7 +1286,8 @@ async function hlavni() {
   const u = udajeRobota(process.env.PANEL_ROBOT, { pin: prikaz === 'ekonomika' });
   // GitHub tajné údaje skrývá, víceřádkové ale až po řádcích – pro jistotu každou hodnotu zvlášť
   if (process.env.GITHUB_ACTIONS) for (const v of Object.values(u)) console.log(`::add-mask::${v}`);
-  if (prikaz === 'snimek') { console.log('Robot panelu: snímek obrazovky.'); return prikazSnimek(u); }
+  if (prikaz === 'snimek') { console.log('Robot panelu: snímek přehledu SYSTEMS – GEN.'); return prikazSnimek(u); }
+  if (prikaz === 'kontrola') { console.log('Robot panelu: kontrola chyb na přehledu SYSTEMS – GEN.'); return prikazKontrola(u); }
   if (prikaz === 'motohodiny') { console.log('Robot panelu: motohodiny (SERVICE → OPH).'); return prikazMotohodiny(u); }
   const duvod = process.env.PANEL_ROBOT_DUVOD || 'rucne';
   console.log(`Robot tržeb: ${{ konec_mesice: 'konec měsíce', zkouska: 'zkouška cesty do menu a zpět na SYSTEMS (bez Ekonomiky)' }[duvod] || 'spuštěno ručně'}.`);

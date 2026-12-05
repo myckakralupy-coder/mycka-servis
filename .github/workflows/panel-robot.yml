@@ -3,14 +3,16 @@
 #   ekonomika  – otevře Ekonomiku (PIN), vyfotí TOTAL – záložky CASH CZK a CREDIT CARD – a pošle obrázky do schránky
 #                bota; hned je přečte a zapíše do Tržby → Počítadla, fotky zůstanou v appce u zápisu,
 #   motohodiny – hlavní menu → SERVICE → OPH, přečte motohodiny boxů 1–5 a databáze je zapíše i s fotkou obrazovky,
-#   snimek     – jen vyfotí, co panel zrovna ukazuje (nic nezmáčkne), a pošle to do appky (Servis → Panel myčky).
-# Spouští ho databáze (db/026, db/029) přes API workflow_dispatch: tlačítky v appce, ekonomiku vždy poslední den
-# v měsíci ve 23:30 a motohodiny každý večer ve 21:00 pražského času (pg_cron – na minutu přesně, GitHub plán by se
-# zpožďoval). Číslo běhu (beh) dostane od databáze a hlásí appce, jak to jde. Ručně jde pustit i tady (Run workflow);
+#   snimek     – dá panel na přehled SYSTEMS – GEN (přehled funkčnosti), vyfotí ho a pošle do appky (Servis → Panel),
+#   kontrola   – na přehledu SYSTEMS – GEN najde, co svítí červeně (MOTOVLOD přeskočí – kotel nemáme), a pošle to
+#                databázi; novou chybu rozešle všem do appky a na e-maily (db/031).
+# Spouští ho databáze (db/026, db/029, db/031) přes API workflow_dispatch: tlačítky v appce, ekonomiku vždy poslední den
+# v měsíci ve 23:30, motohodiny každý večer ve 21:00 pražského času a kontrolu chyb každou půlhodinu, když nikdo není
+# v práci (pg_cron – na minutu přesně, GitHub plán by se zpožďoval). Číslo běhu (beh) dostane od databáze a hlásí appce, jak to jde. Ručně jde pustit i tady (Run workflow);
 # duvod=zkouska jen ověří cestu po panelu: z aktuální stránky BACK do hlavního menu a zpět na SYSTEMS, bez Ekonomiky.
 # Potřebuje tajné údaje repozitáře PANEL_ROBOT (víceřádkový: ucet=, jmeno=, heslo=, vnc=, pin=, nepovinně pin_servis=)
 # a PANEL_BOT_KLIC. Repozitář je veřejný: výpis neobsahuje žádná čísla, hesla ani obrázky.
-name: Robot panelu – tržby, motohodiny, snímek
+name: Robot panelu – tržby, motohodiny, snímek, kontrola
 
 on:
   workflow_dispatch:
@@ -21,12 +23,12 @@ on:
         default: ''
         type: string
       duvod:
-        description: 'rucne, konec_mesice, denne, nebo zkouska (jen cesta do menu a zpět na SYSTEMS, Ekonomiku neotevře)'
+        description: 'rucne, konec_mesice, denne, kontrola, nebo zkouska (u ekonomiky jen cesta do menu a zpět na SYSTEMS)'
         required: false
         default: 'rucne'
         type: string
       prikaz:
-        description: 'ekonomika (tržby), motohodiny (SERVICE → OPH), nebo snimek (jen vyfotí panel)'
+        description: 'ekonomika (tržby), motohodiny (SERVICE → OPH), snimek (přehled SYSTEMS – GEN), nebo kontrola (chyby na přehledu)'
         required: false
         default: 'ekonomika'
         type: string

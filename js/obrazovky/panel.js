@@ -2,7 +2,9 @@
 // na tlačítko zobrazit hlavní panel, abych viděl, že je vše OK. Časem budou přibývat přednastavené příkazy, aby skript
 // provedl na panelu nějakou akci. Teď je to třeba čtení motohodin. Vyčtení ekonomiky ale patří do tržeb.“
 // Robot běží na GitHubu (scripts/panel_robot.mjs): přihlásí se přes M2Web na obrazovku panelu a udělá jeden příkaz.
-//   📺 snímek     – jen vyfotí, co panel ukazuje (nic nezmáčkne),
+//   📺 snímek     – přehled SYSTEMS – GEN, „kde je přehled funkčnosti“ (Michal 5. 12. večer): panel na něj dá a vyfotí,
+//   🚨 kontrola   – na přehledu hledá červené hlášky; sám každou půlhodinu, když nikdo není v práci, novou chybu pošle
+//                   všem do appky a na osobní e-maily (db/031). MOTOVLOD přeskakuje – kotel nemáme,
 //   ⏱️ motohodiny – SERVICE → OPH, zapíše motohodiny boxů i s fotkou obrazovky; sám každý večer ve 21:00,
 //   💰 ekonomika  – tržby z Ekonomiky, to je v Tržbách → Počítadla.
 // Najednou běží jen jeden příkaz; stav se tu obnovuje, dokud robot pracuje.
@@ -11,7 +13,8 @@ import { formatDatum, formatCas, dnesISO, pridejDny } from '../logika.js';
 import { nahledFotek } from './spolecne.js';
 
 export const PRIKAZY_ROBOTA = {
-  snimek: { ikona: '📺', nazev: 'Snímek panelu', trva: 'asi 2 minuty' },
+  snimek: { ikona: '📺', nazev: 'Přehled panelu', trva: 'asi 2 minuty' },
+  kontrola: { ikona: '🚨', nazev: 'Kontrola chyb', trva: 'asi 2 minuty' },
   motohodiny: { ikona: '⏱️', nazev: 'Motohodiny', trva: 'asi 3 minuty' },
   ekonomika: { ikona: '💰', nazev: 'Tržby z Ekonomiky', trva: 'asi 3 minuty' },
 };
@@ -23,6 +26,10 @@ const STAV = {
 };
 const prikazBehu = (b) => b?.prikaz || 'ekonomika';
 const bezi = (b) => ['ceka', 'bezi'].includes(b?.stav);
+const DUVODY = { denne: 'Večer', konec_mesice: 'Konec měsíce', kontrola: 'Půlhodinová kontrola', zkouska: 'Zkouška' };
+
+/** Jak chybu z panelu jmenovat: „FRWAT – LOW“ (popisek – nápis v červeném poli), jako robot a upozornění. */
+export const nazevChyby = (c) => [c?.nazev, c?.text].filter(Boolean).join(' – ') || 'červené pole na přehledu';
 
 /** „dnes 21:02“, „včera 21:01“, „3. 12. 21:00“ */
 export function kdyBeh(ts) {
@@ -51,6 +58,19 @@ export function obrazovkaPanelu(ctx) {
     }
     nacti();
   };
+  const prepnoutKontrolu = async (zapnuto, prepinac) => {
+    prepinac.disabled = true;
+    try {
+      await ctx.data.kontrolaPanelu(zapnuto);
+      toast(zapnuto ? 'Robot bude panel kontrolovat každou půlhodinu, když nikdo nebude v práci.' : 'Kontrola chyb panelu je vypnutá.');
+    } catch (e) {
+      prepinac.checked = !zapnuto;
+      ctx.chyba(e);
+    } finally {
+      prepinac.disabled = false;
+    }
+    nacti();
+  };
   const prepnoutVecer = async (zapnuto, prepinac) => {
     prepinac.disabled = true;
     try {
@@ -66,7 +86,9 @@ export function obrazovkaPanelu(ctx) {
 
   const vykresli = (s) => {
     const behy = s?.behy || [];
-    const aktivni = behy.find(bezi) || null;
+    const k = s?.kontrola || {};
+    // plánovaná kontrola mezi posledními příkazy není – běží-li, tlačítka čekají taky
+    const aktivni = behy.find(bezi) || (bezi(k.posledni) ? k.posledni : null);
     const tlacitko = (prikaz, text) => h('button', {
       class: 'tl zelene plne', type: 'button', disabled: Boolean(aktivni) || !s?.token || Boolean(s?.ukazka),
       onclick: () => spustit(prikaz),
@@ -78,22 +100,52 @@ export function obrazovkaPanelu(ctx) {
       if (!b) return null;
       const [ikona, vychozi, tonina] = STAV[b.stav] || STAV.chyba;
       return h('div', { class: `web-stav pruh ${tonina}` }, h('div', null,
-        `${ikona} ${b.duvod === 'denne' ? 'Večer' : b.duvod === 'konec_mesice' ? 'Konec měsíce' : 'Ručně'} ${kdyBeh(b.spusteno)}: ${b.zprava || vychozi}`,
+        `${ikona} ${DUVODY[b.duvod] || 'Ručně'} ${kdyBeh(b.spusteno)}: ${b.zprava || vychozi}`,
         b.odkaz && b.stav === 'chyba' ? [' ', h('a', { href: b.odkaz, target: '_blank', rel: 'noopener' }, 'Podrobnosti ↗')] : null));
     };
 
-    // 📺 Snímek panelu
+    // 📺 Přehled panelu: SYSTEMS – GEN (Michal 5. 12. večer: „bude ukazovat vždy systém, kde je přehled funkčnosti“)
     const snimek = s?.snimek || null;
     const posledniSnimek = behy.find((b) => prikazBehu(b) === 'snimek');
+    const poznamkaSnimku = String(snimek?.zprava || '').replace(/^Snímek panelu je v appce /, '');
     const kartaSnimku = h('section', { class: 'karta panel-snimek' },
-      h('h2', null, '📺 Hlavní panel myčky'),
+      h('h2', null, '📺 Přehled panelu – SYSTEMS'),
       snimek?.obrazky?.length ? [
-        nahledFotek(ctx, snimek.obrazky, 'Obrazovka panelu myčky'),
-        h('p', { class: 'tlumene' }, `Snímek ${kdyBeh(snimek.spusteno)}${snimek.zprava ? ` · ${snimek.zprava.replace(/^Snímek panelu je v appce /, '')}` : ''}`),
-      ] : h('p', { class: 'popis' }, 'Zatím žádný snímek. Ťukni na tlačítko – robot se přihlásí k panelu a vyfotí, co ukazuje.'),
-      h('div', { class: 'tlacitka' }, tlacitko('snimek', '📺 Zobrazit panel teď')),
+        nahledFotek(ctx, snimek.obrazky, 'Přehled panelu myčky (SYSTEMS – GEN)'),
+        h('p', { class: 'tlumene' }, `Snímek ${kdyBeh(snimek.spusteno)}${poznamkaSnimku && !/^Přehled panelu .*je v appce\.$/.test(poznamkaSnimku) ? ` · ${poznamkaSnimku}` : ''}`),
+      ] : h('p', { class: 'popis' }, 'Zatím žádný snímek. Ťukni na tlačítko – robot se přihlásí k panelu, dá ho na přehled SYSTEMS a vyfotí ho.'),
+      h('div', { class: 'tlacitka' }, tlacitko('snimek', '📺 Zobrazit přehled teď')),
       posledniSnimek && (bezi(posledniSnimek) || posledniSnimek.stav === 'chyba') ? stavBehu(posledniSnimek) : null,
-      h('p', { class: 'tlumene' }, 'Robot se přihlásí přes M2Web a jen vyfotí obrazovku – na panelu nic nezmáčkne. Trvá to asi 2 minuty.'));
+      h('p', { class: 'tlumene' }, 'Robot se přihlásí přes M2Web, dá panel na SYSTEMS – záložku GEN (přehled funkčnosti: čerpadla, tlaky, teploty, '
+        + 'hlášky) a vyfotí ho. Zmáčkne jen BACK, SYSTEMS a GEN; když už tam panel je, nic. Trvá to asi 2 minuty.'));
+
+    // 🚨 Kontrola chyb: každou půlhodinu, když nikdo není v práci (db/031)
+    const kontrolaZapnuta = k.zapnuto === true;
+    const prepKontroly = h('input', { type: 'checkbox', checked: kontrolaZapnuta, disabled: Boolean(s?.ukazka),
+      'aria-label': 'Kontrolovat panel každou půlhodinu, když nikdo není v práci' });
+    prepKontroly.addEventListener('change', () => prepnoutKontrolu(prepKontroly.checked, prepKontroly));
+    const chybyPanelu = k.chyby || [];
+    const rucniKontrola = behy.find((b) => prikazBehu(b) === 'kontrola');
+    const posledniKontrola = [k.posledni, rucniKontrola].filter(Boolean).sort((a, b) => (a.spusteno < b.spusteno ? 1 : -1))[0] || null;
+    const kartaKontroly = h('section', { class: 'karta panel-kontrola' },
+      h('h2', null, '🚨 Kontrola chyb na panelu'),
+      h('p', { class: 'popis' }, 'Robot otevře přehled SYSTEMS – GEN a hledá, co svítí červeně. Novou chybu hned pošle všem do appky (oznámení v telefonu, '
+        + 'i mimo směnu) a na osobní e-maily. Hlášku MOTOVLOD přeskakuje – kotel nemáte.'),
+      h('label', { class: 'prepinac' }, h('span', null, h('b', null, 'Každou půlhodinu, když nikdo není v práci'), h('br'),
+        h('span', { class: 'tlumene' }, kontrolaZapnuta ? 'Zapnuto – jen když nikdo nemá píchnutý příchod a robot nedělá nic jiného.' : 'Vypnuto – panel se kontroluje jen tlačítkem.')),
+      prepKontroly),
+      chybyPanelu.length ? h('div', { class: 'panel-chyby-seznam' },
+        h('ul', { class: 'seznam' }, chybyPanelu.map((c) => h('li', null,
+          h('div', { class: 'nazev' }, `🔴 ${nazevChyby(c)}`),
+          h('div', { class: 'vedlejsi' }, `svítí od ${kdyBeh(c.zjisteno)}${c.naposledy && c.naposledy !== c.zjisteno ? ` · naposledy viděno ${kdyBeh(c.naposledy)}` : ''}`
+            + (c.oznameno ? ' · upozornění odešlo' : ' · upozornění neodešlo (web není propojený?)'))))),
+        nahledFotek(ctx, chybyPanelu.map((c) => c.fotka).filter(Boolean).slice(0, 1), 'Přehled panelu se zvýrazněnou chybou'))
+        : posledniKontrola?.vysledek?.prehled ? h('div', { class: 'web-stav pruh ok' }, '✅', h('div', null, 'Na panelu nic nesvítí červeně (MOTOVLOD se nepočítá).')) : null,
+      h('div', { class: 'tlacitka' }, tlacitko('kontrola', '🚨 Zkontrolovat teď')),
+      posledniKontrola ? stavBehu(posledniKontrola) : null,
+      k.za_den ? h('p', { class: 'tlumene' }, `Za posledních 24 hodin: ${k.za_den} ${k.za_den === 1 ? 'kontrola' : k.za_den < 5 ? 'kontroly' : 'kontrol'}`
+        + `${k.nevyslo_za_den ? `, nevyšlo ${k.nevyslo_za_den}` : ''}.`) : null,
+      (k.vyresene || []).length ? h('p', { class: 'tlumene' }, `Zmizelo z panelu: ${k.vyresene.map((c) => `${nazevChyby(c)} (${kdyBeh(c.vyreseno)})`).join(', ')}.`) : null);
 
     // ⏱️ Motohodiny
     const posledniMth = behy.find((b) => prikazBehu(b) === 'motohodiny');
@@ -132,7 +184,7 @@ export function obrazovkaPanelu(ctx) {
           diagnostika.length ? [h('div', { class: 'vedlejsi' }, 'Co robot viděl:'), nahledFotek(ctx, diagnostika, 'Obrazovka panelu, když robot skončil')] : null);
       }))) : null;
 
-    nahrad(misto, varovani, kartaSnimku, kartaMth, kartaEko, kartaBehu);
+    nahrad(misto, varovani, kartaSnimku, kartaKontroly, kartaMth, kartaEko, kartaBehu);
     return aktivni;
   };
 

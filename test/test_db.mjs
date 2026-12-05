@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -1747,6 +1747,143 @@ ok++;
   over((await jako(S, 'select * from public.a5_pouziti')).rows?.length === 4 && (await jako(T, 'select * from public.a5_pouziti')).rows?.length === 4, 'správce a náhled tržeb je vidí');
   over((await jako(S, "insert into public.a5_pouziti (id, cas, osobni) values (99, now(), 'X')")).chyba, 'platby jednotlivě appka nezapíše');
   over((await jako(null, 'select public.flotily_z_a5($1, $2::jsonb) v', [vyzva, '{}'])).chyba?.includes('výzva'), 'výzva platí jen jednou');
+}
+
+// ---------- Kontrola chyb panelu (031): výsledek od robota, upozornění všem, jen když nikdo není v práci ----------
+{
+  await db.exec(sql('db/031_kontrola_panelu.sql'));   // po znovu puštěné 029 výš
+  await db.exec(sql('db/031_kontrola_panelu.sql'));   // jde pustit znovu
+  const jakoSluzba = async (dotaz, par = []) => {
+    try {
+      return await db.transaction(async (tx) => { await tx.query('set local role service_role'); return { rows: (await tx.query(dotaz, par)).rows }; });
+    } catch (e) { return { chyba: e.message }; }
+  };
+  const beh = async (id) => (await db.query('select * from public.robot_beh where id = $1', [id])).rows[0];
+  const github = async () => (await db.query("select * from net.odeslane where url like 'https://api.github.com/%' order by id desc limit 1")).rows[0];
+  const webu = async () => (await db.query("select body from net.odeslane where url like '%/api/servis/udalost' order by id")).rows.map((x) => x.body).filter((x) => x.table === 'panel_chyba');
+  const aktivni = async () => (await db.query('select * from public.panel_chyba where vyreseno is null order by zjisteno')).rows;
+  const novyBeh = async (duvod = 'rucne') => {
+    await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+    return (await db.query("select public.robot_spust($1, null, now(), 'kontrola') v", [duvod])).rows[0].v;
+  };
+  const kontrola = (id, vysledek, fotka = null) => jakoSluzba('select public.robot_kontrola($1, $2::jsonb, $3) v', [id, JSON.stringify(vysledek), fotka]);
+  // lidé s opravdovými e-maily: aktivní zaměstnanec dostane e-mail, vypnutý a nahlížející ne
+  const P = '00000000-0000-4000-8000-000000000031';
+  const P2 = '00000000-0000-4000-8000-000000000032';
+  const P3 = '00000000-0000-4000-8000-000000000033';
+  for (const [id, jmeno, email, role, aktivni] of [[P, 'Pavel', 'Pavel@Mycka.Test', 'zamestnanec', true], [P2, 'Starý', 'stary@mycka.test', 'zamestnanec', false],
+    [P3, 'Olga', 'olga@mycka.test', 'nahled', true]]) {
+    await db.query('insert into auth.users (id, email) values ($1, $2) on conflict do nothing', [id, email]);
+    await db.query('insert into public.osoba (id, jmeno, email, role, aktivni) values ($1, $2, $3, $4, $5) on conflict do nothing', [id, jmeno, email, role, aktivni]);
+  }
+
+  // tlačítko „Zkontrolovat teď“ (jen správce)
+  await db.query("update public.robot_beh set stav = 'chyba' where stav in ('ceka', 'bezi')");
+  let r = await jako(S, "select public.spustit_robota('kontrola') v");
+  const b1 = r.rows?.[0]?.v;
+  let b = await beh(b1);
+  over(b?.prikaz === 'kontrola' && b.duvod === 'rucne' && (await github())?.body?.inputs?.prikaz === 'kontrola', 'kontrola: tlačítko spustí robota s příkazem kontrola', JSON.stringify([r, b]));
+  over((await jako(A, "select public.spustit_robota('kontrola')")).chyba?.includes('jen správce'), 'kontrolu z appky spouští jen správce');
+
+  // výsledek od robota: MOTOVLOD a pole pod WSPMP přeskočit, nesmysl zahodit, nová chyba → panel_chyba a jedna zpráva webu
+  const FRWAT = { x: 1226, y: 98, w: 52, h: 20, nazev: 'FRWAT', text: 'LOW' };
+  const vysledek = { prehled: true, chyby: [FRWAT, { x: 700, y: 400, w: 110, h: 25, nazev: '', text: 'M0T0VL0D' }, { x: 443, y: 210, w: 109, h: 25, nazev: '', text: '' },
+    { x: 10, y: 300, w: 60, h: 20, nazev: 'WSPMP', text: 'ERR' }, { x: 'zlo', y: 1, w: 1, h: 1, text: 'X' }, { x: 5000, y: 1, w: 1, h: 1 }], preskoceno: [{ nazev: 'WSPMP', text: 'MOTOVLOD' }] };
+  over((await jako(null, 'select public.robot_kontrola($1, $2::jsonb, null)', [b1, JSON.stringify(vysledek)])).chyba, 'kontrola: veřejný klíč výsledek nezapíše');
+  over((await jako(S, 'select public.robot_kontrola($1, $2::jsonb, null)', [b1, JSON.stringify(vysledek)])).chyba, 'kontrola: ani správce z appky (jen schránka robota)');
+  await db.exec('delete from net.odeslane');
+  r = await kontrola(b1, vysledek, 'panel/chyby/2026-12-05-230712-abc123.jpg');
+  let ch = await aktivni();
+  let w = await webu();
+  over(r.rows?.[0]?.v?.nove === 1 && r.rows[0].v.preskoceno === 4 && ch.length === 1 && ch[0].nazev === 'FRWAT' && ch[0].text === 'LOW' && ch[0].x === 1226
+    && ch[0].fotka === 'panel/chyby/2026-12-05-230712-abc123.jpg' && ch[0].beh === b1 && ch[0].oznameno === true,
+  'kontrola: nová chyba se zapíše (MOTOVLOD, pole pod WSPMP a nesmysly ne)', JSON.stringify([r, ch]));
+  const rec = w[0]?.record || {};
+  over(w.length === 1 && rec.id === b1 && JSON.stringify(rec.chyby) === '["FRWAT – LOW"]' && rec.emaily.includes('pavel@mycka.test')
+    && !rec.emaily.includes('stary@mycka.test') && !rec.emaily.includes('olga@mycka.test') && rec.odkaz === 'https://myckakralupy-coder.github.io/mycka-servis/',
+  'kontrola: webu jde jedna zpráva – chyby, e-maily členů týmu a odkaz do appky', JSON.stringify(w));
+  b = await beh(b1);
+  over(b.vysledek?.nove === 1 && b.vysledek.chyby.length === 1 && b.obrazky[0] === 'panel/chyby/2026-12-05-230712-abc123.jpg', 'kontrola: běh si pamatuje výsledek a fotku', JSON.stringify(b));
+  over((await jako(A, 'select nazev from public.panel_chyba')).rows?.length === 1 && (await jako(S, 'select nazev from public.panel_chyba')).rows?.length === 1,
+    'chybu panelu vidí celý tým (zaměstnanec i správce)');
+  over((await jako(T, 'select * from public.panel_chyba')).rows?.length === 0 && (await jako(null, 'select * from public.panel_chyba')).chyba,
+    'nahlížející bez servisu ani veřejný klíč chyby nevidí');
+  const zmena = await jako(S, 'update public.panel_chyba set vyreseno = now()');
+  over((zmena.chyba || zmena.pocet === 0) && (await aktivni()).length === 1 && (await jako(A, 'insert into public.panel_chyba (x, y, w, h) values (1, 1, 1, 1)')).chyba,
+    'chyby zapisuje jen robot (appka ne)', JSON.stringify(zmena));
+  over((await jako(A, "select public.oznameni_prijemci('panel', $1) x", [[S, A, X, P3]])).rows?.length === 4, 'příjemci: funkce běží');
+  const prij = Object.fromEntries((await db.query("select * from public.oznameni_prijemci('panel', $1)", [[S, A, X, P3]])).rows.map((x) => [x.osoba_id, [x.chce, x.smena]]));
+  over(JSON.stringify([prij[S], prij[A], prij[X], prij[P3]]) === '[[true,true],[true,true],[false,true],[false,true]]',
+    'oznámení o chybě panelu: celý tým povinně a i mimo směnu, vypnutý a nahlížející ne', JSON.stringify(prij));
+
+  // stejná chyba znovu → trvá, znovu se nehlásí; zmizí → vyřešeno; do 2 hodin zpátky → svítí, nehlásí se
+  await db.exec('delete from net.odeslane');
+  const b2 = await novyBeh();
+  r = await kontrola(b2, { prehled: true, chyby: [{ ...FRWAT, x: 1227, text: '' }], preskoceno: [] }, 'panel/chyby/2026-12-05-233712-def456.jpg');
+  ch = await aktivni();
+  over(r.rows?.[0]?.v?.nove === 0 && r.rows[0].v.trvaji === 1 && ch.length === 1 && ch[0].text === 'LOW' && ch[0].beh === b2 && ch[0].fotka.endsWith('def456.jpg') && !(await webu()).length,
+    'kontrola: chyba, která na panelu zůstává, se znovu nehlásí (nápis zůstane, fotka nejnovější)', JSON.stringify([r, ch]));
+  const b3 = await novyBeh('kontrola');
+  r = await kontrola(b3, { prehled: true, chyby: [], preskoceno: [{ text: 'MOTOVLOD' }] });
+  over(r.rows?.[0]?.v?.vyreseno === 1 && !(await aktivni()).length, 'kontrola: chyba zmizela z panelu → zmizí i z appky', JSON.stringify(r));
+  const b4 = await novyBeh('kontrola');
+  r = await kontrola(b4, { prehled: true, chyby: [FRWAT], preskoceno: [] });
+  ch = await aktivni();
+  over(r.rows?.[0]?.v?.nove === 0 && ch.length === 1 && !(await webu()).length && (await db.query('select count(*)::int n from public.panel_chyba')).rows[0].n === 1,
+    'kontrola: blikající chyba (zpátky do 2 hodin) zase svítí, ale znovu se nehlásí', JSON.stringify([r, ch]));
+  const b5 = await novyBeh('kontrola');
+  r = await kontrola(b5, { prehled: false, proc: 'Panel ukazuje obrazovku, kterou robot nezná.' });
+  over(r.rows?.[0]?.v?.prehled === false && (await aktivni()).length === 1 && (await beh(b5)).vysledek?.prehled === false,
+    'kontrola: když se robot na přehled nedostal, chyby v appce zůstanou, jak jsou', JSON.stringify(r));
+  const b6 = await novyBeh('kontrola');
+  r = await kontrola(b6, { prehled: true, chyby: [FRWAT, { x: 300, y: 500, w: 80, h: 20, nazev: 'ROWAT', text: 'LEVEL' }], preskoceno: [] }, '../spravce/x.jpg');
+  ch = await aktivni();
+  w = await webu();
+  over(r.rows?.[0]?.v?.nove === 1 && ch.length === 2 && w.length === 1 && JSON.stringify(w[0].record.chyby) === '["ROWAT – LEVEL"]' && ch.every((x) => !String(x.fotka).includes('..')),
+    'kontrola: další nová chyba se ohlásí (jen ona), cizí cesta k fotce se nezapíše', JSON.stringify([r, ch, w]));
+  const zk = await novyBeh('zkouska');
+  r = await kontrola(zk, { prehled: true, chyby: [{ x: 50, y: 700, w: 60, h: 20, nazev: 'NOVA', text: 'ERR' }], preskoceno: [] });
+  over(r.rows?.[0]?.v?.zkouska === true && (await aktivni()).length === 2 && (await webu()).length === 1 && (await beh(zk)).vysledek?.chyby?.length === 1,
+    'zkouška: výsledek u běhu, chyby ani upozornění ne', JSON.stringify(r));
+  await db.query("update public.robot_beh set stav = 'hotovo' where id = $1", [zk]);
+  over((await kontrola(zk, { prehled: true, chyby: [] })).chyba?.includes('už skončil'), 'hotový běh už nic nezapíše');
+  await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+  const mth = (await db.query("select public.robot_spust('rucne', null, now(), 'motohodiny') v")).rows[0].v;
+  over((await kontrola(mth, { prehled: true, chyby: [] })).chyba?.includes('není'), 'výsledek kontroly k jinému příkazu nejde');
+
+  // stav pro appku: kontrola (zapnutá, poslední, chyby), plánované kontroly mezi běhy nejsou
+  r = await jako(S, 'select public.stav_robota() v');
+  const k = r.rows?.[0]?.v?.kontrola;
+  over(k?.zapnuto === false && k.chyby.length === 2 && k.posledni?.prikaz === 'kontrola' && k.za_den >= 6 && k.nevyslo_za_den === 1 && k.vyresene.length === 0
+    && !r.rows[0].v.behy.some((x) => x.prikaz === 'kontrola' && x.duvod !== 'rucne'),
+  'stav robota: souhrn kontrol a chyby; plánované kontroly mezi posledními příkazy nejsou', JSON.stringify(k).slice(0, 400));
+
+  // plán: každou půlhodinu, jen když je zapnutá, nikdo není v práci a robot nic nedělá
+  await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+  await db.query('delete from public.dochazka where odchod is null');
+  const plan = async () => (await db.query('select public.robot_kontrola_plan() v')).rows[0].v;
+  over(await plan() === null, 'plán: vypnutá kontrola nic nespustí');
+  await db.query("update public.nastaveni set hodnota = 'true' where klic = 'robot_kontrola'");
+  await db.query("insert into public.dochazka (osoba_id, den, prichod) values ($1, $2, now() - interval '1 hour')", [P, dnes]);
+  over(await plan() === null, 'plán: někdo je v práci (otevřená docházka) → nic');
+  await db.query("update public.dochazka set odchod = now() - interval '5 minutes' where osoba_id = $1 and odchod is null", [P]);
+  await db.query("insert into public.robot_beh (spusteno, duvod, prikaz, stav) values (now() - interval '15 days', 'kontrola', 'kontrola', 'hotovo'), (now() - interval '15 days', 'rucne', 'kontrola', 'hotovo')");
+  const pb = await plan();
+  b = await beh(pb);
+  const g = await github();
+  over(b?.prikaz === 'kontrola' && b.duvod === 'kontrola' && g?.body?.inputs?.prikaz === 'kontrola' && g.body.inputs.duvod === 'kontrola',
+    'plán: nikdo v práci → robot kontroluje', JSON.stringify([b, g?.body]));
+  over((await db.query("select count(*)::int n from public.robot_beh where spusteno < now() - interval '14 days' and prikaz = 'kontrola'")).rows[0].n === 1,
+    'plán: staré plánované kontroly se uklidí (ručně spuštěné zůstanou)');
+  over(await plan() === null, 'plán: robot zrovna pracuje → nic');
+  await db.query("update public.robot_beh set stav = 'hotovo' where id = $1", [pb]);
+  await db.query("insert into public.dochazka (osoba_id, den, prichod) values ($1, $2::date - 1, now() - interval '30 hours')", [P, dnes]);   // den si dopočítá kontrola úseku
+  over(typeof await plan() === 'string', 'plán: včerejší zapomenutý odchod kontrolu nezastaví');
+  await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+  await db.query("update vault.secrets set name = 'github_robot_token_x' where name = 'github_robot_token'");
+  over(await plan() === null, 'plán: bez GitHub tokenu nic (ať se každou půlhodinu nezapisuje chyba)');
+  await db.query("update vault.secrets set name = 'github_robot_token' where name = 'github_robot_token_x'");
+  over((await jako(A, 'select public.robot_kontrola_plan()')).chyba, 'plán nejde volat z appky');
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
