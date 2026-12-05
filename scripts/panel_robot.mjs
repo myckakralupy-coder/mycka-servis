@@ -644,7 +644,8 @@ export async function ocr() {
       }
     }
     // Ověření: číslo ještě jednou jinou cestou – výřez kolem slova s číslem prahem Otsu (písmena povolená, za číslem
-    // bývá „h“, a jen číslice). Platí, když ověření sedí, nebo když stejné číslo dalo aspoň 3 průchody.
+    // bývá „h“, a jen číslice). Platí, když ověření sedí, nebo když stejné číslo daly aspoň 2 průchody (5. 12. na
+    // skutečném panelu: „3319“ dvakrát stejně, výřez ho nepřečetl). Pak ho musí potvrdit ještě druhý snímek.
     const hodnoty = {};
     const nejiste = {};
     for (const box of BOXY) {
@@ -666,7 +667,7 @@ export async function ocr() {
           overeno = Number((await prectiOblast(png, jenCislice, cisla)).replace(/\D/g, '')) === mth;
         }
       }
-      if (overeno || pocet >= 3) hodnoty[box] = mth;
+      if (overeno || pocet >= 2) hodnoty[box] = mth;
       else nejiste[box] = moznosti.slice(0, 3).map(([v, x]) => `${v}×${x.pocet}`).join(', ');
     }
     return { hodnoty, nejiste };
