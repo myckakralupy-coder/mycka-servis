@@ -7,7 +7,8 @@
 -- pro flotily s galerií fotek a otiskem.“
 --
 -- 1) Druh karty 'zamestnanci' (pracovní QR kódy) vedle 'zdarma' (mytí zdarma, Erikova skupina): obojí nikdy dluh,
---    nefakturuje se. Jana, Míša a Michal (v 029 „zdarma“) jdou mezi zaměstnance.
+--    nefakturuje se. Jana, Míša a Michal (v 029 „zdarma“) jdou mezi zaměstnance. Skupina Benefity v A5 už není
+--    automaticky „zdarma“ (Vašek Žemlička zůstane nezařazený, jako v A5).
 -- 2) Platby kartami s osobním číslem jednotlivě (a5_pouziti: čas, zařízení, částka) – posílá je server webu 1.39 spolu
 --    s útratou ve 20:00. Appka z nich ukazuje mytí po dnech u všech skupin a u zaměstnanců, kdo byl v tu chvíli
 --    píchnutý v docházce.
@@ -21,11 +22,13 @@ alter table public.flotila_firma drop constraint if exists flotila_firma_druh_ch
 alter table public.flotila_firma add constraint flotila_firma_druh_check
   check (druh is null or druh in ('flotila', 'qr', 'zamestnanci', 'zdarma'));
 
--- Bez ručního nastavení podle skupiny v A5: zaměstnanci → zaměstnanci, benefit/zdarma → mytí zdarma, QR → QR kód
+-- Bez ručního nastavení podle skupiny v A5: zaměstnanci → zaměstnanci, Erikova skupina (název s „Erik“ nebo „zdarma“)
+-- → mytí zdarma, QR → QR kód. Benefity NEjsou Erikova skupina (Michal 5. 12.: „v A5 by Erikova skupina měla být
+-- oddělená; kdo v ní není, tam nedávej – nech ho nezařazeného, tak jak je v A5“).
 create or replace view public.flotila_druhy with (security_invoker = true) as
   select public.flotila_firma_klic(k.firma) as klic,
          coalesce(max(f.druh), case when bool_or(k.skupina ~* 'zam[eě]stnan') then 'zamestnanci'
-                                    when bool_or(k.skupina ~* '(benefit|zdarma)') then 'zdarma'
+                                    when bool_or(k.skupina ~* '(erik|zdarma)') then 'zdarma'
                                     when bool_or(k.skupina ~* '(^|[^a-z])qr([^a-z]|$)') then 'qr' else 'flotila' end) as druh,
          max(f.druh) is not null as rucne
     from public.flotila_karta k

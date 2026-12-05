@@ -151,7 +151,7 @@ z A5Web (`flotily_import`).
 Druhy karet (Michal 5. 12., `db/029`, `db/030`): **flotila** (firma, dlužníci a čekající jsou jen mezi firmami), **QR kód**
 (soukromá osoba – neproplacené zvlášť v sekci QR kódy, platby z banky se k nim přiřazují stejně), **zaměstnanci**
 (pracovní QR kódy) a **mytí zdarma** (Erikova skupina) – poslední dva nikdy dluh, jen kolik umyli; platby z banky se k nim
-nepárují. Bez ručního nastavení podle skupiny v A5 (zaměstnanci → zaměstnanci, benefit / zdarma → mytí zdarma), jinak
+nepárují. Bez ručního nastavení podle skupiny v A5 (zaměstnanci → zaměstnanci, Erik / zdarma → mytí zdarma), jinak
 flotila; mění se u firmy výběrem. Karta, o které A5 nic
 neřeklo (neznámá, jen osobní číslo), jde pojmenovat a zařadit (třeba „ČENĚK Kralupy“ → zdarma); A5 ruční jméno
 nepřepíše. V Tržbách je karta **Platby z A5 po měsících** (vysavače kartou, flotily, QR kódy, zdarma) a ve výčetce
@@ -161,7 +161,8 @@ Zaměstnanci a mytí zdarma (Michal 5. 12., `db/030`, server webu 1.39): **zamě
 (Jana, Míša, Michal a další, kdo se zařadí) – nikdy dluh. Každé mytí na ně appka přiřadí tomu, kdo byl v tu chvíli
 píchnutý v docházce (± 15 minut); když nikdo, je to **mimo směnu** a u mytí je, kdo si ten den píchnul, případně že ten
 den nikdo v práci nebyl. Po měsících je tabulka kdo kolik ve směně a mimo ni a pod ní každé mytí. **Mytí zdarma** je
-Erikova skupina (skupina Benefity v A5) – u každého člověka kolik promyl po měsících a po dnech. Mytí po dnech mají všechny
+Erikova skupina (v A5 vlastní skupina – název s „Erik“ nebo „zdarma“ se zařadí sám; Benefity to nejsou, kdo není
+v Erikově skupině, zůstane nezařazený) – u každého člověka kolik promyl po měsících a po dnech. Mytí po dnech mají všechny
 skupiny (firmy, QR kódy, zaměstnanci, mytí zdarma): server webu posílá ve 20:00 i platby jednotlivě (`a5_pouziti`: čas,
 zařízení, částka; jedno mytí = platby jedním QR kódem na stejném místě do 20 minut). Správce má u každé firmy, QR kódu
 i obou skupin tlačítko **📷 Fotky z kamer**: galerie jako v aplikaci Klub (výřez boxu z kamery, otisk QR kódu, čas, místo,

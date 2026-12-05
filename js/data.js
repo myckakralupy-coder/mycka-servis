@@ -129,7 +129,7 @@ function ukazkaFlotil(dnes) {
     { osobni: 'U4', karta: '1004', firma: 'Pekárna U Mostu', spz: '4GH 2222', skupina, klic: 'pekarna u mostu' },
     { osobni: 'U5', karta: '1005', firma: 'PETRA Kralupy', spz: 'ŠKODA', skupina, klic: 'petra kralupy' },
     { osobni: 'U6', karta: '1006', firma: 'Karel Novák', spz: 'auto', skupina, klic: 'karel novak' },
-    { osobni: 'U7', karta: '1007', firma: 'Jan Dobrý', spz: '1', skupina: 'Benefity', klic: 'jan dobry' },
+    { osobni: 'U7', karta: '1007', firma: 'Jan Dobrý', spz: '1', skupina: 'Erikova skupina', klic: 'jan dobry' },
     { osobni: '2026000123', karta: '2026000123', firma: null, spz: null, skupina: null, klic: null },
   ];
   const utrata = utrataUkazky(dnes);

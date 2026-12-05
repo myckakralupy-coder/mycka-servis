@@ -1695,14 +1695,16 @@ ok++;
     ('2026330999', '2026330999', 'JANA Kralupy', 'ŠKODA', 'Firemní flotily fakturované no limit', 'import'),
     ('2026314552', '2026314552', 'MICHAL Kralupy', 'TESLA', 'Firemní flotily fakturované no limit', 'import'),
     ('RADEK1', 'RADEK1', 'Radek Kralupy', null, 'Zaměstnanci', 'a5'),
-    ('ERIK1', '2026999001', 'Erik Šrámek', '1', 'Benefity', 'a5')
+    ('ERIK1', '2026999001', 'Erik Šrámek', '1', 'Erikova skupina', 'a5')
     on conflict (osobni) do update set firma = excluded.firma, spz = excluded.spz, skupina = excluded.skupina`);
   over((await db.query("select druh from public.flotila_firma where klic = 'michal kralupy'")).rows[0]?.druh === 'zamestnanci',
     'pracovní QR kódy (v 029 „zdarma“) jsou mezi zaměstnanci');
   let r = await jako(S, "select public.flotily_druh('jana kralupy', 'zamestnanci')");
   const d = await druhy();
   over(!r.chyba && d['jana kralupy'] === 'zamestnanci' && d['radek kralupy'] === 'zamestnanci' && d['erik sramek'] === 'zdarma',
-    'zaměstnanci ručně i podle skupiny v A5, Benefity = mytí zdarma', JSON.stringify([r, d]));
+    'zaměstnanci ručně i podle skupiny v A5, Erikova skupina = mytí zdarma', JSON.stringify([r, d]));
+  over(d['vasek benefit'] === 'flotila' && !(await fakturovane()).includes('vasek benefit'),
+    'Benefity nejsou Erikova skupina: karta zůstane nezařazená (nefakturuje se, jako v A5)', JSON.stringify(d['vasek benefit']));
   over(!(await fakturovane()).some((k) => ['jana kralupy', 'michal kralupy', 'erik sramek'].includes(k)), 'zaměstnancům ani mytí zdarma se nefakturuje', JSON.stringify(await fakturovane()));
   over((await jako(S, "select public.flotily_druh('jana kralupy', 'darek')")).chyba?.includes('Neznámý druh'), 'neznámý druh dál nejde');
   await db.query("insert into public.flotila_karta (osobni, karta, zdroj) values ('2026342895', '2026342895', 'a5') on conflict do nothing");
@@ -1718,7 +1720,7 @@ ok++;
   const sled = r.rows?.[0]?.v?.sledovat || [];
   const jana = sled.find((x) => x.osobni === '2026330999');
   over(r.rows?.[0]?.v?.ok && jana?.skupina === 'zamestnanci' && jana.jmeno === 'JANA Kralupy · ŠKODA' && sled.some((x) => x.osobni === 'ERIK1' && x.skupina === 'zdarma' && x.jmeno === 'Erik Šrámek')
-    && sled.some((x) => x.osobni === '2026342895' && x.skupina === 'zamestnanci') && !sled.some((x) => /synthos/i.test(x.jmeno)),
+    && sled.some((x) => x.osobni === '2026342895' && x.skupina === 'zamestnanci') && !sled.some((x) => /synthos|benefit/i.test(x.jmeno)),
   'výzva nese karty zaměstnanců a mytí zdarma (jméno, SPZ), firmy ne', JSON.stringify(sled));
   over((await jako(null, 'select public.flotily_vyzva($1) v', ['x'.repeat(64)])).rows?.[0]?.v?.sledovat === undefined, 'cizí výzva karty nedostane');
 
