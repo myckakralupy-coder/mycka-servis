@@ -375,7 +375,7 @@ async function prectiOph(panel, s, log) {
     log('Záložka OPH se nepřepnula – klepnu ještě jednou.');
     await panel.klikni(bod);
   }
-  const v = await panel.cekejNaMotohodiny(25000);
+  const v = await panel.cekejNaMotohodiny(45000);
   if (!v || !Object.keys(v.hodnoty).length) throw new ChybaRobota('Na záložce OPH jsem motohodiny nepřečetl (dvě čtení po sobě se neshodla).');
   log(`OPH ✓ přečteno ${Object.keys(v.hodnoty).length} z 5 boxů.`);
   return v;
@@ -411,7 +411,7 @@ export async function projdiServis(panel, { pinServis = null, log = () => {} } =
     throw e;
   }
   const kde = await nechNaSystemech(panel, { log });
-  return { hodnoty: v.hodnoty, png: v.png, varovani: kde ? null : ZKONTROLUJ };
+  return { hodnoty: v.hodnoty, png: v.png, nejiste: v.nejiste || {}, varovani: kde ? null : ZKONTROLUJ };
 }
 
 /** Snímek panelu (prikaz=snimek): jen vyfotí, co panel ukazuje (počká, až se načte), nic nezmáčkne. */
@@ -624,30 +624,52 @@ export async function ocr() {
    * ještě jednou jiným čtením (výřez s Otsuovým prahem) – platí jen čísla, na kterých se obě čtení shodnou.
    */
   const motohodiny = async (png) => {
-    let nalezeno = {};
-    let radkyBoxu = [];
+    // hlasy: box → hodnota → { pocet, radek } ze všech průchodů (s rámečky i bez, tři prahy jasu)
+    const hlasy = {};
+    const pridej = (box, mth, radek) => {
+      const b = (hlasy[box] ||= new Map());
+      const x = b.get(mth) || { pocet: 0, radek };
+      x.pocet += 1;
+      b.set(mth, x);
+    };
+    const jiste = () => BOXY.every((b) => [...(hlasy[b]?.values() || [])].some((x) => x.pocet >= 2));
     hledani: for (const cary of [true, false]) {
       for (const prah of [170, 120, 90]) {
         const r = await radky(png, OBLASTI.obsah, prah, '6', { cary });
-        const h = motohodinyZRadku(r);
-        if (Object.keys(h).length > Object.keys(nalezeno).length) { nalezeno = h; radkyBoxu = r; }
-        if (Object.keys(h).length === 5) break hledani;
+        const zRadku = {};
+        for (const radek of r) for (const [box, mth] of Object.entries(motohodinyZRadku([radek]))) { pridej(box, mth, radek); zRadku[box] = true; }
+        // „BAY l“ podle pořadí (jen když je řádků přesně 5)
+        for (const [box, mth] of Object.entries(motohodinyZRadku(r))) if (!zRadku[box]) pridej(box, mth, r.find((x) => /BAY|WASH/i.test(x.text) && String(x.text).includes(String(mth))) || null);
+        if (jiste()) break hledani;
       }
     }
+    // Ověření: číslo ještě jednou jinou cestou – výřez kolem slova s číslem prahem Otsu (písmena povolená, za číslem
+    // bývá „h“, a jen číslice). Platí, když ověření sedí, nebo když stejné číslo dalo aspoň 3 průchody.
     const hodnoty = {};
-    for (const [box, mth] of Object.entries(nalezeno)) {
-      // slovo s číslem v řádku toho boxu → výřez kolem něj → přečíst znovu
-      const radek = radkyBoxu.find((x) => motohodinyZRadku([x])[box] === mth) || null;
-      const slovo = radek?.slova.find((w) => w.text.replace(/\D/g, '') === String(mth) || w.text.replace(/[^0-9]/g, '').startsWith(String(mth)));
-      if (!slovo) continue;
-      const o = { left: Math.max(0, Math.floor(slovo.x0) - 6), top: Math.max(0, Math.floor(slovo.y0) - 6) };
-      o.width = Math.min(SIRKA - o.left, Math.ceil(slovo.x1 - slovo.x0) + 12);
-      o.height = Math.min(VYSKA - o.top, Math.ceil(slovo.y1 - slovo.y0) + 12);
-      // písmena povolená (za číslem bývá „h“), platí první číslo – jiná cesta než maska, ať se chyby nesčítají
-      const znovu = Number((/\d{1,7}/.exec((await prectiOblast(png, o, text)).replace(/\s+/g, '')) || [])[0]);
-      if (znovu === mth) hodnoty[box] = mth;
+    const nejiste = {};
+    for (const box of BOXY) {
+      const moznosti = [...(hlasy[box]?.entries() || [])].sort((a, b) => b[1].pocet - a[1].pocet);
+      if (!moznosti.length) continue;
+      const [mth, { pocet, radek }] = moznosti[0];
+      let overeno = false;
+      const slovo = radek?.slova?.find((w) => w.text.replace(/[^0-9]/g, '').startsWith(String(mth)));
+      if (slovo) {
+        const znaku = Math.max(1, slovo.text.replace(/\s/g, '').length);
+        const cislic = Math.min(znaku, String(mth).length);
+        const o = { left: Math.max(0, Math.floor(slovo.x0) - 6), top: Math.max(0, Math.floor(slovo.y0) - 6) };
+        o.width = Math.min(SIRKA - o.left, Math.ceil(slovo.x1 - slovo.x0) + 12);
+        o.height = Math.min(VYSKA - o.top, Math.ceil(slovo.y1 - slovo.y0) + 12);
+        const cisla1 = Number((/\d{1,7}/.exec((await prectiOblast(png, o, text)).replace(/\s+/g, '')) || [])[0]);
+        overeno = cisla1 === mth;
+        if (!overeno) {
+          const jenCislice = { ...o, width: Math.max(12, Math.ceil(((slovo.x1 - slovo.x0) * cislic) / znaku) + 10) };
+          overeno = Number((await prectiOblast(png, jenCislice, cisla)).replace(/\D/g, '')) === mth;
+        }
+      }
+      if (overeno || pocet >= 3) hodnoty[box] = mth;
+      else nejiste[box] = moznosti.slice(0, 3).map(([v, x]) => `${v}×${x.pocet}`).join(', ');
     }
-    return hodnoty;
+    return { hodnoty, nejiste };
   };
 
   let posledniTexty = {};
@@ -786,21 +808,30 @@ export function vytvorPanel({ snimek: vyfot, klepni, cekej, ctecka, log = () => 
     napisy: () => ctecka.napisy(),
     // Dvě čtení motohodin po sobě z různých snímků (panel mezitím dokreslí): platí jen čísla, na kterých se shodnou.
     async cekejNaMotohodiny(ms) {
+      // Čte znovu a znovu (panel mezitím dokreslí): box platí, když stejné číslo vyšlo ve dvou různých snímcích.
       const konec = Date.now() + ms;
-      let predtim = null;
-      let nejlepsi = null;
+      const videno = {};
+      const potvrzeno = {};
+      let nejiste = {};
+      let png = null;
       do {
         await cekej(1500);
-        const png = await snimek();
-        const hodnoty = await ctecka.motohodiny(png);
-        if (predtim) {
-          const shoda = Object.fromEntries(Object.entries(hodnoty).filter(([b, v]) => predtim[b] === v));
-          if (Object.keys(shoda).length === 5) return { hodnoty: shoda, png };
-          if (Object.keys(shoda).length > Object.keys(nejlepsi?.hodnoty || {}).length) nejlepsi = { hodnoty: shoda, png };
+        png = await snimek();
+        const v = await ctecka.motohodiny(png);
+        nejiste = { ...nejiste, ...v.nejiste };
+        for (const [box, mth] of Object.entries(v.hodnoty)) {
+          const m = (videno[box] ||= new Map());
+          m.set(mth, (m.get(mth) || 0) + 1);
+          if (m.get(mth) >= 2 && !(box in potvrzeno)) potvrzeno[box] = mth;
         }
-        predtim = hodnoty;
+        if (Object.keys(potvrzeno).length === 5) break;
       } while (Date.now() < konec);
-      return nejlepsi;
+      if (!Object.keys(potvrzeno).length) return null;
+      for (const box of Object.keys(potvrzeno)) delete nejiste[box];
+      for (const [box, m] of Object.entries(videno)) {
+        if (!(box in potvrzeno)) nejiste[box] = [...m.entries()].map(([x, n]) => `${x}×${n}`).join(', ') + (nejiste[box] ? `; ${nejiste[box]}` : '');
+      }
+      return { hodnoty: Object.fromEntries(BOXY.filter((b) => b in potvrzeno).map((b) => [b, potvrzeno[b]])), png, nejiste };
     },
     async cekejNa(druhy, ms) {
       const konec = Date.now() + ms;
@@ -948,9 +979,11 @@ async function prikazMotohodiny(u) {
   }
   if (v.varovani) console.log(`::warning::${v.varovani}`);
   const d = await posliRobotovi('motohodiny', [v.png], { hodnoty: v.hodnoty });
-  const zprava = zpravaMotohodin(d);
+  // nejistá čtení jen do appky (výpis na GitHubu je veřejný – žádná čísla)
+  const nejiste = Object.entries(v.nejiste || {}).map(([b, t]) => `Box ${b.replace('box', '')} četl ${t}`).join('; ');
+  const zprava = [zpravaMotohodin(d), nejiste ? `(Neshodná čtení: ${nejiste}.)` : null, v.varovani].filter(Boolean).join(' ');
   console.log(`Motohodiny: zapsáno ${(d.ulozeno || []).length} z 5 boxů.`);
-  await hlas((d.ulozeno || []).length ? 'hotovo' : 'chyba', v.varovani ? `${zprava} ${v.varovani}` : zprava);
+  await hlas((d.ulozeno || []).length ? 'hotovo' : 'chyba', zprava.slice(0, 600));
 }
 
 async function hlavni() {
