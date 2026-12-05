@@ -648,9 +648,11 @@ function kartaBota(ctx) {
 const GITHUB_TOKEN = 'https://github.com/settings/personal-access-tokens/new';
 function kartaTokenuRobota(ctx) {
   const stav = h('div', { class: 'web-stav' }, '⏳ Zjišťuji stav tokenu…');
+  // Obyčejné textové pole (ne heslo): Chrome do pole pro heslo sám vkládal uložené heslo do appky.
   const pole = h('input', {
-    class: 'vstup', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'github_pat_…',
-    'aria-label': 'GitHub token pro robota',
+    class: 'vstup', type: 'text', name: 'github-token-robota', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+    'data-1p-ignore': 'true', 'data-lpignore': 'true', placeholder: 'Sem vlož token z GitHubu (github_pat_…)',
+    'aria-label': 'GitHub token pro robota', style: { width: '100%', fontFamily: 'monospace' },
   });
   const ulozit = h('button', { class: 'tl svetle', type: 'button' }, 'Uložit token');
   const smazat = h('button', { class: 'tl svetle', type: 'button', hidden: true }, 'Smazat token');
