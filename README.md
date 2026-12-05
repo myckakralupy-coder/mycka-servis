@@ -60,18 +60,23 @@ ověří. Délka se při schválení předvyplní podle žádosti a jde změnit;
 
 ## Bot tržeb
 
-Bot každý den v 18:00 a poslední den v měsíci ve 23:30 pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD)
+Bot (tlačítkem v appce a poslední den v měsíci ve 23:30) pošle screenshot obrazovky panelu (Ekonomika → TOTAL, záložky CASH CZK a CREDIT CARD)
 na `https://mylyuujwzcvfsenkhmal.supabase.co/functions/v1/panel-bot` (POST multipart/form-data, pole `obrazek`,
 nepovinně `cas`, hlavička `Authorization: Bearer <klíč>`). Klíč vytvoří správce ve Správě → Nastavení → 🤖 Bot tržeb
 (ukáže se jen jednou, v databázi je jen otisk) a vloží ho do bota i do GitHubu jako `PANEL_BOT_KLIC`.
 Jistý výsledek se zapíše do Tržeb → Počítadla sám i s obrázkem; nejistá čísla čekají v Počítadlech na kontrolu
 vedle obrázku a co skript nepřečte, přečte telefon jedním klepnutím.
 
-Botem je robot na GitHubu (`scripts/panel_robot.mjs`, Michal 4. 12. 2026). Cesta: M2Web (Talk2M: účet, jméno, heslo) →
-zařízení Ehrle_PL_CZ_K_Kralupy → Touchpanel (VNC v prohlížeči, heslo VNC) → ECONOMICS → PIN → ECO / TOTAL → záložky
-CASH CZK a CREDIT CARD (obrazovka 1280 × 800, robot bere přesné pixely). Kliká jen na tato místa; každou obrazovku nejdřív
-pozná (Tesseract) a když není ta očekávaná, nic nezmáčkne. PIN zadá jen při 3 zbývajících pokusech a po špatném PINu to
-znovu nezkouší, takže panel nikdy nezamkne. Na konci dá BACK. Údaje jsou v tajném údaji repozitáře `PANEL_ROBOT`
+Botem je robot na GitHubu (`scripts/panel_robot.mjs`, Michal 4. a 5. 12. 2026). Cesta: M2Web (Talk2M: účet, jméno, heslo) →
+zařízení Ehrle_PL_CZ_K_Kralupy → Touchpanel (VNC v prohlížeči, heslo VNC) → stránka, na které panel zrovna je (obvykle
+SYSTEMS – GEN) → BACK až do hlavního menu → ECONOMICS → PIN → ECO / TOTAL → záložky CASH CZK a CREDIT CARD → BACK
+do hlavního menu → SYSTEMS (obrazovka 1280 × 800, robot bere přesné pixely). Kliká jen na tato místa; BACK zmáčkne jen
+tam, kde ho na obrazovce našel a přečetl (nejvýš 6× za sebou), a stránku bez BACK nechá být. Každou obrazovku nejdřív
+pozná (Tesseract) a když po klepnutí nenaskočí ta očekávaná, dál nepokračuje (panel reaguje až za 3–6 s, robot čeká až 15 s).
+PIN zadá jen při 3 zbývajících pokusech a po špatném PINu to znovu nezkouší, takže panel nikdy nezamkne. Na konci –
+i po chybě – vždycky opustí Ekonomiku a nechá panel na SYSTEMS; když se to nepovede, napíše to do appky.
+Zkouška bez Ekonomiky: na GitHubu Actions → Robot tržeb → Run workflow s `duvod` = `zkouska` (jen cesta do menu a zpět
+na SYSTEMS, nic nefotí ani nezapisuje). Údaje jsou v tajném údaji repozitáře `PANEL_ROBOT`
 (víceřádkový text `ucet=…`, `jmeno=…`, `heslo=…`, `vnc=…`, `pin=…`).
 Spouští ho databáze (`db/026_robot_trzeb.sql`) přes GitHub API workflow_dispatch: tlačítkem „🤖 Vyfotit panel a zapsat“
 v Tržby → Počítadla a vždy poslední den v měsíci ve 23:30 pražského času (pg_cron na minutu přesně, ve 23:45 ještě
