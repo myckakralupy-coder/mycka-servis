@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -1585,8 +1585,8 @@ ok++;
   over((await druhy())['synthos kralupy']?.[0] === 'flotila', 'null = zase podle skupiny v A5');
   await db.query("insert into public.flotila_karta (osobni, karta, firma, skupina, zdroj) values ('BEN1', 'BEN1', 'Vašek Benefit', 'Benefity', 'import')");
   over((await druhy())['vasek benefit']?.[0] === 'zdarma', 'skupina Benefity v A5 = zdarma');
-  over(JSON.stringify((await db.query("select druh from public.flotila_firma where klic in ('jana kralupy', 'petr gabco') order by klic")).rows.map((x) => x.druh)) === '["zdarma","qr"]',
-    'výchozí druhy: zaměstnanci zdarma, soukromé osoby QR kódy');
+  over(JSON.stringify((await db.query("select druh from public.flotila_firma where klic in ('jana kralupy', 'petr gabco') order by klic")).rows.map((x) => x.druh)) === '["zamestnanci","qr"]',
+    'výchozí druhy: zaměstnanci (od 030 vlastní skupina), soukromé osoby QR kódy');
   await db.query("update public.flotila_firma set druh = null where klic = 'jana kralupy'");
   await db.exec(sql('db/029_velin.sql'));
   over((await db.query("select druh from public.flotila_firma where klic = 'jana kralupy'")).rows[0].druh === null, 'znovu puštěná migrace ruční změnu nepřepíše');
@@ -1684,6 +1684,67 @@ ok++;
     'stav robota: příkazy u běhů a jestli čte motohodiny večer', JSON.stringify(r.rows?.[0]?.v).slice(0, 300));
   const konecMesice = (await db.query("select public.robot_konec_mesice('2027-11-30T23:30:00+01:00') v")).rows[0].v;
   over((await db.query('select prikaz from public.robot_beh where id = $1', [konecMesice])).rows[0]?.prikaz === 'ekonomika', 'konec měsíce dál fotí Ekonomiku');
+}
+
+// ---------- Zaměstnanci a mytí zdarma (030): druh „zaměstnanci“, platby z A5 jednotlivě, karty pro galerii ve výzvě ----------
+{
+  await db.exec(sql('db/030_zamestnanci_zdarma.sql'));   // po znovu puštěné 029 výš
+  const druhy = async () => Object.fromEntries((await db.query('select klic, druh from public.flotila_druhy')).rows.map((x) => [x.klic, x.druh]));
+  const fakturovane = async () => (await db.query('select array_agg(klic order by klic) a from public.flotila_fakturovane')).rows[0].a || [];
+  await db.query(`insert into public.flotila_karta (osobni, karta, firma, spz, skupina, zdroj) values
+    ('2026330999', '2026330999', 'JANA Kralupy', 'ŠKODA', 'Firemní flotily fakturované no limit', 'import'),
+    ('2026314552', '2026314552', 'MICHAL Kralupy', 'TESLA', 'Firemní flotily fakturované no limit', 'import'),
+    ('RADEK1', 'RADEK1', 'Radek Kralupy', null, 'Zaměstnanci', 'a5'),
+    ('ERIK1', '2026999001', 'Erik Šrámek', '1', 'Benefity', 'a5')
+    on conflict (osobni) do update set firma = excluded.firma, spz = excluded.spz, skupina = excluded.skupina`);
+  over((await db.query("select druh from public.flotila_firma where klic = 'michal kralupy'")).rows[0]?.druh === 'zamestnanci',
+    'pracovní QR kódy (v 029 „zdarma“) jsou mezi zaměstnanci');
+  let r = await jako(S, "select public.flotily_druh('jana kralupy', 'zamestnanci')");
+  const d = await druhy();
+  over(!r.chyba && d['jana kralupy'] === 'zamestnanci' && d['radek kralupy'] === 'zamestnanci' && d['erik sramek'] === 'zdarma',
+    'zaměstnanci ručně i podle skupiny v A5, Benefity = mytí zdarma', JSON.stringify([r, d]));
+  over(!(await fakturovane()).some((k) => ['jana kralupy', 'michal kralupy', 'erik sramek'].includes(k)), 'zaměstnancům ani mytí zdarma se nefakturuje', JSON.stringify(await fakturovane()));
+  over((await jako(S, "select public.flotily_druh('jana kralupy', 'darek')")).chyba?.includes('Neznámý druh'), 'neznámý druh dál nejde');
+  await db.query("insert into public.flotila_karta (osobni, karta, zdroj) values ('2026342895', '2026342895', 'a5') on conflict do nothing");
+  r = await jako(S, "select public.flotily_pojmenuj('2026342895', 'ČENĚK Kralupy', 'zamestnanci') v");
+  over(r.rows?.[0]?.v === 'cenek kralupy' && (await druhy())['cenek kralupy'] === 'zamestnanci', 'neznámou kartu jde rovnou dát mezi zaměstnance', JSON.stringify(r));
+
+  // výzva pro server: karty zaměstnanců a mytí zdarma (galerie fotek z kamer), firmy ne
+  await db.exec('delete from net.odeslane');
+  await db.query('update public.flotila_stav set pozadano = null');
+  await db.query('select public.flotily_pozadej()');
+  const vyzva = (await db.query("select body from net.odeslane where url like '%/api/servis/flotily' order by id desc limit 1")).rows[0]?.body?.vyzva;
+  r = await jako(null, 'select public.flotily_vyzva($1) v', [vyzva]);
+  const sled = r.rows?.[0]?.v?.sledovat || [];
+  const jana = sled.find((x) => x.osobni === '2026330999');
+  over(r.rows?.[0]?.v?.ok && jana?.skupina === 'zamestnanci' && jana.jmeno === 'JANA Kralupy · ŠKODA' && sled.some((x) => x.osobni === 'ERIK1' && x.skupina === 'zdarma' && x.jmeno === 'Erik Šrámek')
+    && sled.some((x) => x.osobni === '2026342895' && x.skupina === 'zamestnanci') && !sled.some((x) => /synthos/i.test(x.jmeno)),
+  'výzva nese karty zaměstnanců a mytí zdarma (jméno, SPZ), firmy ne', JSON.stringify(sled));
+  over((await jako(null, 'select public.flotily_vyzva($1) v', ['x'.repeat(64)])).rows?.[0]?.v?.sledovat === undefined, 'cizí výzva karty nedostane');
+
+  // platby jednotlivě: nahradí se od „pouziti_od“, starší zůstanou, zařízení se neztratí
+  await db.query("insert into public.a5_pouziti (id, cas, osobni, zarizeni, castka) values (1, now() - interval '200 days', 'ERIK1', 'box1', 100), (2, now() - interval '3 days', 'ERIK1', 'box2', 50), (3, now() - interval '2 days', '2026330999', 'box3', 80)");
+  const od = (await db.query("select to_char(od, 'YYYY-MM-DD') as d from public.flotila_stav")).rows[0].d;
+  const iso = (dny, h = 10) => { const t = new Date(`${den(dny)}T${String(h).padStart(2, '0')}:15:00Z`); return t.toISOString(); };
+  const pouziti = [
+    { id: 3, cas: iso(-2), osobni: '2026330999', zarizeni: null, castka: 80 },          // server už zařízení nezná → zůstane box3
+    { id: 4, cas: iso(-1, 18), osobni: '2026330999', zarizeni: 'box4', castka: 120 },
+    { id: 4, cas: iso(-1, 18), osobni: '2026330999', zarizeni: 'box4', castka: 120 },   // dvakrát stejná
+    { id: 5, cas: iso(-1, 19), osobni: 'erik1', zarizeni: 'tiskarna', castka: 40 },      // cizí zařízení → bez zařízení
+    { id: 6, cas: 'včera', osobni: 'ERIK1', castka: 40 },                               // nesmyslný čas → nic
+    { id: 7, cas: iso(-1, 20), osobni: 'ERIK1', castka: '40; drop' },                   // nesmyslná částka → nic
+  ];
+  r = await jako(null, 'select public.flotily_z_a5($1, $2::jsonb) v', [vyzva, JSON.stringify({ od, osoby: 'ok', karty: [], utrata: [], pouziti_od: den(-10), pouziti })]);
+  const pou = Object.fromEntries((await db.query('select id, osobni, zarizeni, castka::float from public.a5_pouziti order by id')).rows.map((x) => [x.id, x]));
+  over(r.rows?.[0]?.v?.ok && r.rows[0].v.pouziti === 3 && pou[1]?.castka === 100 && !pou[2] && pou[3]?.zarizeni === 'box3' && pou[4]?.zarizeni === 'box4' && pou[5]?.zarizeni === null && pou[5]?.osobni === 'ERIK1' && !pou[6] && !pou[7],
+    'platby jednotlivě: od „pouziti_od“ se nahradí, starší zůstanou, známé zařízení se neztratí, nesmysly ne', JSON.stringify([r, pou]));
+  over((await db.query("select to_char(pouziti_od, 'YYYY-MM-DD') d from public.flotila_stav")).rows[0].d === den(-10), 'databáze ví, od kdy platby jednotlivě má');
+  r = await jako(S, 'select public.flotily_data() v');
+  over(r.rows?.[0]?.v?.stav?.pouziti_od === den(-10) && r.rows[0].v.druhy['jana kralupy'] === 'zamestnanci', 'přehled flotil ví, od kdy jsou platby jednotlivě', JSON.stringify(r.rows?.[0]?.v?.stav));
+  over((await jako(A, 'select * from public.a5_pouziti')).rows?.length === 0, 'zaměstnanec platby jednotlivě nevidí');
+  over((await jako(S, 'select * from public.a5_pouziti')).rows?.length === 4 && (await jako(T, 'select * from public.a5_pouziti')).rows?.length === 4, 'správce a náhled tržeb je vidí');
+  over((await jako(S, "insert into public.a5_pouziti (id, cas, osobni) values (99, now(), 'X')")).chyba, 'platby jednotlivě appka nezapíše');
+  over((await jako(null, 'select public.flotily_z_a5($1, $2::jsonb) v', [vyzva, '{}'])).chyba?.includes('výzva'), 'výzva platí jen jednou');
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

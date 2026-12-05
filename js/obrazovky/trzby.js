@@ -163,13 +163,13 @@ function kartaA5(ctx, rok, a5) {
     h('summary', null, h('span', { 'aria-hidden': 'true' }, '💳'), h('span', { class: 'trzby-oddil-nazev' }, 'Platby z A5 po měsících'),
       h('small', null, a5.stazeno ? `stav ${kdy(a5.stazeno)}` : '')),
     h('div', { class: 'tabulka-obal' }, h('table', { class: 'trzby-a5-tabulka' },
-      h('thead', null, h('tr', null, h('th', null, 'Kč'), h('th', null, 'Vysavače kartou'), h('th', null, 'Flotily'), h('th', null, 'QR kódy'), h('th', null, 'Zdarma (info)'))),
+      h('thead', null, h('tr', null, h('th', null, 'Kč'), h('th', null, 'Vysavače kartou'), h('th', null, 'Flotily'), h('th', null, 'QR kódy'), h('th', null, 'Zaměst­nanci'), h('th', null, 'Mytí zdarma'))),
       h('tbody', null, mesice.map((x) => h('tr', { class: x.mesic === ted ? 'bezi' : '' },
         h('th', null, h('a', { href: `#/trzby/${rok}-${Number(x.mesic.slice(5, 7))}` }, velke(NAZVY_MESICU[Number(x.mesic.slice(5, 7)) - 1])),
           x.mesic === ted ? h('small', null, 'zatím') : x.castecne ? h('small', null, 'část') : null),
-        bunka(x.vysavaceKarta, x.dny), bunka(x.flotily, x.utrata), bunka(x.qr, x.utrata), bunka(x.zdarma, x.utrata)))))),
+        bunka(x.vysavaceKarta, x.dny), bunka(x.flotily, x.utrata), bunka(x.qr, x.utrata), bunka(x.zamestnanci, x.utrata), bunka(x.zdarma, x.utrata)))))),
     h('p', { class: 'vedlejsi' }, 'Vysavače kartou = platební karty u vysavačů (mince A5 nevidí). Flotily a QR kódy = útrata karet s osobním číslem, '
-      + 'zdarma = zaměstnanci a benefity – do tržby se nepočítá, je to jen pro informaci. Chodí to z A5 každý večer ve 20:00, '
+      + 'zaměstnanci = pracovní QR kódy, mytí zdarma = Erikova skupina – obojí se do tržby nepočítá. Chodí to z A5 každý večer ve 20:00, '
       + `druhy karet jdou změnit ve Flotilách.${mesice.some((x) => x.castecne) && a5.odDnu ? ` „Část“ = vysavače až od ${formatDatum(String(a5.odDnu).slice(0, 10))}.` : ''}`));
 }
 
@@ -514,7 +514,8 @@ async function mesicTrzeb(ctx, rok, mesic) {
     zA5 && (zA5.dny || zA5.utrata) ? h('div', { class: 'trzby-panel-prevzit trzby-a5-prevzit' },
       h('span', null, `Z A5${`${rok}-${mm}` === ctx.dnes.slice(0, 7) ? ' (měsíc ještě běží)' : ''}: vysavače kartou `, h('b', null, zA5.dny ? kc(zA5.vysavaceKarta) : '–'),
         zA5.castecne ? ' (jen část měsíce)' : '', ', flotily ', h('b', null, kc(zA5.flotily + zA5.qr)), zA5.qr ? ` (z toho QR kódy ${kc(zA5.qr)})` : '',
-        zA5.zdarma ? [' · zdarma umyli za ', h('b', null, kc(zA5.zdarma)), ' (nepočítá se)'] : ''),
+        zA5.zamestnanci ? [' · pracovní QR kódy ', h('b', null, kc(zA5.zamestnanci))] : '',
+        zA5.zdarma ? [' · mytí zdarma ', h('b', null, kc(zA5.zdarma))] : '', zA5.zamestnanci || zA5.zdarma ? ' (nepočítá se)' : ''),
       h('button', {
         class: 'tl svetle', type: 'button',
         onclick: (e) => {

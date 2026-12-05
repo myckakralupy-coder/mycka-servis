@@ -436,6 +436,75 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('A5 po měsících: listopad – vysavače kartou, boxy zvlášť', [lis.vysavaceKarta, lis.vysavaceOsobni, lis.boxyKarta, lis.castecne, lis.zdarma], [101, 10, 300, false, 390]);
 }
 
+// Zaměstnanci a mytí zdarma (db/030): pracovní QR kódy vlastní skupina, mytí po dnech, kdo byl píchnutý v docházce
+{
+  const { stavFlotil: sf, a5Mesice: a5m, mytiZPlateb, mytiPoDnech, zamestnanciQr, DRUHY_FLOTIL } = await import('../js/logika.js');
+  const data = {
+    stav: { od: '2026-10-01', splatnost_dni: 21, tolerance_pct: 15 },
+    karty: [
+      { osobni: 'E1', firma: 'JANA Kralupy', spz: 'ŠKODA', skupina: 'Firemní flotily fakturované no limit', klic: 'jana kralupy' },
+      { osobni: 'E2', firma: 'MICHAL Kralupy', spz: 'TESLA', skupina: 'Firemní flotily fakturované no limit', klic: 'michal kralupy' },
+      { osobni: 'Z1', firma: 'Erik Šrámek', spz: '1', skupina: 'Benefity', klic: 'erik sramek' },
+      { osobni: 'F1', firma: 'Firma s.r.o.', spz: '1AB', skupina: 'Firemní flotily fakturované no limit', klic: 'firma' }],
+    utrata: [{ osobni: 'E1', mesic: '2026-11-01', castka: 400, pocet: 5 }, { osobni: 'E2', mesic: '2026-11-01', castka: 120, pocet: 1 },
+      { osobni: 'Z1', mesic: '2026-11-01', castka: 300, pocet: 3 }, { osobni: 'F1', mesic: '2026-11-01', castka: 1000, pocet: 10 }],
+    fakturovane: ['jana kralupy', 'michal kralupy', 'firma'],
+    druhy: { 'jana kralupy': 'zamestnanci', 'michal kralupy': 'zamestnanci', 'erik sramek': 'zdarma', firma: 'flotila' },
+    firmy: [], platby: [], alias: {}, mesice: [],
+  };
+  const s = sf(data, '2026-12-10');
+  const f = (k) => s.firmy.find((x) => x.klic === k);
+  over('zaměstnanci: vlastní skupina, nikdy dluh ani faktura', [f('jana kralupy').stav, f('jana kralupy').fakturovat, f('jana kralupy').dluh, f('jana kralupy').mesice[0].stav, s.zamestnanci.firmy.length, s.zamestnanci.mesice['2026-11'], s.zamestnanci.osobni.sort()],
+    ['zamestnanci', false, 0, 'zamestnanci', 2, 520, ['E1', 'E2']]);
+  over('mytí zdarma zvlášť od zaměstnanců', [s.zdarma.firmy.map((x) => x.klic), s.zdarma.mesice['2026-11'], f('erik sramek').stav], [['erik sramek'], 300, 'zdarma']);
+  over('dlužníci a čekající jen firmy', [s.cekaji.map((x) => x.klic), sf(data, '2026-12-22').dluznici.map((x) => x.klic), s.flotil], [['firma'], ['firma'], 1]);
+  over('druhy v appce: zaměstnanci a mytí zdarma (Erikova skupina)', [DRUHY_FLOTIL.zamestnanci.kratce, DRUHY_FLOTIL.zdarma.nazev], ['zaměstnanci', 'Mytí zdarma (Erikova skupina)']);
+  const a5 = a5m({ flotily: data, dnes: '2026-12-10' }).get('2026-11');
+  over('A5 po měsících: zaměstnanci zvlášť od mytí zdarma', [a5.zamestnanci, a5.zdarma, a5.flotily], [520, 300, 1000]);
+
+  // platby → mytí: stejná karta a místo do 20 minut = jedno mytí; jinde nebo později další
+  const p = (id, cas, osobni, zarizeni, castka) => ({ id, cas, osobni, zarizeni, castka });
+  const pouziti = [
+    p(1, '2026-11-20T09:00:00Z', 'E1', 'box2', 40), p(2, '2026-11-20T09:12:00Z', 'e1', 'box2', 40),   // jedno mytí (10:00–10:12)
+    p(3, '2026-11-20T09:40:00Z', 'E1', 'box2', 80),                                                    // za 28 min → další mytí
+    p(4, '2026-11-20T09:13:00Z', 'E1', 'vys1', 20),                                                    // vysavač mezi tím
+    p(5, '2026-11-20T21:30:00Z', 'E2', 'box4', 120),                                                   // 22:30, nikdo už v práci
+    p(6, '2026-11-21T07:00:00Z', 'E1', 'box1', 60),                                                    // sobota 8:00, nikdo nepíchnutý
+    p(7, '2026-11-22T10:00:00Z', 'Z1', 'box3', 100),
+    p(8, '2026-11-20T15:50:00Z', 'E2', null, 50),                                                      // 16:50 – Jana odešla v 17:00
+  ];
+  const myti = mytiZPlateb(pouziti);
+  over('platby → mytí', myti.map((m) => [m.osobni, m.zarizeni, m.castka, m.plateb]),
+    [['E1', 'box2', 80, 2], ['E1', 'vys1', 20, 1], ['E1', 'box2', 80, 1], ['E2', null, 50, 1], ['E2', 'box4', 120, 1], ['E1', 'box1', 60, 1], ['Z1', 'box3', 100, 1]]);
+  const dny = mytiPoDnech(pouziti, ['Z1', 'e1']);
+  over('mytí po dnech (nejnovější první), jen vybrané karty', [...dny.get('2026-11')].map((d) => [d.den, d.pocet, d.castka]),
+    [['2026-11-22', 1, 100], ['2026-11-21', 1, 60], ['2026-11-20', 3, 180]]);
+
+  // docházka: 20. 11. Jana 8:00–17:00 a Radek 9:30–12:00 (Praha), 21. 11. nikdo
+  const osoby = [{ id: 'j', jmeno: 'Jana' }, { id: 'r', jmeno: 'Radek' }];
+  const dochazka = [
+    { osoba_id: 'j', den: '2026-11-20', prichod: '2026-11-20T07:00:00Z', odchod: '2026-11-20T16:00:00Z' },
+    { osoba_id: 'r', den: '2026-11-20', prichod: '2026-11-20T08:30:00Z', odchod: '2026-11-20T11:00:00Z' },
+  ];
+  const z = zamestnanciQr({ pouziti, osobni: ['E1', 'E2'], dochazka, osoby, ted: Date.parse('2026-12-10T12:00:00Z') });
+  const pod = (cas) => z.myti.find((m) => m.od === cas);
+  over('v 10:00 byli v práci Jana i Radek (přišel 9:30) → oba', [pod('2026-11-20T09:00:00Z').stav, pod('2026-11-20T09:00:00Z').kdo], ['smena', ['Jana', 'Radek']]);
+  over('16:50: Jana ještě v práci', [pod('2026-11-20T15:50:00Z').stav, pod('2026-11-20T15:50:00Z').kdo], ['smena', ['Jana']]);
+  over('22:30: mimo směnu – ten den píchnutí Jana a Radek', [pod('2026-11-20T21:30:00Z').stav, pod('2026-11-20T21:30:00Z').kdo], ['mimo', ['Jana', 'Radek']]);
+  over('sobota 8:00: nikdo v práci', [pod('2026-11-21T07:00:00Z').stav, pod('2026-11-21T07:00:00Z').kdo], ['nikdo', []]);
+  over('karta mimo skupinu se nepočítá', z.myti.some((m) => m.osobni === 'Z1'), false);
+  const lis = z.mesice.get('2026-11');
+  const jana = lis.lide.get('Jana');
+  over('listopad: celkem, ve směně, mimo, nikdo', [lis.castka, lis.pocet, lis.smena.castka, lis.mimo.castka, lis.nikdo.castka], [410, 6, 230, 120, 60]);
+  over('Jana: 4 mytí ve směně (3 s Radkem), 1 mimo směnu za 120 Kč', [jana.pocet, jana.castka, jana.spolu, jana.mimo, jana.mimoKc], [4, 230, 3, 1, 120]);
+  over('Radek: 3 mytí ve směně, 1 mimo', [lis.lide.get('Radek').pocet, lis.lide.get('Radek').castka, lis.lide.get('Radek').mimo], [3, 180, 1]);
+  const tol = zamestnanciQr({ pouziti: [p(9, '2026-11-20T06:50:00Z', 'E1', 'box1', 40)], osobni: ['E1'], dochazka, osoby });
+  over('zkouška 10 minut před příchodem se počítá do směny', tol.myti[0].stav, 'smena');
+  const otevreny = zamestnanciQr({ pouziti: [p(10, '2026-12-10T11:00:00Z', 'E1', 'box1', 40)], osobni: ['E1'], osoby,
+    dochazka: [{ osoba_id: 'r', den: '2026-12-10', prichod: '2026-12-10T07:00:00Z', odchod: null }], ted: Date.parse('2026-12-10T12:00:00Z') });
+  over('kdo je zrovna v práci (bez odchodu), má mytí ve směně', [otevreny.myti[0].stav, otevreny.myti[0].kdo], ['smena', ['Radek']]);
+}
+
 // Motohodiny čte robot každý večer (db/029): jeho odečet z večera před dnem odečtu stačí, ruční zápis se nechce
 {
   const { chybejiciOdecty, radyOdectu } = await import('../js/logika.js');

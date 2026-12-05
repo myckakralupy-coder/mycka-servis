@@ -2305,11 +2305,12 @@ export function stavFlotil(data, dnes) {
   const firmy = new Map();
   const firma = (klic) => {
     if (!firmy.has(klic)) {
-      // druh (db/029): flotila = firma, qr = QR kód soukromé osoby (platí zvlášť), zdarma = zaměstnanci a benefity (jen info)
+      // druh (db/029, 030): flotila = firma, qr = QR kód soukromé osoby (platí zvlášť), zamestnanci = pracovní QR kódy,
+      // zdarma = mytí zdarma (Erikova skupina); zaměstnanci a mytí zdarma nikdy dluh, jen kolik umyli
       const druh = DRUHY_FLOTIL[druhy[klic]] ? druhy[klic] : DRUHY_FLOTIL[nastaveni.get(klic)?.druh] ? nastaveni.get(klic).druh : 'flotila';
-      firmy.set(klic, { klic, jmena: new Map(), auta: new Set(), skupiny: new Set(), mesice: new Map(), platby: [], druh,
+      firmy.set(klic, { klic, jmena: new Map(), auta: new Set(), skupiny: new Set(), mesice: new Map(), platby: [], druh, osobni: new Set(),
         rucneDruh: nastaveni.get(klic)?.druh ?? null,
-        fakturovat: druh !== 'zdarma' && fakturovane.has(klic), rucneFakturovat: nastaveni.get(klic)?.fakturovat ?? null, ucty: nastaveni.get(klic)?.ucty || [] });
+        fakturovat: !BEZ_FAKTURY.has(druh) && fakturovane.has(klic), rucneFakturovat: nastaveni.get(klic)?.fakturovat ?? null, ucty: nastaveni.get(klic)?.ucty || [] });
     }
     return firmy.get(klic);
   };
@@ -2338,6 +2339,7 @@ export function stavFlotil(data, dnes) {
     m.pocet += Number(u.pocet) || 0;
     m.auta.add(k.spz || k.osobni);
     f.auta.add(k.osobni);
+    f.osobni.add(String(k.osobni).toUpperCase());
   }
   const neprirazene = [];
   for (const p of data?.platby || []) {
@@ -2369,7 +2371,7 @@ export function stavFlotil(data, dnes) {
       m.splatnost = splatnostFlotily(m.mesic, stav.splatnost_dni ?? 21);
       m.poznamka = r?.poznamka || null;
       if (m.mesic >= ted) m.stav = 'bezi';
-      else if (f.druh === 'zdarma') m.stav = 'zdarma';
+      else if (BEZ_FAKTURY.has(f.druh)) m.stav = f.druh;
       else if (r?.stav === 'nefakturovat') m.stav = 'nefakturovat';
       else if (r?.stav === 'zaplaceno') m.stav = 'rucne';
       else if (m.platby.length) m.stav = 'zaplaceno';
@@ -2390,24 +2392,27 @@ export function stavFlotil(data, dnes) {
       : [...f.jmena.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || f.platby[0]?.nazev || f.klic;
     const posledni = [...f.platby].sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0] || null;
     vysledek.push({
-      klic: f.klic, jmeno, aut: f.auta.size, skupiny: [...f.skupiny], fakturovat: f.fakturovat, rucneFakturovat: f.rucneFakturovat,
+      klic: f.klic, jmeno, aut: f.auta.size, osobni: [...f.osobni], skupiny: [...f.skupiny], fakturovat: f.fakturovat, rucneFakturovat: f.rucneFakturovat,
       ucty: f.ucty, mesice, platby: f.platby, posledniPlatba: posledni,
       dluh: Math.round(dluh * 100) / 100, ceka: Math.round(ceka * 100) / 100,
       mesicuDluh: mesice.filter((m) => m.stav === 'dluzi').length,
       druh: f.druh, rucneDruh: f.rucneDruh,
-      stav: f.druh === 'zdarma' ? 'zdarma' : !f.fakturovat ? 'nefakturuje' : dluh > 0 ? 'dluzi' : ceka > 0 ? 'ceka' : 'ok',
+      stav: BEZ_FAKTURY.has(f.druh) ? f.druh : !f.fakturovat ? 'nefakturuje' : dluh > 0 ? 'dluzi' : ceka > 0 ? 'ceka' : 'ok',
       utrataCelkem: mesice.reduce((a, m) => a + (m.stav === 'bezi' ? 0 : m.utrata), 0),
       utrataTed: mesice.find((m) => m.mesic === ted)?.utrata || 0,
     });
   }
-  const poradi = { dluzi: 0, ceka: 1, ok: 2, nefakturuje: 3, zdarma: 4 };
+  const poradi = { dluzi: 0, ceka: 1, ok: 2, nefakturuje: 3, zamestnanci: 4, zdarma: 5 };
   vysledek.sort((a, b) => poradi[a.stav] - poradi[b.stav] || b.dluh - a.dluh || b.ceka - a.ceka || b.utrataCelkem - a.utrataCelkem || a.jmeno.localeCompare(b.jmeno, 'cs'));
   // dlužníci a čekající jen mezi firmami (flotilami); QR kódy soukromých osob zvlášť, karty zdarma nikdy (jen kolik umyli)
   const fakt = vysledek.filter((f) => f.fakturovat && f.druh === 'flotila');
   const qr = vysledek.filter((f) => f.fakturovat && f.druh === 'qr');
-  const zdarma = vysledek.filter((f) => f.druh === 'zdarma');
-  const zdarmaMesice = {};
-  for (const f of zdarma) for (const m of f.mesice) zdarmaMesice[m.mesic] = (zdarmaMesice[m.mesic] || 0) + m.utrata;
+  const skupina = (druh) => {
+    const firmy = vysledek.filter((f) => f.druh === druh);
+    const mesice = {};
+    for (const f of firmy) for (const m of f.mesice) mesice[m.mesic] = (mesice[m.mesic] || 0) + m.utrata;
+    return { firmy, mesice, ted: mesice[ted] || 0, osobni: firmy.flatMap((f) => f.osobni) };
+  };
   return {
     firmy: vysledek,
     dluznici: fakt.filter((f) => f.stav === 'dluzi'),
@@ -2424,7 +2429,8 @@ export function stavFlotil(data, dnes) {
       ceka: qr.reduce((a, f) => a + f.ceka, 0),
       neproplaceno: qr.reduce((a, f) => a + f.dluh + f.ceka, 0),
     },
-    zdarma: { firmy: zdarma, mesice: zdarmaMesice, ted: zdarmaMesice[ted] || 0 },
+    zamestnanci: skupina('zamestnanci'),
+    zdarma: skupina('zdarma'),
     // nepřiřazené platby: nejdřív ty s VS faktury flotile (skoro jistě od firmy), pak ostatní
     neprirazene: neprirazene.sort((a, b) => (b.mesicVs ? 1 : 0) - (a.mesicVs ? 1 : 0) || String(b.datum).localeCompare(String(a.datum))),
     nezname: { osob: nezname.osob.size, utrata: Math.round(nezname.utrata), karty: [...nezname.karty.values()].sort((a, b) => b.utrata - a.utrata) },
@@ -2432,12 +2438,15 @@ export function stavFlotil(data, dnes) {
   };
 }
 
-/** Druhy karet ve flotilách (db/029): jak se v appce jmenují. */
+/** Druhy karet ve flotilách (db/029, 030): jak se v appce jmenují. */
 export const DRUHY_FLOTIL = {
   flotila: { nazev: 'Flotila (firma)', kratce: 'flotila' },
   qr: { nazev: 'QR kód (soukromá osoba)', kratce: 'QR kód' },
-  zdarma: { nazev: 'Zdarma – jen pro info', kratce: 'zdarma' },
+  zamestnanci: { nazev: 'Zaměstnanci – pracovní QR kód', kratce: 'zaměstnanci' },
+  zdarma: { nazev: 'Mytí zdarma (Erikova skupina)', kratce: 'mytí zdarma' },
 };
+/** Druhy, které se nikdy nefakturují ani nejsou dluh – jen kolik umyli. */
+const BEZ_FAKTURY = new Set(['zamestnanci', 'zdarma']);
 
 /**
  * Platby z A5 po měsících pro Tržby (Michal 5. 12.: „v přehledu tržeb výpis, kolik dělaly platby kartou za vysavače
@@ -2449,7 +2458,7 @@ export function a5Mesice({ flotily = null, dny = [], dnes = dnesISO() } = {}) {
   const odDnu = String(flotily?.stav?.a5_dny_od || '').slice(0, 10) || null;
   const mesic = (ym) => {
     if (!out.has(ym)) {
-      out.set(ym, { mesic: ym, vysavaceKarta: 0, vysavaceOsobni: 0, vysavacuPlateb: 0, boxyKarta: 0, flotily: 0, qr: 0, zdarma: 0, ostatni: 0,
+      out.set(ym, { mesic: ym, vysavaceKarta: 0, vysavaceOsobni: 0, vysavacuPlateb: 0, boxyKarta: 0, flotily: 0, qr: 0, zamestnanci: 0, zdarma: 0, ostatni: 0,
         dny: false, utrata: false, castecne: Boolean(odDnu && `${ym}-01` < odDnu && odDnu.slice(0, 7) === ym) });
     }
     return out.get(ym);
@@ -2466,13 +2475,135 @@ export function a5Mesice({ flotily = null, dny = [], dnes = dnesISO() } = {}) {
   if (flotily) {
     const p = stavFlotil(flotily, dnes);
     for (const f of p.firmy) {
-      const k = f.druh === 'zdarma' ? 'zdarma' : !f.fakturovat ? 'ostatni' : f.druh === 'qr' ? 'qr' : 'flotily';
+      const k = BEZ_FAKTURY.has(f.druh) ? f.druh : !f.fakturovat ? 'ostatni' : f.druh === 'qr' ? 'qr' : 'flotily';
       for (const m of f.mesice) { const x = mesic(m.mesic); x[k] += m.utrata; x.utrata = true; }
     }
     for (const n of p.nezname.karty) for (const [ym, castka] of Object.entries(n.mesice)) { const x = mesic(ym); x.ostatni += castka; x.utrata = true; }
   }
-  for (const x of out.values()) for (const k of ['vysavaceKarta', 'vysavaceOsobni', 'boxyKarta', 'flotily', 'qr', 'zdarma', 'ostatni']) x[k] = Math.round(x[k]);
+  for (const x of out.values()) for (const k of ['vysavaceKarta', 'vysavaceOsobni', 'boxyKarta', 'flotily', 'qr', 'zamestnanci', 'zdarma', 'ostatni']) x[k] = Math.round(x[k]);
   return out;
+}
+
+// ---------- Mytí po dnech a pracovní QR kódy zaměstnanců (Michal 5. 12., db/030, server webu 1.39) ----------
+/** Platby jedním QR kódem na stejném místě do 20 minut od předchozí = jedno mytí (stejně jako galerie na webu). */
+export const MEZERA_MYTI_MIN = 20;
+/** Kolik minut před příchodem a po odchodu se mytí ještě počítá do směny (zkouška těsně před píchnutím). */
+export const TOLERANCE_SMENY_MIN = 15;
+
+/**
+ * Platby z A5 jednotlivě (a5_pouziti) seskupené do mytí: stejná karta, stejné místo (když ho server zná), mezera
+ * nejvýš MEZERA_MYTI_MIN minut. Vrací mytí od nejstaršího: { osobni, od, do, zarizeni, castka, plateb, den }.
+ */
+export function mytiZPlateb(pouziti) {
+  const serazene = (pouziti || []).filter((p) => p && p.cas && p.osobni)
+    .map((p) => ({ ...p, osobni: String(p.osobni).toUpperCase(), t: Date.parse(p.cas) }))
+    .filter((p) => Number.isFinite(p.t))
+    .sort((a, b) => a.osobni.localeCompare(b.osobni) || a.t - b.t);
+  const out = [];
+  let cur = null;
+  for (const p of serazene) {
+    if (cur && cur.osobni === p.osobni && (cur.zarizeni || null) === (p.zarizeni || null) && p.t - cur.tDo <= MEZERA_MYTI_MIN * 60e3) {
+      cur.tDo = p.t;
+      cur.do = p.cas;
+      cur.castka += Number(p.castka) || 0;
+      cur.plateb++;
+      continue;
+    }
+    cur = { osobni: p.osobni, od: p.cas, do: p.cas, tOd: p.t, tDo: p.t, zarizeni: p.zarizeni || null, castka: Number(p.castka) || 0, plateb: 1, den: dnesISO(new Date(p.t)) };
+    out.push(cur);
+  }
+  return out.sort((a, b) => a.tOd - b.tOd);
+}
+
+/**
+ * Mytí vybraných karet po měsících a dnech (nejnovější první): Map 'YYYY-MM' → [{ den, castka, pocet, myti: [...] }].
+ * Pro rozbalovací přehled „po dnech“ u každé firmy, QR kódu, zaměstnanců i mytí zdarma.
+ */
+export function mytiPoDnech(pouziti, osobni) {
+  const chci = new Set([...(osobni || [])].map((x) => String(x).toUpperCase()));
+  const dny = new Map();
+  for (const m of mytiZPlateb((pouziti || []).filter((p) => chci.has(String(p.osobni).toUpperCase())))) {
+    if (!dny.has(m.den)) dny.set(m.den, { den: m.den, castka: 0, pocet: 0, myti: [] });
+    const d = dny.get(m.den);
+    d.castka += m.castka;
+    d.pocet++;
+    d.myti.push(m);
+  }
+  const mesice = new Map();
+  for (const d of [...dny.values()].sort((a, b) => b.den.localeCompare(a.den))) {
+    const ym = d.den.slice(0, 7);
+    if (!mesice.has(ym)) mesice.set(ym, []);
+    mesice.get(ym).push(d);
+  }
+  return mesice;
+}
+
+/** Úseky docházky po dnech: Map den → [{ kdo, od, do }] (ms). Otevřený úsek platí do konce dne, dnes do teď. */
+export function usekyDochazky(dochazka = [], osoby = [], ted = Date.now()) {
+  const jmeno = new Map((osoby || []).map((o) => [o.id, o.jmeno]));
+  const konecDne = (den) => Date.parse(okamzikVPraze(pridejDny(den, 1), '00:00'));
+  const useky = new Map();
+  for (const u of dochazka || []) {
+    if (!u?.prichod) continue;
+    const od = Date.parse(u.prichod);
+    if (!Number.isFinite(od)) continue;
+    const den = u.den || dnesISO(new Date(od));
+    const do_ = u.odchod ? Date.parse(u.odchod) : Math.min(ted, konecDne(den));
+    if (!useky.has(den)) useky.set(den, []);
+    useky.get(den).push({ kdo: jmeno.get(u.osoba_id) || 'někdo', od, do: Math.max(od, do_) });
+  }
+  return useky;
+}
+
+/**
+ * Kdo byl v práci při mytí od tOd do tDo (ms): { stav: 'smena' | 'mimo' | 'nikdo', kdo: [jména] }. Ve směně = píchnutý
+ * (± TOLERANCE_SMENY_MIN minut); mimo = ten den někdo píchnutý byl, ale ne v tu chvíli (kdo = ti, co si ten den píchli).
+ */
+export function kdoBylVPraci(useky, tOd, tDo = tOd) {
+  const tol = TOLERANCE_SMENY_MIN * 60e3;
+  const dne = (useky?.get(dnesISO(new Date(tOd))) || []);
+  const vSmene = [...new Set(dne.filter((u) => u.od - tol <= tDo && tOd <= u.do + tol).map((u) => u.kdo))];
+  return { stav: vSmene.length ? 'smena' : dne.length ? 'mimo' : 'nikdo', kdo: vSmene.length ? vSmene : [...new Set(dne.map((u) => u.kdo))] };
+}
+
+/**
+ * Pracovní QR kódy zaměstnanců (Michal 5. 12.: „abych viděl, jestli ty QR kódy nepoužívají mimo své směny a kolik na
+ * nich protočili; QR přiřazuj podle toho, kdo si ten den píchnul“). Každé mytí se přiřadí tomu, kdo byl v tu chvíli
+ * píchnutý v docházce (± TOLERANCE_SMENY_MIN minut); když nikdo, tak tomu, kdo si ten den píchnul – to je „mimo směnu“;
+ * a když ten den nikdo, „nikdo v práci“. Otevřený úsek docházky platí do konce dne (dnes do teď).
+ * Vrací { myti (nejnovější první, s kdo/stav), mesice: Map ym → { castka, pocet, smena, mimo, nikdo, lide: Map jméno → {…} } }.
+ */
+export function zamestnanciQr({ pouziti = [], osobni = [], dochazka = [], osoby = [], ted = Date.now() } = {}) {
+  const useky = usekyDochazky(dochazka, osoby, ted);
+  const prazdne = () => ({ castka: 0, pocet: 0 });
+  const mesice = new Map();
+  const mesic = (ym) => {
+    if (!mesice.has(ym)) mesice.set(ym, { castka: 0, pocet: 0, smena: prazdne(), mimo: prazdne(), nikdo: prazdne(), lide: new Map() });
+    return mesice.get(ym);
+  };
+  const chci = new Set([...(osobni || [])].map((x) => String(x).toUpperCase()));
+  const myti = mytiZPlateb((pouziti || []).filter((p) => chci.has(String(p.osobni).toUpperCase())));
+  for (const m of myti) {
+    Object.assign(m, kdoBylVPraci(useky, m.tOd, m.tDo));
+    const x = mesic(m.den.slice(0, 7));
+    x.castka += m.castka;
+    x.pocet++;
+    x[m.stav].castka += m.castka;
+    x[m.stav].pocet++;
+    for (const k of m.kdo) {
+      if (!x.lide.has(k)) x.lide.set(k, { jmeno: k, castka: 0, pocet: 0, mimo: 0, mimoKc: 0, spolu: 0 });
+      const l = x.lide.get(k);
+      if (m.stav === 'smena') {
+        l.castka += m.castka;
+        l.pocet++;
+        if (m.kdo.length > 1) l.spolu++;
+      } else {
+        l.mimo++;
+        l.mimoKc += m.castka;
+      }
+    }
+  }
+  return { myti: myti.slice().reverse(), mesice };
 }
 
 // ---------- Zápisník (Michal 3. 12.: úkolníček a zápisník v jednom, s připomínkou, sdílený jen se mnou, s vybranými nebo se všemi) ----------

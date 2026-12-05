@@ -1196,7 +1196,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-a5-tabulka tbody th a { color: inherit; }
 .trzby-a5-tabulka tbody th small { display: block; color: var(--text2); font-weight: 500; font-size: .72rem; }
 .trzby-a5-tabulka thead th:first-child { text-align: left; }
-.trzby-a5-tabulka td:last-child { color: var(--text2); }
+.trzby-a5-tabulka td:nth-last-child(-n+2) { color: var(--text2); }   /* zaměstnanci a mytí zdarma: do tržby se nepočítají */
 .trzby-a5-tabulka tr.bezi td { color: var(--text2); }
 .trzby-a5 > p.vedlejsi { color: var(--text2); font-size: .84rem; margin: 8px 0 0; }
 
@@ -1679,3 +1679,33 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .panel-behy-seznam .nazev { font-weight: 700; }
 .panel-behy-seznam .vedlejsi { color: var(--text2); font-size: .86rem; margin-top: 2px; }
 .panel-velin p.tlumene { font-size: .86rem; margin: 6px 0 0; }
+
+/* ---------- Flotily: zaměstnanci, mytí zdarma, mytí po dnech a fotky z kamer (Michal 5. 12., db/030) ---------- */
+.flotily-dny .ucet-pohyb, .flotily-mesic-zam .ucet-pohyb { grid-template-columns: 4.8em 1fr auto; }
+.flotily-dny-mesic h4 { font-size: .86rem; margin: 10px 0 2px; color: var(--text2); }
+.flotily-mesic-zam { border-top: 1px solid var(--cara); padding: 2px 0; }
+.flotily-mesic-zam > summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; cursor: pointer; padding: 8px 0; }
+.flotily-mesic-zam > summary > span:not(.stitek) { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.flotily-lide { width: 100%; border-collapse: collapse; font-size: .86rem; font-variant-numeric: tabular-nums; margin: 4px 0 6px; }
+.flotily-lide th, .flotily-lide td { padding: 6px 4px; border-top: 1px solid var(--cara); text-align: right; white-space: nowrap; }
+.flotily-lide thead th { border-top: 0; font-size: .74rem; color: var(--text2); font-weight: 700; }
+.flotily-lide th:first-child { text-align: left; }
+.flotily-lide .cervene, .flotily-lide tr.cervene th, .flotily-lide tr.cervene td { color: var(--cervena); font-weight: 600; }
+.flotily-mimo { background: linear-gradient(90deg, var(--cervena-bg), transparent 70%); }
+.flotily-kdo { align-self: flex-start; margin-top: 4px; white-space: normal; }
+.flotily-zamestnanci { scroll-margin-top: 70px; }
+.galerie-myti { display: grid; gap: 14px; }
+.galerie-den h3 { font-size: .95rem; margin: 4px 0 8px; }
+.galerie-mrizka { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.galerie-polozka { margin: 0; border: 1px solid var(--cara); border-radius: 12px; overflow: hidden; background: var(--karta); display: flex; flex-direction: column; }
+.galerie-polozka > a img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #eef0f3; }
+.galerie-bez { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 5 / 2; background: #eef0f3; color: var(--text2); font-size: .84rem; text-align: center; padding: 8px; }
+.galerie-polozka figcaption { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 10px; font-size: .88rem; }
+.galerie-hlava { display: flex; justify-content: space-between; gap: 8px; }
+.galerie-hlava b:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.galerie-polozka small { color: var(--text2); font-size: .78rem; }
+.galerie-qr { display: flex; gap: 8px; align-items: center; }
+.galerie-qr > span { display: flex; flex-direction: column; min-width: 0; }
+.galerie-otisk { width: 52px; height: 52px; flex: none; background: #fff; border-radius: 4px; image-rendering: pixelated; }
+.flotily-dva-radky { display: flex; flex-direction: column; align-items: flex-end; text-align: right; white-space: nowrap; }
+.flotily-dva-radky .cervene { color: var(--cervena); }

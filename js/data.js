@@ -26,6 +26,8 @@ export { ChybaSite, ChybaApi };
 export const WEB_HLASENI = 'https://api.myckakralupy.cz/api/servis/ukol';
 // Oznámení v telefonu (Web Push): klíč serveru (GET) a zapnutí, vypnutí, zkouška (POST s tokenem)
 export const WEB_OZNAMENI = 'https://api.myckakralupy.cz/api/servis/oznameni';
+// Fotky z kamer k mytí na karty flotil, zaměstnanců a mytí zdarma (server webu 1.39, jen správce)
+export const WEB_GALERIE = 'https://api.myckakralupy.cz/api/servis/galerie';
 
 // Nahlížecí a dočasné přístupy: co říct na přihlášení, proč appka nepustí dál.
 const ZPRAVA_CEKA = 'Tvoje žádost o přístup ještě čeká na schválení. Jakmile ji Michal schválí, přihlásíš se tady svým e-mailem a heslem.';
@@ -127,15 +129,21 @@ function ukazkaFlotil(dnes) {
     { osobni: 'U4', karta: '1004', firma: 'Pekárna U Mostu', spz: '4GH 2222', skupina, klic: 'pekarna u mostu' },
     { osobni: 'U5', karta: '1005', firma: 'PETRA Kralupy', spz: 'ŠKODA', skupina, klic: 'petra kralupy' },
     { osobni: 'U6', karta: '1006', firma: 'Karel Novák', spz: 'auto', skupina, klic: 'karel novak' },
+    { osobni: 'U7', karta: '1007', firma: 'Jan Dobrý', spz: '1', skupina: 'Benefity', klic: 'jan dobry' },
     { osobni: '2026000123', karta: '2026000123', firma: null, spz: null, skupina: null, klic: null },
   ];
-  const utrata = [];
-  for (const n of [-3, -2, -1, 0]) {
-    utrata.push({ osobni: 'U1', mesic: ym(n), castka: 2400 + n * 100, pocet: 16 }, { osobni: 'U2', mesic: ym(n), castka: 900, pocet: 6 },
-      { osobni: 'U3', mesic: ym(n), castka: 1200, pocet: 8 }, { osobni: 'U4', mesic: ym(n), castka: 360, pocet: 3 },
-      { osobni: 'U5', mesic: ym(n), castka: 450 + n * 30, pocet: 4 }, { osobni: 'U6', mesic: ym(n), castka: n === -1 ? 640 : 0, pocet: n === -1 ? 4 : 0 },
-      { osobni: '2026000123', mesic: ym(n), castka: 280, pocet: 2 });
+  const utrata = utrataUkazky(dnes);
+  // pracovní QR kód a mytí zdarma: útrata po měsících z vymyšlených plateb jednotlivě (ať sedí s přehledem po dnech)
+  const zPlateb = new Map();
+  for (const x of ukazkaPouziti(dnes)) {
+    if (x.osobni !== 'U5' && x.osobni !== 'U7') continue;
+    const k = `${x.osobni}|${dnesISO(new Date(x.cas)).slice(0, 7)}-01`;
+    const u = zPlateb.get(k) || { osobni: x.osobni, mesic: k.split('|')[1], castka: 0, pocet: 0 };
+    u.castka += x.castka;
+    u.pocet++;
+    zPlateb.set(k, u);
   }
+  utrata.push(...zPlateb.values());
   const den = (n, d) => `${ym(n).slice(0, 8)}${String(d).padStart(2, '0')}`;
   const platby = [
     { id: 1, datum: den(-2, 16), castka: 2790, vs: vs(-3, 1), nazev: 'DOPRAVA VLTAVA S.R.', firma: 'doprava vltava', prirazeno: true },
@@ -148,12 +156,54 @@ function ukazkaFlotil(dnes) {
   ];
   const ted = new Date().toISOString();
   return {
-    stav: { od: ym(-3), splatnost_dni: 21, tolerance_pct: 15, a5_stazeno: ted, fio_stazeno: ted, osoby: 'ok', fio_pripojeno: true },
+    stav: { od: ym(-3), splatnost_dni: 21, tolerance_pct: 15, a5_stazeno: ted, fio_stazeno: ted, osoby: 'ok', fio_pripojeno: true, pouziti_od: ym(-3) },
     karty, utrata, platby, fakturovane: ['doprava vltava', 'stavby kralupy', 'pekarna u mostu', 'karel novak'],
-    firmy: [{ klic: 'petra kralupy', druh: 'zdarma', ucty: [] }, { klic: 'karel novak', druh: 'qr', ucty: [] }],
-    druhy: { 'doprava vltava': 'flotila', 'stavby kralupy': 'flotila', 'pekarna u mostu': 'flotila', 'petra kralupy': 'zdarma', 'karel novak': 'qr' },
+    firmy: [{ klic: 'petra kralupy', druh: 'zamestnanci', ucty: [] }, { klic: 'karel novak', druh: 'qr', ucty: [] }],
+    druhy: { 'doprava vltava': 'flotila', 'stavby kralupy': 'flotila', 'pekarna u mostu': 'flotila', 'petra kralupy': 'zamestnanci', 'karel novak': 'qr', 'jan dobry': 'zdarma' },
     alias: {}, mesice: [],
   };
+}
+
+/** Útrata firem a QR kódů v ukázce po měsících (pracovní QR kód a mytí zdarma se počítají z plateb jednotlivě). */
+function utrataUkazky(dnes) {
+  const ym = (n) => { const d = new Date(Date.UTC(+dnes.slice(0, 4), +dnes.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 10); };
+  const utrata = [];
+  for (const n of [-3, -2, -1, 0]) {
+    utrata.push({ osobni: 'U1', mesic: ym(n), castka: 2400 + n * 100, pocet: 16 }, { osobni: 'U2', mesic: ym(n), castka: 900, pocet: 6 },
+      { osobni: 'U3', mesic: ym(n), castka: 1200, pocet: 8 }, { osobni: 'U4', mesic: ym(n), castka: 360, pocet: 3 },
+      { osobni: 'U6', mesic: ym(n), castka: n === -1 ? 640 : 0, pocet: n === -1 ? 4 : 0 },
+      { osobni: '2026000123', mesic: ym(n), castka: 280, pocet: 2 });
+  }
+  return utrata;
+}
+
+/**
+ * Vymyšlené platby jednotlivě pro ukázku: útrata firem rozložená do dnů, pracovní QR kód (zkoušky ve směnách ukázkové
+ * docházky, jednou večer po směně, jednou v den, kdy nikdo nebyl v práci) a mytí zdarma jednou týdně.
+ */
+function ukazkaPouziti(dnes) {
+  const out = [];
+  let id = 1;
+  const cas = (den, hhmm) => new Date(`${den}T${hhmm}:00+01:00`).toISOString();
+  for (const [dny, hhmm, zarizeni, castka] of [[-2, '10:15', 'box2', 80], [-4, '11:40', 'box4', 120], [-6, '09:05', 'box1', 40],
+    [-9, '14:20', 'box3', 80], [-3, '20:40', 'box5', 160], [-20, '06:30', 'box2', 80], [-33, '10:00', 'box1', 80], [-47, '13:10', 'box3', 120]]) {
+    out.push({ id: id++, cas: cas(pridejDny(dnes, dny), hhmm), osobni: 'U5', zarizeni, castka });
+  }
+  for (let t = 3; t <= 100; t += 7) out.push({ id: id++, cas: cas(pridejDny(dnes, -t), '16:10'), osobni: 'U7', zarizeni: `box${1 + (t % 4)}`, castka: 120 });
+  for (const u of utrataUkazky(dnes)) {
+    const pocet = Number(u.pocet) || 0;
+    if (!pocet) continue;
+    const posledni = u.mesic.slice(0, 7) === dnes.slice(0, 7) ? Number(dnes.slice(8, 10)) : 28;
+    let zbyva = u.castka;
+    for (let i = 0; i < pocet; i++) {
+      const den = `${u.mesic.slice(0, 8)}${String(Math.max(1, Math.min(posledni, 1 + Math.floor((i * posledni) / pocet)))).padStart(2, '0')}`;
+      const minut = 8 * 60 + ((i * 137 + u.osobni.length * 41) % 600);
+      const castka = i === pocet - 1 ? zbyva : Math.round(u.castka / pocet);
+      zbyva -= castka;
+      out.push({ id: id++, cas: cas(den, `${String(Math.floor(minut / 60)).padStart(2, '0')}:${String(minut % 60).padStart(2, '0')}`), osobni: u.osobni, zarizeni: `box${1 + ((i + u.osobni.length) % 5)}`, castka });
+    }
+  }
+  return out.sort((a, b) => a.cas.localeCompare(b.cas));
 }
 
 /** Vymyšlené platby z A5 po dnech pro ukázku (Tržby: vysavače kartou). */
@@ -847,6 +897,17 @@ function supabaseData({ url, klic }) {
   d.flotilyPojmenuj = (osobni, jmeno, druh = null) => sb.rpc('flotily_pojmenuj', { p_osobni: osobni, p_jmeno: jmeno, p_druh: druh });
   // Platby z A5 po dnech a zařízeních (vysavače kartou), posílá je server webu ve 20:00 s útratou karet (db/029).
   d.a5Dny = (od, doDne) => cti(`a5Dny.${od}.${doDne}`, () => sb.select('a5_den', `select=*&den=gte.${od}&den=lte.${doDne}&order=den`));
+  // Platby kartami s osobním číslem jednotlivě (db/030, server webu 1.39): mytí po dnech, pracovní QR kódy vs. docházka.
+  // Supabase vrátí najednou nejvýš 1000 řádků, proto po tisících.
+  d.a5Pouziti = (od) => cti(`a5Pouziti.${od}`, async () => {
+    const out = [];
+    for (let posun = 0; posun < 40000; posun += 1000) {
+      const davka = await sb.select('a5_pouziti', `select=id,cas,osobni,zarizeni,castka&cas=gte.${od}&order=cas,id&limit=1000&offset=${posun}`);
+      out.push(...davka);
+      if (davka.length < 1000) break;
+    }
+    return out;
+  });
 
   // ---------- Zápisy ----------
   d.ulozOdecty = (radky) => zapis('ulozOdecty', radky);
@@ -944,6 +1005,24 @@ function supabaseData({ url, klic }) {
       });
     } catch { throw new ChybaSite(); }
     const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new ChybaApi(j.error || `Server webu neodpověděl (${r.status}).`, r.status);
+    return j;
+  };
+  // Fotky z kamer k mytí na vybrané karty (Michal 5. 12.: „stejně jako přehled pro flotily s galerií fotek a otiskem“):
+  // server webu vrátí mytí s výřezem z kamery (podepsaný odkaz), otiskem QR kódu, časem, místem a částkou. Jen správce.
+  d.galerieWebu = async (karty, pred = null) => {
+    const token = await sb.token();
+    if (!token) throw new ChybaApi('Nejsi přihlášený.', 401);
+    let r;
+    try {
+      r = await fetch(WEB_GALERIE, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ karty, ...(pred ? { pred } : {}) }),
+      });
+    } catch { throw new ChybaSite(); }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404) throw new ChybaApi('Fotky z kamer umí server webu od verze 1.39 – na webu ještě běží starší.', 404);
     if (!r.ok || !j.ok) throw new ChybaApi(j.error || `Server webu neodpověděl (${r.status}).`, r.status);
     return j;
   };
@@ -2052,6 +2131,8 @@ function ukazkaData(config) {
   // Flotily v ukázce: tři vymyšlené firmy za poslední tři měsíce (jedna dluží, jedna čeká, jedna zaplatila).
   d.flotily = async () => { cteTrzby(); return ukazkaFlotil(dnesISO()); };
   d.a5Dny = async (od, doDne) => { cteTrzby(); return ukazkaA5Dnu(dnesISO()).filter((x) => x.den >= od && x.den <= doDne); };
+  d.a5Pouziti = async (od) => { cteTrzby(); return ukazkaPouziti(dnesISO()).filter((x) => x.cas >= od); };
+  d.galerieWebu = async () => { jenSpravce(); chyba('V ukázce fotky z kamer nejsou – v ostré appce je uvidí správce.'); };
   d.flotilyStahni = async () => { jenSpravce(); return { ok: true, ukazka: true }; };
   for (const k of ['flotilyPriradPlatbu', 'flotilyMesic', 'flotilyFakturovat', 'flotilySloucit', 'flotilyNastav', 'flotilyDruh', 'flotilyPojmenuj']) {
     d[k] = async () => { jenSpravce(); chyba('V ukázce se flotily nemění – ukazuji vymyšlené firmy.'); };

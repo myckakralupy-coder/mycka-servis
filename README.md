@@ -27,7 +27,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `028_odstavky_cas.sql` (odstávka s časem: vypnout za chvíli – naplánovaně až 7 dní dopředu – a na jak dlouho, pak je
   zařízení samo zase v provozu; důvod a konec jde upravit i po vypnutí; bez překryvu u jednoho zařízení),
   `029_velin.sql` (velín: robot panelu s příkazy – snímek panelu a motohodiny každý večer ve 21:00; platby z A5 po dnech
-  – vysavače kartou; druhy karet ve flotilách – flotila, QR kód, zdarma; posyp „Není třeba sypat“)
+  – vysavače kartou; druhy karet ve flotilách – flotila, QR kód, zdarma; posyp „Není třeba sypat“),
+  `030_zamestnanci_zdarma.sql` (zaměstnanci – pracovní QR kódy – jako vlastní druh vedle mytí zdarma (Erikova skupina);
+  platby z A5 jednotlivě `a5_pouziti` pro mytí po dnech; výzva pro server nese karty obou skupin kvůli fotkám z kamer)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -146,13 +148,26 @@ je po splatnosti (21 dní po konci měsíce) dluh. Firmy mimo fakturovanou skupi
 přepnout; překlepy v názvu firmy v A5 jdou sloučit. Když A5 nedovolí serveru číst osoby, firmy jsou z exportu karet
 z A5Web (`flotily_import`).
 
-Druhy karet (Michal 5. 12., `db/029`): **flotila** (firma, dlužníci a čekající jsou jen mezi firmami), **QR kód**
-(soukromá osoba – neproplacené zvlášť v sekci QR kódy, platby z banky se k nim přiřazují stejně) a **zdarma**
-(zaměstnanci a benefity – nikdy dluh, jen kolik umyli po měsících; platby z banky se k nim nepárují). Bez ručního
-nastavení podle skupiny v A5 (benefit / zdarma → zdarma), jinak flotila; mění se u firmy výběrem. Karta, o které A5 nic
+Druhy karet (Michal 5. 12., `db/029`, `db/030`): **flotila** (firma, dlužníci a čekající jsou jen mezi firmami), **QR kód**
+(soukromá osoba – neproplacené zvlášť v sekci QR kódy, platby z banky se k nim přiřazují stejně), **zaměstnanci**
+(pracovní QR kódy) a **mytí zdarma** (Erikova skupina) – poslední dva nikdy dluh, jen kolik umyli; platby z banky se k nim
+nepárují. Bez ručního nastavení podle skupiny v A5 (zaměstnanci → zaměstnanci, benefit / zdarma → mytí zdarma), jinak
+flotila; mění se u firmy výběrem. Karta, o které A5 nic
 neřeklo (neznámá, jen osobní číslo), jde pojmenovat a zařadit (třeba „ČENĚK Kralupy“ → zdarma); A5 ruční jméno
 nepřepíše. V Tržbách je karta **Platby z A5 po měsících** (vysavače kartou, flotily, QR kódy, zdarma) a ve výčetce
 měsíce nabídka „Převzít“ pro Vysavače kartami a Flotily (flotily i QR kódy; zdarma se do tržby nepočítá).
+
+Zaměstnanci a mytí zdarma (Michal 5. 12., `db/030`, server webu 1.39): **zaměstnanci** jsou pracovní QR kódy na zkoušení
+(Jana, Míša, Michal a další, kdo se zařadí) – nikdy dluh. Každé mytí na ně appka přiřadí tomu, kdo byl v tu chvíli
+píchnutý v docházce (± 15 minut); když nikdo, je to **mimo směnu** a u mytí je, kdo si ten den píchnul, případně že ten
+den nikdo v práci nebyl. Po měsících je tabulka kdo kolik ve směně a mimo ni a pod ní každé mytí. **Mytí zdarma** je
+Erikova skupina (skupina Benefity v A5) – u každého člověka kolik promyl po měsících a po dnech. Mytí po dnech mají všechny
+skupiny (firmy, QR kódy, zaměstnanci, mytí zdarma): server webu posílá ve 20:00 i platby jednotlivě (`a5_pouziti`: čas,
+zařízení, částka; jedno mytí = platby jedním QR kódem na stejném místě do 20 minut). Správce má u každé firmy, QR kódu
+i obou skupin tlačítko **📷 Fotky z kamer**: galerie jako v aplikaci Klub (výřez boxu z kamery, otisk QR kódu, čas, místo,
+částka, u zaměstnanců kdo byl v práci), appka si ji bere ze serveru webu (`/api/servis/galerie`, ověří token a správce).
+Zaměstnance a mytí zdarma vede server webu jako dvě interní firmy, takže k jejich mytím fotí kamery od verze 1.39 a jsou
+vidět i v aplikaci Klub → Menu → Galerie flotil (provozovatel přihlášený do správy webu).
 
 ## Bankovní účet Fio
 
