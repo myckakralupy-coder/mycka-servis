@@ -561,5 +561,61 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('bez prahu motohodin podle dní (odhad z tempa)', st({ bliziSeDni: 7 })[0], ['box1', 50, 'blizi_se']);
 }
 
+// Výplata pro každého a zálohy s datem; docházka všech po dnech (Michal 5. 12.)
+{
+  const {
+    souhrnVyplat, okamzikVPraze, pridejMesice, zacatekMinulehoMesice, smiUpravitZalohu, kontrolaZalohy, dochazkaPoDnech, souctyLidi,
+  } = await import('../js/logika.js');
+  over('měsíce dopředu a dozadu', [pridejMesice('2026-12-05', -1), pridejMesice('2026-01-31', -1), pridejMesice('2026-12-01', 1), pridejMesice('2026-03-15', -14)],
+    ['2026-11-01', '2025-12-01', '2027-01-01', '2025-01-01']);
+  over('svou docházku vidí každý od začátku minulého měsíce', [zacatekMinulehoMesice('2026-12-05'), zacatekMinulehoMesice('2027-01-01')], ['2026-11-01', '2026-12-01']);
+
+  const usek = (den, od, do_, navic = {}) => ({ id: `${den}-${od}`, osoba_id: 'a', den, prichod: okamzikVPraze(den, od), odchod: do_ ? okamzikVPraze(den, do_) : null,
+    vyplaceno: false, zaloha_kc: null, ...navic });
+  const useky = [usek('2026-11-27', '08:00', '16:00', { vyplaceno: true }), usek('2026-11-28', '08:00', '12:30'), usek('2026-12-01', '07:00', '15:00')];
+  const zalohy = [
+    { id: 'z1', osoba_id: 'a', den: '2026-11-29', castka: 1000, vyplaceno: false, zapsal: 'a', zapsano: '2026-11-29T10:00:00Z' },
+    { id: 'z2', osoba_id: 'a', den: '2026-11-20', castka: '500.00', vyplaceno: true, zapsal: 's', zapsano: '2026-11-20T10:00:00Z' },
+  ];
+  const mesice = souhrnVyplat(useky, { sazba: 200, obdobi: 'mesic', zalohy, dnes: '2026-12-05', ted: new Date('2026-12-05T12:00:00Z') });
+  const listopad = mesice.find((t) => t.klic === '2026-11');
+  over('měsíc: hodiny, mzda, zálohy a k výplatě', [listopad.minut, listopad.castka, listopad.zalohy, listopad.kProplaceni, listopad.zalohySeznam.map((z) => z.id)],
+    [750, 2500, 1500, 1000, ['z2', 'z1']]);
+  over('období není vyplacené, dokud je v něm něco nevyplaceného', [listopad.vyplaceno, mesice.map((t) => t.klic)], [false, ['2026-12', '2026-11']]);
+  const vyplaceny = souhrnVyplat([useky[0]], { sazba: 200, obdobi: 'mesic', zalohy: [zalohy[1]], dnes: '2026-12-05' })[0];
+  over('vyplacené období (úseky i zálohy)', [vyplaceny.vyplaceno, vyplaceny.kProplaceni], [true, 1100]);
+  const tydny = souhrnVyplat(useky, { sazba: 200, obdobi: 'tyden', tydenKonci: 5, zalohy, dnes: '2026-12-05', vcetne: ['2026-12-05'] });
+  over('týdny končí pátkem, záloha patří do týdne podle data', tydny.map((t) => [t.od, t.do, t.minut, t.zalohy, t.prazdne]),
+    [['2026-12-05', '2026-12-11', 0, 0, true], ['2026-11-28', '2026-12-04', 750, 1000, false], ['2026-11-21', '2026-11-27', 480, 0, false],
+      ['2026-11-14', '2026-11-20', 0, 500, false]]);
+  over('prázdné období se neukáže jako vyplacené', [tydny[0].vyplaceno, tydny[0].kProplaceni, tydny[3].kProplaceni], [false, 0, -500]);
+  const stara = souhrnVyplat([usek('2026-11-28', '08:00', '12:00', { zaloha_kc: '700' })], { sazba: 100, obdobi: 'mesic', dnes: '2026-12-05' })[0];
+  over('starší záloha zapsaná u úseku se počítá taky', [stara.zalohy, stara.kProplaceni, stara.zalohySeznam[0].zUseku], [700, -300, true]);
+  over('bez sazby jen hodiny', souhrnVyplat(useky, { obdobi: 'mesic', zalohy, dnes: '2026-12-05' }).map((t) => [t.castka, t.kProplaceni]), [[null, null], [null, null]]);
+
+  const ted = new Date('2026-12-05T12:00:00Z');
+  const z = { osoba_id: 'a', zapsal: 'a', vyplaceno: false, zapsano: '2026-12-05T08:00:00Z' };
+  over('svou zálohu opraví do 24 hodin', smiUpravitZalohu(z, { ja: 'a', ted }), true);
+  over('po 24 hodinách, vyplacenou, cizí nebo od Michala ne', [
+    smiUpravitZalohu({ ...z, zapsano: '2026-12-04T11:00:00Z' }, { ja: 'a', ted }), smiUpravitZalohu({ ...z, vyplaceno: true }, { ja: 'a', ted }),
+    smiUpravitZalohu(z, { ja: 'b', ted }), smiUpravitZalohu({ ...z, zapsal: 's' }, { ja: 'a', ted })], [false, false, false, false]);
+  over('správce opraví cokoli, starší zálohu u úseku nikdo', [smiUpravitZalohu({ ...z, vyplaceno: true, zapsano: '2020-01-01T00:00:00Z' }, { ja: 's', spravce: true, ted }),
+    smiUpravitZalohu({ ...z, zUseku: true }, { ja: 's', spravce: true, ted })], [true, false]);
+  const k = (v, spravce = false) => kontrolaZalohy(v, { spravce, dnes: '2026-12-05' });
+  over('kontrola zálohy', [k({ den: '2026-12-05', castka: 2000 }), k({ den: '2026-11-28', castka: 1 }), k({ den: '2026-11-27', castka: 2000 }),
+    k({ den: '2026-11-27', castka: 2000 }, true), k({ den: '2026-12-06', castka: 2000 }, true), k({ den: '2026-12-05', castka: 0 }), k({ den: '', castka: 5 }),
+    k({ den: '2026-12-05', castka: 2_000_000 }, true)],
+  [null, null, 'Zálohu zapíšeš nejvýš 7 dní zpátky. Starší zapíše Michal.', null, 'Datum zálohy nemůže být v budoucnosti.', 'Napiš, kolik byla záloha.',
+    'Vyplň datum zálohy.', 'Tolik to nebude – zkontroluj částku.']);
+
+  const vsichni = [usek('2026-12-04', '07:00', '11:00'), usek('2026-12-04', '12:00', '15:30'), { ...usek('2026-12-04', '15:00', '20:00'), id: 'b1', osoba_id: 'b' },
+    { ...usek('2026-12-03', '08:00', null), id: 'b2', osoba_id: 'b' }, { ...usek('2026-12-05', '11:00', null), id: 'b3', osoba_id: 'b' }];
+  const dny = dochazkaPoDnech(vsichni, { dnes: '2026-12-05', ted: new Date(okamzikVPraze('2026-12-05', '13:00')) });
+  over('docházka po dnech: nejnovější den první, lidé podle příchodu', dny.map((d) => [d.den, d.minut, d.lide.map((r) => [r.osoba_id, r.minut, r.chybiOdchod, r.beziId])]),
+    [['2026-12-05', 120, [['b', 120, false, 'b3']]], ['2026-12-04', 750, [['a', 450, false, null], ['b', 300, false, null]]],
+      ['2026-12-03', 0, [['b', 0, true, null]]]]);
+  over('součty po lidech', souctyLidi(dny).map((r) => [r.osoba_id, r.dni, r.minut, r.chybiOdchod]), [['b', 3, 420, 1], ['a', 1, 450, 0]]);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

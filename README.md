@@ -21,7 +21,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `023_trzby_google.sql` (výčetka se ukládá sama – verze se slijí; úpravy výčetky v Google tabulce zpátky do appky),
   `024_trzby_google_naklady.sql` (z Google tabulek i náklady a rozdělení; posílá se jen změněné pole, sloučí se do hloubky),
   `025_trzby_google_jen_rozdeleni.sql` (výčetka a náklady jen v appce; z Google tabulky jen Rozdělení financí),
-  `026_robot_trzeb.sql` (robot tržeb: tlačítko v appce, poslední den v měsíci ve 23:30 přes pg_cron, token GitHubu ve Vaultu)
+  `026_robot_trzeb.sql` (robot tržeb: tlačítko v appce, poslední den v měsíci ve 23:30 přes pg_cron, token GitHubu ve Vaultu),
+  `027_vyplaty_zalohy.sql` (výplata pro každého: vlastní sazba a docházka od začátku minulého měsíce; zálohy s datem;
+  vyplaceno za celé výplatní období najednou)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -57,6 +59,19 @@ bude (dnes, týden, 2 týdny, měsíc, do data); účet je jen ten telefon. Žá
 ověří. Délka se při schválení předvyplní podle žádosti a jde změnit; prodlužuje se ve Správě jedním klepnutím
 (+1 den, +týden, +2 týdny, +měsíc, od konce přístupu). Brigádník smí:
 úvod, vlastní docházku, Denní rutinu (i odškrtávat), zelené činnosti v servisu jen ke čtení a nahlásit závadu.
+
+## Docházka a výplaty
+
+Každý, kdo chodí do práce, vidí v Docházce svou výplatu za své výplatní období (týden končící výplatním dnem, nebo
+kalendářní měsíc – nastavuje se u člověka ve Správě → Lidé): odpracované hodiny, sazbu, mzdu, zálohy s datem a kolik
+zbývá k výplatě; toto a minulé období. Zálohu si zapíše sám (datum nejvýš 7 dní zpátky, opravit nebo smazat ji jde
+24 hodin, vyplacenou už ne); záloha se odečte v tom období, kam patří její datum. Cizí docházku, sazby ani zálohy
+nevidí – hlídá to databáze (`db/027`).
+
+Správce má Docházka → Všichni (`#/dochazka/vsichni`): výplaty všech (minulé a toto období, kolik vyplatit, Vyplaceno
+jedním ťuknutím za celé období – úseky i zálohy), zálohy, které si lidi zapsali, docházku všech po dnech za libovolný
+měsíc (filtr na člověka, ťuknutím na úsek oprava nebo smazání, přidání úseku komukoli, součty za měsíc, chybějící
+odchody a dny nad denním limitem). U každého člověka jsou všechna výplatní období i starší („Starší období“).
 
 ## Bot tržeb
 

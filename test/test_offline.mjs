@@ -167,6 +167,27 @@ over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.include
   over('fronta odkladu prázdná', d.fronta.pocet(), 0);
 }
 
+// 8d) Záloha bez signálu (db/027): hned je vidět u výplaty, po signálu odejde do tabulky vyplata_zaloha; smazání taky.
+{
+  tabulky.vyplata_zaloha = [{ id: 'zal1', osoba_id: JA, den: '2026-12-01', castka: 500, poznamka: null, vyplaceno: false, zapsal: JA, zapsano: '2026-12-01T10:00:00Z' }];
+  signal = true;
+  await d.zalohyVyplaty({ osoba_id: JA, od: '2026-11-01' });
+  signal = false;
+  const [nova] = await d.ulozZalohu({ osoba_id: JA, den: '2026-12-04', castka: 2000, poznamka: 'z pokladny' });
+  over('záloha bez signálu čeká ve frontě', [nova.vFronte, nova.castka, nova.osoba_id, nova.poznamka], [true, 2000, JA, 'z pokladny']);
+  let z = await d.zalohyVyplaty({ osoba_id: JA, od: '2026-11-15' });
+  over('nová záloha je hned vidět (i v jiném rozsahu z uložené kopie)', z.map((x) => [x.den, x.castka, Boolean(x.vFronte)]),
+    [['2026-12-04', 2000, true], ['2026-12-01', 500, false]]);
+  await d.smazZalohu('zal1');
+  z = await d.zalohyVyplaty({ osoba_id: JA, od: '2026-11-15' });
+  over('smazaná záloha hned zmizí', z.map((x) => x.den), ['2026-12-04']);
+  signal = true;
+  prijato.length = 0;
+  await d.fronta.odesli();
+  over('po signálu záloha do tabulky, pak smazání', prijato, ['POST /rest/v1/vyplata_zaloha', 'DELETE /rest/v1/vyplata_zaloha']);
+  over('fronta záloh prázdná', [d.fronta.pocet(), d.fronta.chyby()], [0, []]);
+}
+
 // 9) Hlášení zákazníka na serveru webu (odměna, Nebyla to závada): token v hlavičce, chyby serveru česky, bez signálu nic.
 const puvodniFetch = globalThis.fetch;
 const web = [];

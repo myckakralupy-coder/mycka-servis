@@ -9,6 +9,7 @@ import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
+  zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -33,7 +34,7 @@ export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůž
 export const JEN_BRIGADA = 'Na brigádě tohle zapsat nemůžeš.';
 // Brigádník smí jen docházku, Denní rutinu a nahlásit závadu (i s fotkou).
 const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky',
-  'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo']);
+  'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'ulozZalohu', 'smazZalohu']);
 // Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
 const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozRimMichani', 'smazRimKalibraci', 'smazRimMichani',
   'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
@@ -43,7 +44,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad',
-  'spustitRobota', 'nastavTokenRobota'];
+  'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -183,7 +184,8 @@ function supabaseData({ url, klic }) {
     rutinaDny: { z: ['rutinaDny'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
     smeny: { z: ['smeny'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
     akce: { z: ['akce'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
-    dochazka: { z: ['dochazka'], f: (v, [kdo, od]) => v.filter((r) => (kdo === 'vse' || r.osoba_id === kdo) && mezi(r.den, od)) },
+    dochazka: { z: ['dochazka'], f: (v, [kdo, od, do_]) => v.filter((r) => (kdo === 'vse' || r.osoba_id === kdo) && mezi(r.den, od, do_)) },
+    zalohy: { z: ['zalohy'], f: (v, [kdo, od, do_]) => v.filter((r) => (kdo === 'vse' || r.osoba_id === kdo) && mezi(r.den, od, do_)) },
     ukoly: { z: ['ukoly'], f: (v, [vsechny]) => (vsechny === 'true' ? v : v.filter((u) => u.stav !== 'hotovo')) },
     hlaseni: { prazdne: true },
     dochazkaZmeny: { prazdne: true },
@@ -331,13 +333,13 @@ function supabaseData({ url, klic }) {
         return zmena ? { ...x, skladem: Number(x.skladem || 0) + zmena, vFronte: true } : x;
       }),
     posypy: (v, fr) => podleId(v, fr, 'zapisPosyp', 'zrusPosyp', () => ({ zapsal: ja() })).sort(sestupne('kdy')),
-    dochazka: (v, fr, [kdo, od]) => {
+    dochazka: (v, fr, [kdo, od, do_]) => {
       if (kdo !== 'vse' && kdo !== ja()) return v;
       let vysl = [...v];
       for (const p of zFronty(fr, 'dochazkaAkce')) {
         const cas = p.args.cas;
         const den = dnesISO(new Date(cas));
-        if (od && den < od) continue;
+        if ((od && den < od) || (do_ && den > do_)) continue;
         const otevreny = vysl.filter((u) => u.osoba_id === ja() && !u.odchod).sort(sestupne('prichod'))[0];
         if (p.args.akce === 'prichod' && !otevreny) {
           vysl.push({ id: `fronta-${p.id}`, osoba_id: ja(), den, prichod: cas, odchod: null, odeslano: {}, vFronte: true });
@@ -347,6 +349,11 @@ function supabaseData({ url, klic }) {
       }
       return vysl.sort(sestupne('prichod'));
     },
+    // Zálohy na výplatu (db/027) zapsané bez signálu se ukážou hned.
+    zalohy: (v, fr, [kdo, od, do_]) => podleId(v, fr, 'ulozZalohu', 'smazZalohu',
+      (p) => ({ poznamka: null, vyplaceno: false, zapsal: ja(), zapsano: p.cas, zmenil: null, zmeneno: null }),
+      (z) => (kdo === 'vse' || z.osoba_id === kdo) && mezi(z.den, od, do_))
+      .sort((a, b) => sestupne('den')(a, b) || sestupne('zapsano')(a, b)),
   };
   function prekryj(klic, v) {
     if (!Array.isArray(v)) return v;
@@ -386,6 +393,8 @@ function supabaseData({ url, klic }) {
       sb.delete('rutina_zapis', `den=eq.${den}&polozka_id=eq.${polozka_id}&misto_id=eq.${misto_id}`),
     dochazkaAkce: ({ akce, cas }) => sb.rpc('dochazka_akce', { akce, cas }),
     dochazkaDuvod: ({ duvod }) => sb.rpc('dochazka_duvod', { duvod }),
+    ulozZalohu: (z) => sb.insert('vyplata_zaloha', z, { upsert: true, naKonfliktu: 'id' }),
+    smazZalohu: ({ id }) => sb.delete('vyplata_zaloha', `id=eq.${id}`),
     zapisPosyp: (p) => sb.insert('posyp', p, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
     vypniZarizeni: (o) => sb.insert('odstavka', o, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
     zapniZarizeni: ({ id, konec }) => sb.update('odstavka', `id=eq.${id}`, { konec }),
@@ -589,9 +598,14 @@ function supabaseData({ url, klic }) {
     sb.select('rutina_den', `select=*&den=gte.${od}&den=lte.${do_}&order=den.desc`));
   d.rutinaDen = async (den) => (await cti(`rutinaDen.${den}`, () => sb.select('rutina_den', `select=*&den=eq.${den}`)))?.[0] ?? null;
   d.rutinaPrvniDen = async () => (await cti('rutinaPrvniDen', () => sb.select('rutina_den', 'select=den&order=den.asc&limit=1')))?.[0]?.den ?? null;
-  d.dochazka = ({ osoba_id, od } = {}) => cti(`dochazka.${osoba_id || 'vse'}.${od}`, () =>
-    sb.select('dochazka', `select=*&den=gte.${od}&order=prichod.desc${osoba_id ? `&osoba_id=eq.${osoba_id}` : ''}`));
+  d.dochazka = ({ osoba_id, od, do_ } = {}) => cti(`dochazka.${osoba_id || 'vse'}.${od}${do_ ? `.${do_}` : ''}`, () =>
+    sb.select('dochazka', `select=*&den=gte.${od}${do_ ? `&den=lte.${do_}` : ''}&order=prichod.desc${osoba_id ? `&osoba_id=eq.${osoba_id}` : ''}`));
+  // Sazby: správce všech, ostatní jen svou (výplata pro každého, db/027).
   d.sazby = () => cti('sazby', () => sb.select('osoba_sazba', 'select=*'));
+  // Zálohy na výplatu s datem (db/027): správce všech, ostatní jen svoje.
+  d.zalohyVyplaty = ({ osoba_id, od, do_ } = {}) => cti(`zalohy.${osoba_id || 'vse'}.${od || ''}.${do_ || ''}`, () =>
+    sb.select('vyplata_zaloha', `select=*${od ? `&den=gte.${od}` : ''}${do_ ? `&den=lte.${do_}` : ''}`
+      + `${osoba_id ? `&osoba_id=eq.${osoba_id}` : ''}&order=den.desc,zapsano.desc`));
   // Otevřené závady nahlášené zákazníky (veřejná aplikace volá nahlasit_zavadu). Bez signálu null – zkusí se příště.
   d.zakaznickaHlaseni = async () => {
     try {
@@ -835,6 +849,16 @@ function supabaseData({ url, klic }) {
     () => sb.select('dochazka_zmena', `select=*${osoba_id ? `&osoba_id=eq.${osoba_id}` : ''}${od ? `&kdy=gte.${od}` : ''}`
       + `${nevidene ? '&videno=is.null' : ''}&order=kdy.desc&limit=300`));
   d.zmenyDochazkyVideno = (ids) => sb.rpc('dochazka_zmeny_videno', { ids });
+  // Zálohy (db/027): id se tvoří v telefonu, takže zápis bez signálu počká ve frontě a jde poslat znovu.
+  d.ulozZalohu = async ({ id, osoba_id, den, castka, poznamka = null }) => {
+    const z = { id: id || uuid(), osoba_id, den, castka, poznamka: poznamka || null };
+    const v = await zapis('ulozZalohu', z);
+    return v?.vFronte ? [{ ...z, vFronte: true }] : v;
+  };
+  d.smazZalohu = (id) => zapis('smazZalohu', { id });
+  // Vyplaceno za celé výplatní období (úseky i zálohy najednou, jen správce).
+  d.vyplataVyplaceno = ({ osoba_id, od, do_, vyplaceno = true }) =>
+    sb.rpc('vyplata_vyplaceno', { p_osoba: osoba_id, p_od: od, p_do: do_, p_vyplaceno: vyplaceno });
   d.ulozSazbu = (osoba_id, { sazba_kc_h, vyplata = 'tyden' }) =>
     sb.insert('osoba_sazba', { osoba_id, sazba_kc_h, vyplata }, { upsert: true, naKonfliktu: 'osoba_id' });
   d.ulozNastaveni = (klic, hodnota) => sb.insert('nastaveni', { klic, hodnota }, { upsert: true, naKonfliktu: 'klic' });
@@ -924,7 +948,7 @@ function supabaseData({ url, klic }) {
       d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
-      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik()]),
+      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
     ]);
     if (!d.offline && vysledky.every((r) => r.status === 'fulfilled')) uloz('mycka.offline.pripraveno', Date.now());
   };
@@ -1077,13 +1101,20 @@ function vytvorUkazku(zdroj) {
     } else if (t % 4 === 0 && a !== b) {
       dochazka.push(usek(a, den, t, 7, 11), usek(b, den, t, 12, 16));
     } else {
-      dochazka.push(usek(a, den, t, 7.5, 12), usek(a, den, t, 12.5, 16, { zaloha_kc: t === 9 ? 1000 : null }));
+      dochazka.push(usek(a, den, t, 7.5, 12), usek(a, den, t, 12.5, 16));
     }
   }
   // Zapomenutý odchod: poslední úsek prvního zaměstnance, ať je vidět, jak ho správce doplní.
   const posledniPrvniho = dochazka.filter((u) => u.osoba_id === zam[0]?.id).at(-1);
   if (posledniPrvniho) posledniPrvniho.odchod = null;
   const sazby = zdroj?.sazby || osoby.filter((x) => x.role === 'zamestnanec').map((o) => ({ osoba_id: o.id, sazba_kc_h: 180, vyplata: 'tyden' }));
+  // Zálohy na výplatu s datem (db/027): jedna od správce před 9 dny, jedna si zaměstnanec zapsal sám předevčírem.
+  const zalohyVyplaty = zam.length ? [
+    { id: uuid(), osoba_id: zam[9 % zam.length].id, den: pridejDny(dnes, -9), castka: 1000, poznamka: 'hotově', vyplaceno: true,
+      zapsal: 'u-spravce', zapsano: `${pridejDny(dnes, -9)}T15:00:00Z`, zmenil: null, zmeneno: null },
+    { id: uuid(), osoba_id: zam[0].id, den: pridejDny(dnes, -2), castka: 1500, poznamka: 'z pokladny', vyplaceno: false,
+      zapsal: zam[0].id, zapsano: `${pridejDny(dnes, -2)}T16:10:00Z`, zmenil: null, zmeneno: null },
+  ] : [];
   // Denní rutina za posledních 6 dní: kdo ji dělal a v kolik odklikl (ráno technika, úklid jiný člověk, večer panel).
   const rutina = [];
   const lide = osoby.filter((x) => x.role === 'zamestnanec');
@@ -1113,7 +1144,8 @@ function vytvorUkazku(zdroj) {
   const rutinaDny = [...new Set(rutina.map((z) => z.den))].map((den) => souhrnDneRutiny({
     den, polozky: polozkyDne({ polozky: RUTINA, dnes: den, zimniProvoz: true }).map((p) => p.klic),
   }, rutina));
-  return { verze: 6, osoby, odecty, zaznamy, ukoly, rutina, rutinaDny, dochazka, sazby, plany: structuredClone(PLANY), nastaveni: structuredClone(NASTAVENI) };
+  return { verze: 6, osoby, odecty, zaznamy, ukoly, rutina, rutinaDny, dochazka, sazby, zalohyVyplaty, zalohy027: true,
+    plany: structuredClone(PLANY), nastaveni: structuredClone(NASTAVENI) };
 }
 
 function ukazkaData(config) {
@@ -1138,6 +1170,17 @@ function ukazkaData(config) {
   st.panelOdecty ??= structuredClone(zdroj?.panelOdecty || []);
   st.akce ??= ukazkoveAkce(st.osoby);
   st.zadosti ??= [];
+  st.zalohyVyplaty ??= [];
+  if (!st.zalohy027) {
+    for (const u of st.dochazka) {
+      if (Number(u.zaloha_kc) > 0) {
+        st.zalohyVyplaty.push({ id: uuid(), osoba_id: u.osoba_id, den: u.den, castka: Number(u.zaloha_kc), poznamka: 'zapsáno u docházky',
+          vyplaceno: Boolean(u.vyplaceno), zapsal: null, zapsano: new Date().toISOString(), zmenil: null, zmeneno: null });
+      }
+      u.zaloha_kc = null;
+    }
+    st.zalohy027 = true;
+  }
   // Upozornění z webu (30. 11.): správce dostává nové firmy i členy Klubu, ostatní si zapnou sami.
   // Od 3. 12. (jako db/019) správci i opravy docházky; závady od zákazníků chodí všem povinně (nejsou v přepínačích).
   st.upozorneni ??= ukazkovaUpozorneni();
@@ -1299,15 +1342,55 @@ function ukazkaData(config) {
     st.rutinaDny = [...st.rutinaDny.filter((r) => r.den !== den), novy];
   };
   d.ulozDenRutiny = async ({ den, polozky }) => { prepocitejDen(den, polozky); ulozit(); };
-  // Stejně jako v databázi: zaměstnanec vidí jen svoje dnešní úseky a ten, který právě probíhá.
-  // Hodiny, týdny a sazby vidí jen správce.
-  d.dochazka = async ({ osoba_id, od } = {}) => st.dochazka
-    .filter((u) => (d.ja.role === 'spravce'
-      ? u.den >= od && (!osoba_id || u.osoba_id === osoba_id)
-      : u.osoba_id === kdo() && u.den >= od
-        && (u.den >= pridejDny(dnesISO(), -DNY_OPRAVY_DOCHAZKY) || (!u.odchod && Date.now() - Date.parse(u.prichod) < 8 * 3600000))))
+  // Stejně jako v databázi (db/027): kdo chodí do práce, vidí svoje úseky od začátku minulého měsíce a ten, který
+  // právě probíhá, a svou sazbu (výplata pro každého). Správce všechno.
+  d.dochazka = async ({ osoba_id, od, do_ } = {}) => st.dochazka
+    .filter((u) => u.den >= od && (!do_ || u.den <= do_) && (d.ja.role === 'spravce'
+      ? !osoba_id || u.osoba_id === osoba_id
+      : u.osoba_id === kdo()
+        && (u.den >= zacatekMinulehoMesice(dnesISO()) || (!u.odchod && Date.now() - Date.parse(u.prichod) < 8 * 3600000))))
     .sort((a, b) => Date.parse(b.prichod) - Date.parse(a.prichod));
-  d.sazby = async () => (d.ja.role === 'spravce' ? st.sazby : []);
+  d.sazby = async () => (d.ja.role === 'spravce' ? st.sazby : st.sazby.filter((s) => s.osoba_id === kdo()));
+  // Zálohy na výplatu s datem – stejná pravidla jako v databázi (db/027).
+  d.zalohyVyplaty = async ({ osoba_id, od, do_ } = {}) => st.zalohyVyplaty
+    .filter((z) => (d.ja.role === 'spravce' || z.osoba_id === kdo()) && (!osoba_id || z.osoba_id === osoba_id)
+      && (!od || z.den >= od) && (!do_ || z.den <= do_))
+    .sort((a, b) => (a.den < b.den ? 1 : a.den > b.den ? -1 : String(b.zapsano).localeCompare(String(a.zapsano))));
+  d.ulozZalohu = async ({ id, osoba_id, den, castka, poznamka = null }) => {
+    const spravce = d.ja.role === 'spravce';
+    const stara = id ? st.zalohyVyplaty.find((z) => z.id === id) : null;
+    if (stara && !smiUpravitZalohu(stara, { ja: kdo(), spravce })) {
+      chyba(stara.vyplaceno ? 'Záloha už je vyplacená. Změnu udělá Michal.' : 'Zálohu jde opravit jen do 24 hodin od zápisu. Pak už jen Michal.');
+    }
+    if (!spravce && osoba_id !== kdo()) chyba('Zálohu si zapíšeš jen sobě.');
+    const problem = kontrolaZalohy({ den, castka }, { spravce, dnes: dnesISO() });
+    if (problem) chyba(problem);
+    const text = String(poznamka || '').replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+    const zmena = stara && (stara.osoba_id !== osoba_id || stara.den !== den || Number(stara.castka) !== Number(castka) || stara.poznamka !== text);
+    const nova = { vyplaceno: false, zapsal: kdo(), zapsano: ted(), zmenil: null, zmeneno: null, ...stara,
+      id: id || uuid(), osoba_id, den, castka: Number(castka), poznamka: text, ...(zmena ? { zmenil: kdo(), zmeneno: ted() } : {}) };
+    st.zalohyVyplaty = [...st.zalohyVyplaty.filter((z) => z.id !== nova.id), nova];
+    ulozit();
+    return [nova];
+  };
+  d.smazZalohu = async (id) => {
+    const z = st.zalohyVyplaty.find((x) => x.id === id);
+    if (!z) return;
+    if (!smiUpravitZalohu(z, { ja: kdo(), spravce: d.ja.role === 'spravce' })) {
+      chyba(z.vyplaceno ? 'Záloha už je vyplacená. Změnu udělá Michal.' : 'Zálohu jde smazat jen do 24 hodin od zápisu. Pak už jen Michal.');
+    }
+    st.zalohyVyplaty = st.zalohyVyplaty.filter((x) => x.id !== id);
+    ulozit();
+  };
+  d.vyplataVyplaceno = async ({ osoba_id, od, do_, vyplaceno = true }) => {
+    if (d.ja.role !== 'spravce') chyba('Vyplacení označuje jen správce.');
+    let useku = 0;
+    let zaloh = 0;
+    for (const u of st.dochazka) if (u.osoba_id === osoba_id && u.den >= od && u.den <= do_ && Boolean(u.vyplaceno) !== vyplaceno) { u.vyplaceno = vyplaceno; useku++; }
+    for (const z of st.zalohyVyplaty) if (z.osoba_id === osoba_id && z.den >= od && z.den <= do_ && Boolean(z.vyplaceno) !== vyplaceno) { z.vyplaceno = vyplaceno; zaloh++; }
+    ulozit();
+    return { useku, zaloh };
+  };
 
   d.ulozOdecty = async (radky) => {
     const rady = radyOdectu(st.odecty);

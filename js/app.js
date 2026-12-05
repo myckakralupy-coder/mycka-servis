@@ -8,6 +8,7 @@ import { obrazovkaRutina, obrazovkaHistorieRutiny } from './obrazovky/rutina.js'
 import { obrazovkaMotohodiny } from './obrazovky/motohodiny.js';
 import { obrazovkaServis, obrazovkaZapsat, obrazovkaZavada } from './obrazovky/servis.js';
 import { obrazovkaDochazka } from './obrazovky/dochazka.js';
+import { obrazovkaDochazkaVsech } from './obrazovky/dochazka_vsichni.js';
 import { obrazovkaSprava } from './obrazovky/sprava.js';
 import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky/hlaseni.js';
 import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
@@ -43,6 +44,7 @@ const TRASY = [
   [/^\/servis\/zapsat$/, obrazovkaZapsat],
   [/^\/servis\/zavada$/, obrazovkaZavada],
   [/^\/servis(?:\/(\w+))?$/, obrazovkaServis],
+  [/^\/dochazka\/vsichni$/, obrazovkaDochazkaVsech],
   [/^\/dochazka(?:\/([\w-]+))?$/, obrazovkaDochazka],
   [/^\/sprava(?:\/(\w+))?$/, obrazovkaSprava],
   [/^\/vice$/, obrazovkaVice],

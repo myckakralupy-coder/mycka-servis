@@ -511,25 +511,124 @@ export function obdobiVyplaty(den, { obdobi = 'tyden', tydenKonci = 5 } = {}) {
   return { obdobi, klic: konec, od: pridejDny(konec, -6), do: konec, nazev: `${formatDatum(pridejDny(konec, -6))} – ${formatDatum(konec)}` };
 }
 
-/** Souhrn po výplatních obdobích (týdnech nebo měsících) pro jednoho člověka. */
-export function souhrnVyplat(useky, { sazba = null, obdobi = 'tyden', tydenKonci = 5, zaokrouhleni = 0, ted, dnes } = {}) {
+/**
+ * Souhrn po výplatních obdobích (týdnech nebo měsících) pro jednoho člověka: hodiny, mzda, zálohy a kolik zbývá
+ * k výplatě (kProplaceni). Zálohy (db/027) patří do období podle svého data; starší zálohy zapsané u úseku docházky
+ * (zaloha_kc) se počítají taky. Období je vyplacené, když jsou vyplacené všechny jeho úseky i zálohy.
+ * vcetne: dny, jejichž období v souhrnu má být i bez docházky (třeba dnešek – „tento měsíc zatím nic“).
+ */
+export function souhrnVyplat(useky, { sazba = null, obdobi = 'tyden', tydenKonci = 5, zaokrouhleni = 0, ted, dnes, zalohy = [], vcetne = [] } = {}) {
   const tydny = new Map();
+  const obdobiDne = (den) => {
+    const o = obdobiVyplaty(den, { obdobi, tydenKonci });
+    if (!tydny.has(o.klic)) tydny.set(o.klic, { ...o, vyplatniDen: o.do, minut: 0, zalohySeznam: [], dny: [], useky: [], vyplaceno: true });
+    return tydny.get(o.klic);
+  };
   for (const d of dnyDochazky(useky, { zaokrouhleni, ted, dnes })) {
-    const o = obdobiVyplaty(d.den, { obdobi, tydenKonci });
-    if (!tydny.has(o.klic)) tydny.set(o.klic, { ...o, vyplatniDen: o.do, minut: 0, zalohy: 0, dny: [], useky: [], vyplaceno: true });
-    const t = tydny.get(o.klic);
+    const t = obdobiDne(d.den);
     t.minut += d.minut;
-    t.zalohy += d.zalohy;
     t.dny.push(d);
     t.useky.push(...d.useky);
     if (!d.vyplaceno) t.vyplaceno = false;
+    for (const u of d.useky) {
+      if (Number(u.zaloha_kc) > 0) {
+        t.zalohySeznam.push({ id: `usek-${u.id}`, osoba_id: u.osoba_id, den: u.den, castka: Number(u.zaloha_kc),
+          poznamka: 'zapsáno u docházky', vyplaceno: Boolean(u.vyplaceno), zapsal: null, zapsano: null, zUseku: true });
+      }
+    }
   }
+  for (const z of zalohy || []) {
+    if (!z?.den) continue;
+    const t = obdobiDne(z.den);
+    t.zalohySeznam.push(z);
+    if (!z.vyplaceno) t.vyplaceno = false;
+  }
+  for (const den of vcetne || []) if (den) obdobiDne(den);
   return [...tydny.values()]
     .map((t) => {
+      const zalohySeznam = [...t.zalohySeznam].sort((a, b) => (a.den < b.den ? -1 : a.den > b.den ? 1
+        : String(a.zapsano || '').localeCompare(String(b.zapsano || ''))));
+      const zalohySoucet = zalohySeznam.reduce((s, z) => s + Number(z.castka || 0), 0);
+      const prazdne = !t.useky.length && !zalohySeznam.length;
       const castka = sazba == null ? null : Math.round((t.minut / 60) * Number(sazba));
-      return { ...t, hodin: t.minut / 60, castka, kProplaceni: castka == null ? null : castka - t.zalohy };
+      return { ...t, zalohySeznam, zalohy: zalohySoucet, prazdne, vyplaceno: !prazdne && t.vyplaceno,
+        hodin: t.minut / 60, castka, kProplaceni: castka == null ? null : castka - zalohySoucet };
     })
     .sort((a, b) => (a.klic < b.klic ? 1 : -1));
+}
+
+// ---------- Výplata pro každého a zálohy s datem (Michal 5. 12., db/027) ----------
+/** První den měsíce posunutý o n měsíců: pridejMesice('2026-12-05', -1) = '2026-11-01'. */
+export function pridejMesice(den, n) {
+  const m = Number(den.slice(0, 4)) * 12 + Number(den.slice(5, 7)) - 1 + n;
+  return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}-01`;
+}
+
+/** Od kdy člověk vidí svou docházku a výplatu: začátek minulého měsíce (stejně hlídá databáze, dochazka_vidi_od). */
+export function zacatekMinulehoMesice(dnes = dnesISO()) {
+  return pridejMesice(dnes, -1);
+}
+
+/** Kolik dní zpátky si zaměstnanec zálohu zapíše sám a do kolika hodin ji opraví nebo smaže (jako db/027). */
+export const DNY_ZALOHY = 7;
+export const HODIN_OPRAVY_ZALOHY = 24;
+export const MAX_ZALOHA = 1_000_000;
+
+/** Smí člověk zálohu opravit nebo smazat? Správce vždycky; ostatní svou, kterou sami zapsali, nevyplacenou, do 24 hodin. */
+export function smiUpravitZalohu(z, { ja, spravce = false, ted = new Date() } = {}) {
+  if (!z || z.zUseku) return false;   // starší záloha zapsaná u úseku docházky
+  if (spravce) return true;
+  return z.osoba_id === ja && z.zapsal === ja && !z.vyplaceno && Boolean(z.zapsano)
+    && ted - new Date(z.zapsano) < HODIN_OPRAVY_ZALOHY * 3600000;
+}
+
+/** Kontrola zálohy jako v databázi: datum a částka. Vrátí text chyby, nebo null. */
+export function kontrolaZalohy({ den, castka }, { spravce = false, dnes = dnesISO() } = {}) {
+  const c = Number(castka);
+  if (!den) return 'Vyplň datum zálohy.';
+  if (!Number.isFinite(c) || c <= 0) return 'Napiš, kolik byla záloha.';
+  if (c > MAX_ZALOHA) return 'Tolik to nebude – zkontroluj částku.';
+  if (den > dnes) return 'Datum zálohy nemůže být v budoucnosti.';
+  if (!spravce && den < pridejDny(dnes, -DNY_ZALOHY)) return `Zálohu zapíšeš nejvýš ${DNY_ZALOHY} dní zpátky. Starší zapíše Michal.`;
+  return null;
+}
+
+/**
+ * Docházka všech po dnech (nejnovější den první) pro správce: kdo který den kdy byl a kolik hodin.
+ * [{ den, minut, lide: [{ osoba_id, useky, minut, beziId, chybiOdchod }] }], lidé ve dni podle prvního příchodu.
+ */
+export function dochazkaPoDnech(useky, { zaokrouhleni = 0, ted = new Date(), dnes = dnesISO() } = {}) {
+  const dny = new Map();
+  for (const u of useky || []) {
+    if (!dny.has(u.den)) dny.set(u.den, new Map());
+    const lide = dny.get(u.den);
+    if (!lide.has(u.osoba_id)) lide.set(u.osoba_id, []);
+    lide.get(u.osoba_id).push(u);
+  }
+  return [...dny.entries()].map(([den, lide]) => {
+    const radky = [...lide.entries()].map(([osoba_id, us]) => {
+      const serazene = [...us].sort(podlePrichodu);
+      const bezi = probihajiciUsek(serazene, { dnes, ted });
+      return { osoba_id, useky: serazene, minut: minutyUseku(serazene, { zaokrouhleni, ted, dnes }),
+        beziId: bezi?.id ?? null, chybiOdchod: serazene.some((u) => !u.odchod && u !== bezi) };
+    }).sort((a, b) => podlePrichodu(a.useky[0], b.useky[0]));
+    return { den, minut: radky.reduce((s, r) => s + r.minut, 0), lide: radky };
+  }).sort((a, b) => (a.den < b.den ? 1 : -1));
+}
+
+/** Součty po lidech ze dnů dochazkaPoDnech: [{ osoba_id, dni, minut, chybiOdchod }] (chybiOdchod = kolik dní). */
+export function souctyLidi(dny) {
+  const lide = new Map();
+  for (const d of dny || []) {
+    for (const r of d.lide) {
+      const x = lide.get(r.osoba_id) || { osoba_id: r.osoba_id, dni: 0, minut: 0, chybiOdchod: 0 };
+      x.dni += 1;
+      x.minut += r.minut;
+      if (r.chybiOdchod) x.chybiOdchod += 1;
+      lide.set(r.osoba_id, x);
+    }
+  }
+  return [...lide.values()];
 }
 
 /** Čas „HH:MM“ v Praze pro políčko s časem. */

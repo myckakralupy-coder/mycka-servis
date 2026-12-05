@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -781,7 +781,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -1377,6 +1377,132 @@ ok++;
   over((await jako(null, 'select public.robot_konec_mesice()')).chyba, 'konec měsíce nejde zavolat zvenku');
   over((await jako(A, 'select * from public.robot_beh')).rows?.length === 0, 'zaměstnanec běhy robota nevidí');
   over((await jako(S, "update public.robot_beh set stav = 'hotovo'")).chyba || (await behy()).some((x) => x.stav !== 'hotovo'), 'běhy robota appka přímo nepřepíše');
+}
+
+// ---------- Výplata pro každého a zálohy s datem (027) ----------
+{
+  await db.exec(sql('db/027_vyplaty_zalohy.sql'));   // jde pustit znovu i po testech výš
+  const iso = (x) => (x instanceof Date ? x.toISOString().slice(0, 10) : String(x ?? '').slice(0, 10));
+  const vidiOd = iso((await db.query('select public.dochazka_vidi_od() as d')).rows[0].d);
+  const [rok, mesic] = dnes.split('-').map(Number);
+  const prvniMinulehoMesice = mesic === 1 ? `${rok - 1}-12-01` : `${rok}-${String(mesic - 1).padStart(2, '0')}-01`;
+  over(vidiOd === prvniMinulehoMesice, 'svou docházku vidí každý od začátku minulého měsíce', vidiOd);
+
+  // sazba: každý vidí jen svou a nezmění ji
+  await db.query("insert into public.osoba_sazba (osoba_id, sazba_kc_h, vyplata) values ($1, 200, 'mesic'), ($2, 150, 'tyden') "
+    + 'on conflict (osoba_id) do update set sazba_kc_h = excluded.sazba_kc_h, vyplata = excluded.vyplata', [A, B]);
+  let r = await jako(A, 'select osoba_id, sazba_kc_h, vyplata from public.osoba_sazba');
+  over(r.rows?.length === 1 && r.rows[0].osoba_id === A && Number(r.rows[0].sazba_kc_h) === 200, 'zaměstnanec vidí jen svou sazbu', JSON.stringify(r));
+  r = await jako(A, 'update public.osoba_sazba set sazba_kc_h = 999 where osoba_id = $1', [A]);
+  over((r.chyba || r.pocet === 0)
+    && Number((await db.query('select sazba_kc_h from public.osoba_sazba where osoba_id = $1', [A])).rows[0].sazba_kc_h) === 200,
+  'svou sazbu si zaměstnanec nezmění', JSON.stringify(r));
+  over((await jako(N, 'select * from public.osoba_sazba')).rows?.length === 0, 'nahlížející sazby nevidí');
+  over((await jako(S, 'select * from public.osoba_sazba')).rows?.length >= 2, 'správce vidí sazby všech');
+
+  // docházka: svoje úseky od začátku minulého měsíce (opravit dál jen 7 dní), cizí ne
+  const usekNaDen = async (osoba, d) => (await jako(S, 'insert into public.dochazka (osoba_id, den, prichod, odchod) values ($1, $2::date, '
+    + "($2::date + time '08:00') at time zone 'Europe/Prague', ($2::date + time '12:00') at time zone 'Europe/Prague') returning id", [osoba, d])).rows?.[0]?.id;
+  const predDen = new Date(`${vidiOd}T12:00:00Z`);
+  predDen.setUTCDate(predDen.getUTCDate() - 1);
+  const uPrvni = await usekNaDen(A, vidiOd);
+  const uPred = await usekNaDen(A, predDen.toISOString().slice(0, 10));
+  r = await jako(A, 'select id from public.dochazka where id = any($1)', [[uPrvni, uPred]]);
+  over(uPrvni && uPred && r.rows?.length === 1 && r.rows[0].id === uPrvni, 'zaměstnanec vidí svůj úsek od začátku minulého měsíce, starší ne', JSON.stringify(r));
+  r = await jako(A, 'select * from public.dochazka_uprav($1, now() - interval \'40 days\', now() - interval \'39 days 20 hours\', $2)', [uPrvni, 'Oprava']);
+  over(r.chyba?.includes('7 dní'), 'starší úsek si zaměstnanec pořád neopraví', r.chyba);
+  over((await jako(B, 'select id from public.dochazka where id = $1', [uPrvni])).rows?.length === 0, 'cizí docházku zaměstnanec nevidí');
+  over((await jako(N, 'select id from public.dochazka')).rows?.length === 0, 'nahlížející docházku nevidí');
+
+  // zálohy: zaměstnanec sobě, nejvýš 7 dní zpátky, podpis doplní databáze
+  const zaloha = (uid, osoba, d, castka, poznamka = null) => jako(uid,
+    'insert into public.vyplata_zaloha (osoba_id, den, castka, poznamka) values ($1, $2, $3, $4) returning *', [osoba, d, castka, poznamka]);
+  r = await zaloha(A, A, dnes, 1500, '  hotově   z pokladny ');
+  const zA = r.rows?.[0];
+  over(zA?.zapsal === A && zA?.poznamka === 'hotově z pokladny' && zA?.vyplaceno === false && Number(zA?.castka) === 1500,
+    'zaměstnanec si zapíše zálohu (podpis a uklizená poznámka)', JSON.stringify(r));
+  r = await jako(A, 'insert into public.vyplata_zaloha (osoba_id, den, castka, zapsal, zapsano) values ($1, $2, 100, $3, $4) returning id, zapsal, zapsano',
+    [A, dnes, S, '2020-01-01T00:00:00Z']);
+  const zPodvrh = r.rows?.[0];
+  over(zPodvrh?.zapsal === A && Date.parse(zPodvrh?.zapsano) > Date.now() - 60000, 'podpis zálohy nejde podvrhnout', JSON.stringify(r));
+  r = await zaloha(A, B, dnes, 500);
+  over(r.chyba?.includes('jen sobě'), 'zálohu si zaměstnanec zapíše jen sobě', r.chyba);
+  r = await zaloha(A, A, den(1), 500);
+  over(r.chyba?.includes('budoucnosti'), 'datum zálohy ne do budoucna', r.chyba);
+  r = await zaloha(A, A, den(-8), 500);
+  over(r.chyba?.includes('7 dní'), 'zaměstnanec zálohu nejvýš 7 dní zpátky', r.chyba);
+  r = await zaloha(A, A, den(-7), 500);
+  over(!r.chyba && r.rows?.length === 1, 'přesně 7 dní zpátky ještě jde', r.chyba);
+  r = await zaloha(A, A, dnes, 0);
+  over(r.chyba, 'nulová záloha ne', r.chyba);
+  r = await jako(A, 'insert into public.vyplata_zaloha (osoba_id, den, castka, vyplaceno) values ($1, $2, 100, true)', [A, dnes]);
+  over(r.chyba?.includes('Michal'), 'vyplaceno si zaměstnanec neoznačí', r.chyba);
+  r = await jako(B, 'select * from public.vyplata_zaloha');
+  over(r.rows && !r.rows.some((z) => z.osoba_id !== B), 'cizí zálohy zaměstnanec nevidí', JSON.stringify(r));
+  over((await jako(N, 'select * from public.vyplata_zaloha')).rows?.length === 0, 'nahlížející zálohy nevidí');
+  over((await zaloha(N, N, dnes, 100)).chyba, 'nahlížející zálohu nezapíše');
+  over((await jako(null, 'select * from public.vyplata_zaloha')).chyba, 'veřejný klíč zálohy nečte');
+  r = await zaloha(BR, BR, dnes, 300);
+  over(r.rows?.[0]?.zapsal === BR, 'brigádník si zapíše svou zálohu', r.chyba);
+  over((await zaloha(BX, BX, dnes, 300)).chyba, 'po konci přístupu zálohu nezapíše');
+
+  // oprava a smazání vlastní zálohy do 24 hodin
+  r = await jako(A, 'update public.vyplata_zaloha set castka = 1600, poznamka = $2 where id = $1 returning castka, zmenil, zapsal', [zA?.id, 'oprava']);
+  over(Number(r.rows?.[0]?.castka) === 1600 && r.rows[0].zmenil === A && r.rows[0].zapsal === A, 'zaměstnanec opraví svou zálohu', JSON.stringify(r));
+  r = await jako(A, 'insert into public.vyplata_zaloha (id, osoba_id, den, castka, poznamka) values ($1, $2, $3, 1700, null) on conflict (id) do update set '
+    + 'osoba_id = excluded.osoba_id, den = excluded.den, castka = excluded.castka, poznamka = excluded.poznamka returning castka, zapsal, zapsano', [zA?.id, A, dnes]);
+  over(Number(r.rows?.[0]?.castka) === 1700 && r.rows[0].zapsal === A && Date.parse(r.rows[0].zapsano) === Date.parse(zA?.zapsano),
+    'oprava přes upsert (jako appka) nechá podpis zápisu', JSON.stringify(r));
+  await db.query("update public.vyplata_zaloha set zapsano = now() - interval '25 hours' where id = $1", [zA?.id]);
+  r = await jako(A, 'delete from public.vyplata_zaloha where id = $1', [zA?.id]);
+  over(r.chyba?.includes('24 hodin'), 'po 24 hodinách zaměstnanec zálohu nesmaže', JSON.stringify(r));
+  r = await jako(A, 'update public.vyplata_zaloha set castka = 1 where id = $1', [zA?.id]);
+  over(r.chyba?.includes('24 hodin'), '… ani neopraví', JSON.stringify(r));
+
+  // správce: komukoli, i starší, opraví cokoli
+  r = await zaloha(S, A, den(-20), 2000, 'převodem');
+  const zS = r.rows?.[0];
+  over(zS?.zapsal === S && zS?.osoba_id === A, 'správce zapíše zálohu komukoli, i starší', r.chyba);
+  r = await jako(A, 'delete from public.vyplata_zaloha where id = $1', [zS?.id]);
+  over(!r.chyba && (await db.query('select 1 from public.vyplata_zaloha where id = $1', [zS?.id])).rows.length === 1,
+    'zálohu od správce zaměstnanec nesmaže', JSON.stringify(r));
+  r = await jako(S, 'update public.vyplata_zaloha set castka = 1800 where id = $1 returning zmenil', [zA?.id]);
+  over(r.rows?.[0]?.zmenil === S, 'správce opraví i starší zálohu', JSON.stringify(r));
+  over((await zaloha(S, A, den(1), 100)).chyba?.includes('budoucnosti'), 'ani správce zálohu do budoucna');
+
+  // vyplaceno za celé období: jen správce, úseky i zálohy najednou, do záznamu změn nic
+  const zmenPred = (await db.query('select count(*)::int n from public.dochazka_zmena')).rows[0].n;
+  r = await jako(A, 'select public.vyplata_vyplaceno($1, $2, $3, true) as v', [A, den(-25), dnes]);
+  over(r.chyba?.includes('správce'), 'vyplaceno označí jen správce', r.chyba);
+  r = await jako(S, 'select public.vyplata_vyplaceno($1, $2, $3, true) as v', [A, den(-60), dnes]);
+  over(r.chyba?.includes('nejvýš měsíc'), 'výplatní období nejvýš měsíc', r.chyba);
+  r = await jako(S, 'select public.vyplata_vyplaceno($1, $2, $3, true) as v', [A, den(-25), dnes]);
+  over(r.rows?.[0]?.v?.useku > 0 && r.rows[0].v.zaloh >= 3, 'správce označí období jako vyplacené (úseky i zálohy)', JSON.stringify(r));
+  const nevyplaceno = async (t) => (await db.query(`select count(*)::int n from public.${t} where osoba_id = $1 and den between $2 and $3 and not vyplaceno`, [A, den(-25), dnes])).rows[0].n;
+  over(await nevyplaceno('dochazka') === 0 && await nevyplaceno('vyplata_zaloha') === 0, 'všechno v období je vyplacené');
+  over((await db.query('select count(*)::int n from public.dochazka_zmena')).rows[0].n === zmenPred, 'vyplacení se do záznamu změn nepíše');
+  over((await db.query('select zmenil from public.vyplata_zaloha where id = $1', [zS?.id])).rows[0]?.zmenil === null, 'vyplacení není změna zálohy');
+  r = await jako(A, 'delete from public.vyplata_zaloha where id = $1', [zPodvrh?.id]);
+  over(r.chyba?.includes('vyplacená'), 'vyplacenou zálohu zaměstnanec nesmaže', JSON.stringify(r));
+  r = await jako(S, 'select public.vyplata_vyplaceno($1, $2, $3, false) as v', [A, den(-25), dnes]);
+  over(r.rows?.[0]?.v?.useku > 0 && await nevyplaceno('vyplata_zaloha') >= 3, 'vyplacení jde zrušit', JSON.stringify(r));
+
+  // starší verze appky zapíše zálohu k úseku → převede se do záloh
+  const usekB = (await db.query('select id, den from public.dochazka where osoba_id = $1 order by prichod desc limit 1', [B])).rows[0];
+  r = await jako(S, 'update public.dochazka set zaloha_kc = 700 where id = $1 returning zaloha_kc', [usekB.id]);
+  const prevedena = (await db.query('select * from public.vyplata_zaloha where osoba_id = $1 and castka = 700', [B])).rows[0];
+  over(r.rows?.[0]?.zaloha_kc === null && iso(prevedena?.den) === iso(usekB.den) && prevedena?.zapsal === S && prevedena?.poznamka === 'zapsáno u docházky',
+    'záloha ze starší verze appky se převede', JSON.stringify([r, prevedena]));
+  // migrace převede zálohy, které už u úseků jsou (stará data)
+  await db.query('alter table public.dochazka disable trigger dochazka_zaloha_prevod');
+  await db.query('update public.dochazka set zaloha_kc = 450 where id = $1', [usekB.id]);
+  await db.query('alter table public.dochazka enable trigger dochazka_zaloha_prevod');
+  await db.exec(sql('db/027_vyplaty_zalohy.sql'));
+  over((await db.query('select count(*)::int n from public.dochazka where zaloha_kc is not null')).rows[0].n === 0
+    && (await db.query('select count(*)::int n from public.vyplata_zaloha where osoba_id = $1 and castka = 450 and zapsal is null', [B])).rows[0].n === 1,
+  'migrace převede zálohy zapsané u docházky');
+  await db.exec(sql('db/027_vyplaty_zalohy.sql'));
+  over((await db.query('select count(*)::int n from public.vyplata_zaloha where castka = 450')).rows[0].n === 1, 'znovu puštěná migrace zálohy nezdvojí');
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

@@ -1534,3 +1534,89 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 /* předstih servisu v K řešení (Michal 3. 12.) */
 .predstih-nadpis { font-weight: 600; font-size: .9rem; margin: 10px 0 6px; color: var(--text2); }
 .predstih-odkaz { display: block; font-size: .82rem; color: var(--text2); margin: -2px 0 8px; text-decoration: none; }
+
+/* ---------- Výplata pro každého, zálohy s datem; docházka a výplaty všech (Michal 5. 12.) ---------- */
+.vyplata-sazba { margin: -4px 4px 10px; font-size: .9rem; color: var(--text2); }
+.vyplata-zmenit { margin-left: 8px; font-weight: 600; }
+.obdobi-popisek { font-weight: 500; color: var(--text2); font-size: .9rem; }
+.vyplata-prehled { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--cara); }
+.vyplata-radek { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.vyplata-radek > span:last-child { text-align: right; white-space: nowrap; }
+.vyplata-radek.celkem { margin-top: 8px; padding: 10px 12px; border-radius: 11px; background: var(--modra-bg); color: #1e3a8a; font-size: 1.05rem; }
+.vyplata-radek.celkem b { font-size: 1.25rem; }
+.vyplata-radek.celkem.vyplaceno { background: var(--zelena-bg); color: var(--zelena); }
+.vyplata-radek.celkem.minus { background: var(--oranzova-bg); color: var(--oranzova); }
+.zalohy-seznam { list-style: none; margin: 2px 0 6px; padding: 0; display: grid; gap: 6px; }
+.zaloha { display: flex; align-items: center; gap: 10px; background: var(--bg); border-radius: 10px; padding: 7px 10px; }
+.zaloha-text { flex: 1; min-width: 0; font-size: .94rem; }
+.zaloha-text small { display: block; color: var(--text3); font-size: .78rem; margin-top: 1px; }
+.zaloha-castka { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.zaloha .tl-upravit { margin-left: 0; }
+.tl.male { min-height: 36px; padding: 0 12px; font-size: .9rem; border-radius: 10px; }
+.odkaz-vsichni { border-left: 4px solid var(--modra); }
+.odkaz-vsichni h2 { margin-bottom: 2px; }
+.sipka-odkaz { font-size: 1.6rem; color: var(--text3); line-height: 1; flex: none; }
+
+/* Výplaty všech */
+.vyplaty-vsech .seznam { margin-top: 8px; }
+.vyplaty-vsech .seznam > li { padding: 12px 0; }
+.vyplata-clovek { margin-bottom: 4px; }
+.vyplata-clovek .vedlejsi .stitek { font-size: .74rem; padding: 1px 7px; margin-left: 2px; }
+.vyplata-obdobi { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: center;
+  padding: 6px 0 6px 10px; margin: 6px 0; border-left: 3px solid var(--cara); }
+.vyplata-obdobi.hotovo { border-left-color: var(--zelena); }
+.vyplata-obdobi-nazev { font-size: .95rem; font-weight: 600; min-width: 0; }
+.vyplata-obdobi-druh { font-weight: 400; color: var(--text3); font-size: .85rem; }
+.vyplata-obdobi-castka { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vyplata-obdobi-detail { color: var(--text2); font-size: .82rem; min-width: 0; }
+.vyplata-obdobi > .tl, .vyplata-obdobi > .stitek { justify-self: end; }
+.vyplata-obdobi .tl.male { min-height: 34px; padding: 0 12px; }
+.vyplata-pozn { margin: 6px 2px 0; font-size: .84rem; color: var(--oranzova); }
+.vyplaty-soucet { margin-top: 10px; padding: 10px 12px; border-radius: 11px; background: var(--bg); display: grid; gap: 4px; }
+.vyplaty-soucet > div { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+.nove-zalohy { margin-top: 14px; }
+.nove-zalohy .label { font-weight: 700; margin-bottom: 2px; }
+
+/* Docházka všech po dnech */
+.dochazka-mesic-hlava { display: flex; align-items: center; gap: 10px; }
+.dochazka-mesic-hlava h2 { flex: 1; margin: 0; }
+.mesic-nav { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 8px; margin: 12px 0 10px; }
+.mesic-nav .tl { min-height: 44px; padding: 0; font-size: 1.4rem; }
+.mesic-nav-nazev { text-align: center; font-weight: 800; font-size: 1.1rem; }
+.filtr-lidi { margin-bottom: 4px; }
+.filtr-lidi button { min-height: 36px; padding: 0 12px; }
+.tabulka-obal { overflow-x: auto; margin: 12px 0 2px; }
+.soucty-mesice { font-size: .9rem; }
+.soucty-mesice td:first-child { white-space: normal; }
+.soucty-mesice td .stitek { margin-top: 3px; font-size: .74rem; padding: 1px 7px; }
+.soucty-mesice .cislo { padding-left: 8px; }
+.soucty-mesice tfoot th { color: var(--text); font-size: .95rem; border-top: 2px solid var(--cara); }
+.odkaz-jmeno { border: 0; background: none; padding: 0; font-weight: 700; color: var(--modra); text-align: left; cursor: pointer; }
+.dny-vsech { display: grid; gap: 10px; margin-top: 12px; }
+.den-vsech { border: 1px solid var(--cara); border-radius: 12px; padding: 8px 10px; }
+.den-vsech.dnes { border-color: var(--modra); box-shadow: inset 3px 0 0 var(--modra); }
+.den-vsech-hlava { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 4px; }
+.den-vsech-soucet { margin-left: auto; font-weight: 700; color: var(--text2); font-variant-numeric: tabular-nums; }
+/* Telefon: jméno a hodiny nahoře, úseky pod tím. Širší obrazovka: vše v jednom řádku. */
+.den-vsech-clovek { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "jmeno hodiny" "useky useky";
+  gap: 4px 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--cara); }
+.den-vsech-hlava + .den-vsech-clovek { border-top: 0; }
+.den-vsech-jmeno { grid-area: jmeno; font-weight: 600; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.den-vsech-useky { grid-area: useky; display: flex; flex-wrap: wrap; gap: 5px; }
+@media (min-width: 700px) {
+  .den-vsech-clovek { grid-template-columns: 8em minmax(0, 1fr) auto; grid-template-areas: "jmeno useky hodiny"; }
+}
+.usek-chip { border: 0; border-radius: 8px; padding: 4px 8px; background: var(--bg); font-variant-numeric: tabular-nums; font-size: .92rem;
+  box-shadow: inset 0 0 0 1.5px var(--cara); }
+.usek-chip:hover { box-shadow: inset 0 0 0 1.5px var(--text3); }
+.usek-chip.upraveno { box-shadow: inset 0 0 0 1.5px var(--oranzova); }
+.usek-chip.chybi { background: var(--cervena-bg); color: var(--cervena); box-shadow: inset 0 0 0 1.5px var(--cervena); font-weight: 700; }
+.usek-chip.bezi { background: var(--zelena-bg); color: var(--zelena); box-shadow: inset 0 0 0 1.5px var(--zelena); font-weight: 700; }
+.den-vsech-hodiny { grid-area: hodiny; font-variant-numeric: tabular-nums; font-size: .9rem; color: var(--text2); white-space: nowrap; }
+.den-vsech-duvod { font-size: .84rem; color: var(--text2); margin-top: 4px; }
+.napoveda-mesic { font-size: .82rem; margin: 10px 0 0; }
+@media (min-width: 1100px) {
+  .dny-vsech { grid-template-columns: 1fr 1fr; align-items: start; }
+  .vyplaty-vsech > .seznam { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .vyplaty-vsech > .seznam > li, .vyplaty-vsech > .seznam > li:first-child { border-top: 1px solid var(--cara); padding: 12px 0; }
+}
