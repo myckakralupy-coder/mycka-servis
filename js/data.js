@@ -47,7 +47,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad',
   'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu',
-  'hlidacVideno', 'vyzkousetUpozorneni'];
+  'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -769,6 +769,11 @@ function supabaseData({ url, klic }) {
     return { ...s, zapsal: d.ja?.id, vFronte: Boolean(v?.vFronte) };
   };
   d.zrusPosyp = (id) => zapis('zrusPosyp', { id });
+  // Posyp dvakrát denně (db/033): stav dne (výzvy po příchodu a před odchodem, kdo je v práci), založit výzvu,
+  // odložit („Později“ – připomene se v appce i do telefonu). Bez signálu nic nečeká ve frontě: výzvu založí další ťuknutí.
+  d.posypDnes = () => sb.rpc('posyp_dnes', {});
+  d.posypVyzvat = (slot, { teplota = null, duvod = null } = {}) => sb.rpc('posyp_vyzvat', { p_slot: slot, p_teplota: teplota, p_duvod: duvod });
+  d.posypOdlozit = (slot, minut = 30) => sb.rpc('posyp_odlozit', { p_slot: slot, p_minut: minut });
 
   // ---------- Odstávky zařízení (box, vysavač, měnička mimo provoz → web a Klub) ----------
   // Zápisy bez signálu čekají ve frontě; dokud neodejdou, ukazují se tak, jako by už prošly.
@@ -1858,9 +1863,19 @@ function ukazkaData(config) {
   // Číst peníze smí i nahlížející s oblastí tržby (jako pravidla v databázi), zapisovat jen správce.
   const cteTrzby = () => { if (!smiOblast(d.ja, 'trzby')) chyba('Tohle může jen správce.'); };
   d.posypy = async (od) => st.posypy.filter((p) => p.kdy >= od).sort((a, b) => (a.kdy < b.kdy ? 1 : -1));
+  // Výzvy k posypu (db/033) – v ukázce stejná pravidla: „Posypáno“ / „Není třeba“ vyřídí dnešní čekající výzvy.
+  st.posypVyzvy ??= [];
+  const vyridVyzvy = (p) => {
+    for (const v of st.posypVyzvy) {
+      if (v.den === dnesISO(new Date(p.kdy)) && v.stav === 'ceka' && p.druh !== 'odhrnuti') {
+        Object.assign(v, { stav: p.druh === 'nesypat' ? 'nesypat' : 'posypano', vyrizeno: p.kdy, vyridil: p.zapsal, posyp_id: p.id });
+      }
+    }
+  };
   d.zapisPosyp = async (p) => {
     const s = { id: uuid(), ...p, kdy: ted(), zapsal: kdo(), zapsano: ted() };
     st.posypy.push(s);
+    vyridVyzvy(s);
     ulozit();
     return s;
   };
@@ -1869,7 +1884,35 @@ function ukazkaData(config) {
     if (!p) return;
     if (d.ja?.role !== 'spravce' && (p.zapsal !== kdo() || Date.now() - Date.parse(p.zapsano) > 3600000)) chyba('Smazat jde jen vlastní posyp do hodiny.');
     st.posypy = st.posypy.filter((x) => x.id !== id);
+    for (const v of st.posypVyzvy) if (v.posyp_id === id) Object.assign(v, { stav: 'ceka', vyrizeno: null, vyridil: null, posyp_id: null });
     ulozit();
+  };
+  d.posypDnes = async () => {
+    const den = dnesISO();
+    const vPraci = [...new Set(st.dochazka.filter((u) => !u.odchod && Date.now() - Date.parse(u.prichod) < 16 * 3600000).map((u) => u.osoba_id))];
+    const dnesni = st.dochazka.filter((u) => u.den === den).map((u) => u.prichod).sort();
+    const sloty = Object.fromEntries(st.posypVyzvy.filter((v) => v.den === den).map((v) => [v.slot, v]));
+    const ja = vPraci.includes(kdo());
+    return { den, sloty, v_praci: vPraci, prvni_prichod: dnesni[0] || null, ja_v_praci: ja, posledni: ja && vPraci.length === 1 };
+  };
+  d.posypVyzvat = async (slot, { teplota = null, duvod = null } = {}) => {
+    const den = dnesISO();
+    let v = st.posypVyzvy.find((x) => x.den === den && x.slot === slot);
+    if (!v) {
+      v = { den, slot, stav: 'ceka', vznik: ted(), zalozil: kdo(), teplota, duvod, odlozeno_do: null, upozorneni: 0, vyrizeno: null, vyridil: null };
+      const nedavno = st.posypy.filter((p) => p.druh !== 'odhrnuti' && Date.now() - Date.parse(p.kdy) < 2 * 3600000).sort((a, b) => (a.kdy < b.kdy ? 1 : -1))[0];
+      if (nedavno) Object.assign(v, { stav: nedavno.druh === 'nesypat' ? 'nesypat' : 'posypano', vyrizeno: nedavno.kdy, vyridil: nedavno.zapsal, posyp_id: nedavno.id });
+      st.posypVyzvy.push(v);
+      ulozit();
+    }
+    return v;
+  };
+  d.posypOdlozit = async (slot, minut = 30) => {
+    const v = st.posypVyzvy.find((x) => x.den === dnesISO() && x.slot === slot && x.stav === 'ceka');
+    if (!v) chyba('Tahle výzva k posypu už neplatí – někdo už posypal.');
+    Object.assign(v, { odlozeno_do: new Date(Date.now() + Math.max(5, Math.min(240, minut)) * 60000).toISOString(), odlozil: kdo() });
+    ulozit();
+    return v;
   };
 
   // ---------- Odstávky zařízení (stejná pravidla jako v databázi, db/028) ----------

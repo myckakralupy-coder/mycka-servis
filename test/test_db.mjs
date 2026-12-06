@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -1995,6 +1995,89 @@ ok++;
   h = (await hlidac()).find((x) => x.zdroj === 'web');
   over(r.rows?.[0]?.v === true && h?.klic === 'web:oznameni:email' && h.odeslano === true, 'web zapíše svůj problém do seznamu (oznámení posílá sám)', JSON.stringify([r, h]));
   over((await jako(A, 'select public.hlidac_kontrola()')).chyba, 'hlídače nejde spustit z appky');
+}
+
+// ---------- Posyp dvakrát denně (033): výzvy po příchodu a před odchodem, Později, připomínky tomu, kdo je v práci ----------
+{
+  await db.exec(sql('db/033_posyp_dvakrat.sql'));   // po znovu puštěných migracích výš
+  await db.exec(sql('db/033_posyp_dvakrat.sql'));   // jde pustit znovu
+  const klidPred = (await db.query("select hodnota from public.nastaveni where klic = 'nocni_klid'")).rows[0]?.hodnota ?? null;
+  await db.query("insert into public.nastaveni (klic, hodnota) values ('nocni_klid', '{\"od\": \"00:00\", \"do\": \"00:00\"}') on conflict (klic) do update set hodnota = excluded.hodnota");
+  await db.exec(`delete from public.posyp_vyzva; delete from public.posyp; delete from net.odeslane;
+    delete from public.dochazka where odchod is null; delete from public.smena where den = public.dnes();`);
+  const vyzva = async (slot) => (await db.query('select * from public.posyp_vyzva where den = public.dnes() and slot = $1', [slot])).rows[0];
+  const pripomen = async () => (await db.query('select public.posyp_pripominky() v')).rows[0].v;
+  const doWebu = async () => (await db.query("select body from net.odeslane where url like '%/api/servis/udalost' order by id")).rows.map((x) => x.body).filter((b) => b.table === 'posyp_vyzva');
+
+  let r = await jako(A, 'select public.posyp_dnes() v');
+  over(r.rows?.[0]?.v?.ja_v_praci === false && Object.keys(r.rows[0].v.sloty).length === 0, 'posyp: stav dne bez výzev, Áda není v práci', JSON.stringify(r));
+  over((await jako(null, 'select public.posyp_dnes()')).chyba, 'posyp: veřejný klíč stav dne nevidí');
+  await db.query("insert into public.dochazka (osoba_id, den, prichod) values ($1, public.dnes(), now() - interval '5 minutes')", [A]);
+  r = await jako(A, 'select public.posyp_dnes() v');
+  over(r.rows?.[0]?.v?.ja_v_praci === true && r.rows[0].v.posledni === true && r.rows[0].v.prvni_prichod, 'posyp: po příchodu je Áda v práci a jediná', JSON.stringify(r));
+
+  r = await jako(A, "select public.posyp_vyzvat('prichod', -2.74, 'Mrzne') v");
+  over(r.rows?.[0]?.v?.stav === 'ceka' && Number(r.rows[0].v.teplota) === -2.7 && r.rows[0].v.zalozil === A, 'posyp: výzva po příchodu založená', JSON.stringify(r));
+  r = await jako(B, "select public.posyp_vyzvat('prichod', -5) v");
+  over(Number(r.rows?.[0]?.v?.teplota) === -2.7 && r.rows[0].v.zalozil === A, 'posyp: druhé založení vrátí tutéž výzvu');
+  over((await jako(A, "select public.posyp_vyzvat('obed')")).chyba?.includes('Neznámá'), 'posyp: jiná chvíle než po příchodu / před odchodem nejde');
+  over((await jako(N, "select public.posyp_vyzvat('odchod')")).chyba, 'posyp: nahlížející výzvu nezaloží');
+  over((await jako(A, "insert into public.posyp_vyzva (den, slot) values (public.dnes(), 'odchod')")).chyba, 'posyp: výzvy přímo do tabulky ne');
+  over((await jako(A, 'select * from public.posyp_vyzva')).rows?.length === 1 && (await jako(null, 'select * from public.posyp_vyzva')).chyba,
+    'posyp: výzvy vidí tým, veřejný klíč ne');
+
+  // připomínky do telefonu: 10 minut po vzniku, pak po 30 minutách
+  over(await pripomen() === 0, 'posyp: hned po vzniku ještě žádné oznámení (stačí hláška v appce)');
+  await db.query("update public.posyp_vyzva set vznik = now() - interval '11 minutes'");
+  over(await pripomen() === 1, 'posyp: po 10 minutách oznámení');
+  let w = (await doWebu())[0]?.record;
+  over(w?.nazev === 'Posyp po příchodu' && w.osoby?.length === 1 && w.osoby[0] === A && w.text.includes('−2,7 °C'), 'posyp: oznámení jen tomu, kdo je v práci, s teplotou', JSON.stringify(w));
+  over(await pripomen() === 0, 'posyp: další oznámení až za 30 minut');
+  await db.query("update public.posyp_vyzva set upozorneno = now() - interval '31 minutes'");
+  over(await pripomen() === 1 && (await vyzva('prichod')).upozorneni === 2, 'posyp: po 30 minutách znovu');
+
+  // Později: odloží, po odkladu hned připomene
+  r = await jako(B, "select public.posyp_odlozit('prichod', 30) v");
+  over(r.rows?.[0]?.v?.odlozil === B && Date.parse(r.rows[0].v.odlozeno_do) > Date.now() + 25 * 60000, 'posyp: Později odloží o 30 minut', JSON.stringify(r));
+  await db.query("update public.posyp_vyzva set upozorneno = now() - interval '2 hours'");
+  over(await pripomen() === 0, 'posyp: během odkladu nic');
+  await db.query("update public.posyp_vyzva set odlozeno_do = now() - interval '1 minute', upozorneno = now() - interval '10 minutes'");
+  over(await pripomen() === 1 && (await doWebu()).at(-1)?.record?.nazev === 'Posyp po příchodu (odložený)', 'posyp: po odkladu hned připomenutí');
+  over((await jako(A, "select public.posyp_odlozit('odchod')")).chyba?.includes('neplatí'), 'posyp: odložit jde jen čekající výzvu');
+
+  // Posypáno vyřídí výzvu, zrušení omylem ji zase otevře, Není třeba ji vyřídí taky
+  r = await jako(A, "insert into public.posyp (druh, duvod, teplota) values ('posyp', 'mrzne', -2.7) returning id");
+  const posId = r.rows?.[0]?.id;
+  let x = await vyzva('prichod');
+  over(x.stav === 'posypano' && x.vyridil === A && x.posyp_id === posId, 'posyp: Posypáno výzvu vyřídí (kdo a kdy)', JSON.stringify(x));
+  over(await pripomen() === 0, 'posyp: vyřízená výzva už nepřipomíná');
+  await jako(A, 'delete from public.posyp where id = $1', [posId]);
+  over((await vyzva('prichod')).stav === 'ceka', 'posyp: zrušené ťuknutí (omyl) výzvu zase otevře');
+  await jako(B, "insert into public.posyp (druh, duvod) values ('nesypat', 'mrzne')");
+  over((await vyzva('prichod')).stav === 'nesypat', 'posyp: Není třeba sypat výzvu vyřídí');
+  await jako(B, "insert into public.posyp (druh, duvod) values ('odhrnuti', 'snezi')");
+  r = await jako(A, "select public.posyp_vyzvat('odchod', -3) v");
+  over(r.rows?.[0]?.v?.stav === 'nesypat', 'posyp: před odchodem, když se před chvílí kontrolovalo, je výzva hned vyřízená (odhrnutí se nepočítá)', JSON.stringify(r));
+
+  // kdo je v práci: docházka i rozpis směn; bez nikoho v práci nic, včerejší výzvy propadnou
+  await db.query("insert into public.smena (osoba_id, den, zacatek, konec) values ($1, public.dnes(), (now() at time zone 'Europe/Prague')::time - interval '1 minute', least((now() at time zone 'Europe/Prague')::time + interval '1 hour', '23:59'::time))", [B]);
+  r = await jako(A, 'select public.posyp_dnes() v');
+  over(r.rows?.[0]?.v?.v_praci?.length === 2 && r.rows[0].v.posledni === false, 'posyp: v práci je i ten, kdo má podle rozpisu směnu – Áda už není poslední', JSON.stringify(r?.rows?.[0]?.v));
+  await db.exec('delete from public.smena where den = public.dnes(); delete from public.dochazka where odchod is null;');
+  await db.query("update public.posyp_vyzva set stav = 'ceka', vznik = now() - interval '1 hour', upozorneno = null, odlozeno_do = null where slot = 'prichod'");
+  over(await pripomen() === 0, 'posyp: když nikdo není v práci, oznámení nechodí');
+  await db.query("insert into public.posyp_vyzva (den, slot) values (public.dnes() - 1, 'odchod')");
+  await pripomen();
+  over((await db.query("select stav from public.posyp_vyzva where den = public.dnes() - 1")).rows[0].stav === 'propadlo', 'posyp: včerejší nevyřízená výzva propadne');
+  over((await jako(A, 'select public.posyp_pripominky()')).chyba, 'posyp: připomínky nejde spustit z appky');
+
+  // noční klid: do telefonu nic
+  await db.query("insert into public.dochazka (osoba_id, den, prichod) values ($1, public.dnes(), now() - interval '5 minutes')", [A]);
+  await db.query("update public.nastaveni set hodnota = jsonb_build_object('od', to_char((now() at time zone 'Europe/Prague') - interval '1 hour', 'HH24:MI'), 'do', to_char((now() at time zone 'Europe/Prague') + interval '1 hour', 'HH24:MI')) where klic = 'nocni_klid'");
+  over(await pripomen() === 0, 'posyp: v nočním klidu do telefonu nic');
+  await db.exec('delete from public.dochazka where odchod is null; delete from public.posyp_vyzva;');
+  if (klidPred == null) await db.query("delete from public.nastaveni where klic = 'nocni_klid'");
+  else await db.query("update public.nastaveni set hodnota = $1 where klic = 'nocni_klid'", [klidPred]);
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

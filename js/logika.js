@@ -938,16 +938,81 @@ export function pocasiZKamer(p, ted = new Date()) {
   return { snezi: Boolean(p.snezi), snih: p.snih || 0, teplota: Number.isFinite(p.teplota) ? p.teplota : null };
 }
 
+// ---------- Posyp kvůli mrazu (Michal 6. 12.) ----------
+// „Když bude naměřená teplota pod minus dva a níž a prognóza trend klesající s přihlédnutím na budoucí mráz (aby se
+// za 2 hodiny nemělo zase razantně oteplovat), musí se sypat, když se přijde do práce a před odchodem z práce.“
+export const POSYP_MEZ = -2;          // °C: naměřeno na stanici ČHMÚ (bez měření předpověď na teď) −2 °C a méně
+export const POSYP_OKNO_H = 2;        // hodiny předpovědi dopředu, ve kterých se nesmí oteplit nad nulu
+export const POSYP_ODLOZIT_MIN = 30;  // „Později“: za kolik minut se posyp připomene (i do telefonu)
+export const POSYP_PRICHOD_H = 3;     // výzva „po příchodu“ jen do 3 hodin od prvního příchodu dne (pak až před odchodem)
+
 /**
- * Je potřeba posypat? Když podle kamer sněží, nebo když mrzne (0 °C a méně podle kamer nebo předpovědi ČHMÚ –
- * platí nižší z obou, ať se raději posype). Vrací { duvod: 'snezi' | 'mrzne', snih, mrzne, teplota } nebo null.
+ * Platí pravidlo posypu? v = data z karty počasí: { namereno (čerstvé, stanice ČHMÚ), hodiny (předpověď od teď) };
+ * kamery = pocasiZKamer(…) – teplota z modelu jen jako poslední záloha, když chybí měření i předpověď.
+ * Vrací { treba, teplota, zdroj: 'namereno' | 'predpoved' | 'kamery', stanice, max, otepli, trend } nebo null (bez dat).
+ * max = nejvyšší teplota předpovědi v příštích POSYP_OKNO_H hodinách; otepli = vyleze nad nulu (pak se nesype).
  */
-export function posyp({ kamery = null, teplotaChmu = null } = {}) {
-  const teploty = [kamery?.teplota, teplotaChmu].filter((t) => Number.isFinite(t));
-  const teplota = teploty.length ? Math.min(...teploty) : null;
-  const mrzne = teplota != null && teplota <= 0;
-  if (kamery?.snezi) return { duvod: 'snezi', snih: kamery.snih, mrzne, teplota };
-  return mrzne ? { duvod: 'mrzne', snih: 0, mrzne, teplota } : null;
+export function pravidloPosypu(v, { kamery = null, ted = new Date() } = {}) {
+  const t0 = ted.getTime();
+  const hodiny = (v?.hodiny || []).filter((x) => Number.isFinite(x?.t) && Number.isFinite(Date.parse(x?.cas)));
+  const nam = v?.namereno && Number.isFinite(v.namereno.t) ? v.namereno : null;
+  const tedPredpoved = hodiny.find((x) => Math.abs(Date.parse(x.cas) - t0) <= 45 * 60000) || null;
+  let teplota = null;
+  let zdroj = null;
+  if (nam) { teplota = nam.t; zdroj = 'namereno'; } else if (tedPredpoved) { teplota = tedPredpoved.t; zdroj = 'predpoved'; } else if (Number.isFinite(kamery?.teplota)) { teplota = kamery.teplota; zdroj = 'kamery'; }
+  if (teplota == null) return null;
+  const okno = hodiny.filter((x) => {
+    const c = Date.parse(x.cas);
+    return c > t0 - 30 * 60000 && c <= t0 + POSYP_OKNO_H * 3600000;
+  });
+  const max = okno.length ? Math.max(...okno.map((x) => x.t)) : null;
+  const otepli = max != null && max > 0;
+  return {
+    treba: teplota <= POSYP_MEZ + 1e-9 && !otepli, teplota, zdroj, stanice: nam?.stanice || null, max, otepli,
+    trend: Number.isFinite(nam?.zmena_1h) ? nam.zmena_1h : null,
+  };
+}
+
+/** Pravidlo posypu jednou větou (karta, hláška, oznámení). */
+export function popisPravidlaPosypu(pr) {
+  if (!pr) return '';
+  const kde = pr.zdroj === 'namereno' ? `naměřeno ${formatTeplotaPresne(pr.teplota)}` : `${formatTeplotaPresne(pr.teplota)} podle ${pr.zdroj === 'kamery' ? 'počasí z kamer' : 'předpovědi'}`;
+  const dal = pr.max == null ? '' : pr.otepli ? `, do ${POSYP_OKNO_H} hodin se ale oteplí nad nulu` : `, do ${POSYP_OKNO_H} hodin se neoteplí`;
+  return `Mrzne (${kde}${dal}).`;
+}
+
+/**
+ * Je potřeba posypat? Když podle kamer sněží (napřed odhrnout, pak posypat – posyp platí 6 hodin), nebo když platí
+ * pravidlo mrazu (pravidloPosypu) – to se sype dvakrát denně, po příchodu a před odchodem (výzvy v databázi, db/033).
+ * Vrací { duvod: 'snezi' | 'mrzne', snih, mrzne, teplota, pravidlo } nebo null.
+ */
+export function posyp({ kamery = null, pravidlo = null } = {}) {
+  const mrzne = Boolean(pravidlo?.treba);
+  const teplota = pravidlo?.teplota ?? (Number.isFinite(kamery?.teplota) ? kamery.teplota : null);
+  if (kamery?.snezi) return { duvod: 'snezi', snih: kamery.snih, mrzne, teplota, pravidlo };
+  return mrzne ? { duvod: 'mrzne', snih: 0, mrzne, teplota, pravidlo } : null;
+}
+
+/**
+ * Která výzva k posypu je teď na řadě (db/033)? dnes = posyp_dnes(): { sloty: { prichod, odchod }, prvni_prichod, ja_v_praci }.
+ * Vrací { slot, vyzva, zalozit } – zalozit = výzva „po příchodu“ ještě není a appka ji má založit (platí pravidlo,
+ * první příchod dne byl před méně než POSYP_PRICHOD_H hodinami a člověk je v práci); nebo null (nic).
+ */
+export function vyzvaPosypu({ dnes = null, pravidlo = null, ted = new Date() } = {}) {
+  const sloty = dnes?.sloty || {};
+  if (sloty.odchod?.stav === 'ceka') return { slot: 'odchod', vyzva: sloty.odchod, zalozit: false };
+  if (sloty.prichod?.stav === 'ceka') return { slot: 'prichod', vyzva: sloty.prichod, zalozit: false };
+  if (!sloty.prichod && pravidlo?.treba && dnes?.ja_v_praci && dnes.prvni_prichod
+    && ted - new Date(dnes.prvni_prichod) < POSYP_PRICHOD_H * 3600000) {
+    return { slot: 'prichod', vyzva: null, zalozit: true };
+  }
+  return null;
+}
+
+/** Je výzva odložená („Později“)? Vrací čas, do kdy, nebo null. */
+export function odlozenoDo(vyzva, ted = new Date()) {
+  const t = vyzva?.odlozeno_do ? new Date(vyzva.odlozeno_do) : null;
+  return t && t > ted ? t : null;
 }
 
 // ---------- Noční klid (Michal 30. 11.: hlášky nesmí v noci vyskakovat nahlas) ----------

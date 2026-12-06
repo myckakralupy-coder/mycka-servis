@@ -3,6 +3,7 @@ import { smiNarocnost, hlidaniNarocnosti, rozplanujServis, pridejDny, kReseni, t
 import { RUTINA } from '../js/vychozi.js';
 import { spojPanely, spojCteni } from '../js/cteni_panelu.js';
 import { stavPosypu, jeOdhrnuti, ODHRNUTI_PLATI_H, jeNocniKlid } from '../js/logika.js';
+import { pravidloPosypu, popisPravidlaPosypu, posyp as posypPotreba, vyzvaPosypu, odlozenoDo, POSYP_PRICHOD_H } from '../js/logika.js';
 import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny, rysyPocasiDne, jeSvatek, jeVolno, velikonoce } from '../js/logika.js';
 import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
 import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
@@ -771,6 +772,48 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   ['Mimo provoz hned, na 2 h (do 18:30). Pak se to samo zapne.', 'Mimo provoz dnes od 17:00 (za 30 min), na 1 h 30 min (do 18:30). Pak se to samo zapne.',
     'Mimo provoz zítra od 8:00 (za 15 h 30 min), do odvolání – zapneš ručně.', 'Mimo provoz ještě 2 h (do 18:30). Pak se to samo zapne.',
     'Mimo provoz ještě 1 h (do 17:30). Pak se to samo zapne.']);
+}
+
+// ---------- Posyp dvakrát denně (Michal 6. 12.): −2 °C a méně a do 2 hodin se neoteplí nad nulu ----------
+{
+  const T = new Date('2026-12-06T07:10:00Z');   // 8:10 v Praze
+  const hod = (pole) => pole.map(([h, t]) => ({ cas: `2026-12-06T${String(h).padStart(2, '0')}:00:00Z`, t }));
+  const nam = (t) => ({ stanice: 'Kralupy nad Vltavou', cas: '2026-12-06T06:50:00Z', t, zmena_1h: 0 });
+  let pr = pravidloPosypu({ namereno: nam(-2.7), hodiny: hod([[7, -2], [8, -3], [9, -3], [10, -2]]) }, { ted: T });
+  over('příklad z obrázku (−2,7 °C, drží se, předpověď −2/−3): sypat', [pr.treba, pr.zdroj, pr.max, pr.otepli], [true, 'namereno', -2, false]);
+  over('popis pravidla', popisPravidlaPosypu(pr), 'Mrzne (naměřeno −2,7 °C, do 2 hodin se neoteplí).');
+  pr = pravidloPosypu({ namereno: nam(-2.0), hodiny: hod([[7, -1], [8, -1]]) }, { ted: T });
+  over('přesně −2,0 °C se počítá', pr.treba, true);
+  pr = pravidloPosypu({ namereno: nam(-1.9), hodiny: hod([[7, -3], [8, -4]]) }, { ted: T });
+  over('−1,9 °C naměřeno: ještě ne (i když předpověď je chladnější)', pr.treba, false);
+  pr = pravidloPosypu({ namereno: nam(-4), hodiny: hod([[7, -3], [8, -1], [9, 1.5], [10, 3]]) }, { ted: T });
+  over('do 2 hodin se oteplí nad nulu: nesypat', [pr.treba, pr.otepli, pr.max], [false, true, 1.5]);
+  pr = pravidloPosypu({ namereno: nam(-4), hodiny: hod([[7, -3], [8, -2], [9, -1], [10, 4]]) }, { ted: T });
+  over('oteplení až za víc než 2 hodiny nevadí', pr.treba, true);
+  pr = pravidloPosypu({ namereno: null, hodiny: hod([[7, -2.5], [8, -3]]) }, { ted: T });
+  over('bez měření rozhodne předpověď na teď', [pr.treba, pr.zdroj], [true, 'predpoved']);
+  over('popis podle předpovědi', popisPravidlaPosypu(pr), 'Mrzne (−2,5 °C podle předpovědi, do 2 hodin se neoteplí).');
+  pr = pravidloPosypu(null, { kamery: { teplota: -2.4, snezi: false }, ted: T });
+  over('bez počasí ČHMÚ jako poslední záloha teplota z kamer', [pr.treba, pr.zdroj, pr.max], [true, 'kamery', null]);
+  over('bez dat nic', pravidloPosypu(null, { ted: T }), null);
+  over('mírný mráz (−1 °C) posyp kvůli mrazu nechce', posypPotreba({ pravidlo: pravidloPosypu({ namereno: nam(-1), hodiny: [] }, { ted: T }) }), null);
+  over('sníh chce posyp i bez mrazu', posypPotreba({ kamery: { snezi: true, snih: 0.5, teplota: 1 } })?.duvod, 'snezi');
+  over('mráz podle pravidla', posypPotreba({ pravidlo: { treba: true, teplota: -3 } })?.duvod, 'mrzne');
+
+  // výzvy: po příchodu založí appka toho, kdo je v práci; před odchodem má přednost
+  const ano = { treba: true, teplota: -3 };
+  const prichod = '2026-12-06T07:00:00Z';
+  over('po příchodu: výzvu založit', vyzvaPosypu({ dnes: { sloty: {}, ja_v_praci: true, prvni_prichod: prichod }, pravidlo: ano, ted: T }), { slot: 'prichod', vyzva: null, zalozit: true });
+  over('kdo není v práci, výzvu nezakládá', vyzvaPosypu({ dnes: { sloty: {}, ja_v_praci: false, prvni_prichod: prichod }, pravidlo: ano, ted: T }), null);
+  over('bez mrazu nic', vyzvaPosypu({ dnes: { sloty: {}, ja_v_praci: true, prvni_prichod: prichod }, pravidlo: { treba: false }, ted: T }), null);
+  over(`po příchodu jen do ${POSYP_PRICHOD_H} hodin od prvního příchodu`,
+    vyzvaPosypu({ dnes: { sloty: {}, ja_v_praci: true, prvni_prichod: '2026-12-06T03:00:00Z' }, pravidlo: ano, ted: T }), null);
+  const ceka = { stav: 'ceka', odlozeno_do: null };
+  over('čekající výzva se ukáže i bez pravidla (počasí se nenačetlo)', vyzvaPosypu({ dnes: { sloty: { prichod: ceka } }, ted: T })?.slot, 'prichod');
+  over('před odchodem má přednost', vyzvaPosypu({ dnes: { sloty: { prichod: ceka, odchod: ceka } }, ted: T })?.slot, 'odchod');
+  over('vyřízená výzva už nic', vyzvaPosypu({ dnes: { sloty: { prichod: { stav: 'posypano' } }, ja_v_praci: true, prvni_prichod: prichod }, pravidlo: ano, ted: T }), null);
+  over('odloženo do budoucna', odlozenoDo({ odlozeno_do: '2026-12-06T07:40:00Z' }, T)?.toISOString(), '2026-12-06T07:40:00.000Z');
+  over('odklad vypršel', odlozenoDo({ odlozeno_do: '2026-12-06T07:00:00Z' }, T), null);
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

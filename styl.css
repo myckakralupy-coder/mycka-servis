@@ -572,6 +572,13 @@ body { background: linear-gradient(180deg, #eef0f4 0, var(--bg) 320px); backgrou
 /* „Není třeba sypat“ (Michal 5. 12.): méně výrazné než Posypáno, ať se netiskne omylem */
 .karta.posyp .tl.posyp-ne { margin-top: 8px; min-height: 46px; background: rgba(255, 255, 255, .75); color: #7c3a06; box-shadow: inset 0 0 0 1.5px #f2b56b; }
 .karta.posyp .tl.posyp-ne:hover { background: #fff; }
+/* Posyp dvakrát denně (6. 12.): „Později“ mezi Posypáno a Není třeba, odklad a jen informace, když nikdo není v práci */
+.karta.posyp .tl.posyp-pozdeji { margin-top: 8px; min-height: 48px; background: #fff7ed; color: #9a3412; font-weight: 800; box-shadow: inset 0 0 0 1.5px #fb923c; }
+.karta.posyp .tl.posyp-pozdeji:hover { background: #fff; }
+.posyp-odlozeno { margin: 10px 0 0; padding: 6px 10px; border-radius: 10px; background: rgba(255, 255, 255, .7); font-size: .86rem; font-weight: 700; color: #9a3412; text-align: center; }
+.karta.posyp.info { background: linear-gradient(135deg, #eff6ff, #f8fafc); animation: none; box-shadow: inset 0 0 0 1.5px #bfdbfe; }
+.karta.posyp.info h2 { color: #0b2e5c; }
+.karta.posyp.info .popis, .karta.posyp.info .posyp-posledni { color: #1e4b8a; }
 .zaclona .tl.text.posyp-ne { margin-top: 10px; min-height: 44px; color: var(--text2); }
 .karta.posyp.nesypat.hotovo .razitko-posyp { border-color: #4b7a5f; color: #4b7a5f; }
 .posyp-hlavicka { padding: 1px 8px; border-radius: 999px; background: #fff; color: var(--znacka); font-weight: 800; font-size: .8rem; }

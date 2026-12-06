@@ -13,6 +13,7 @@ import {
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zaznamZmen, historieUseku } from './zmeny_dochazky.js';
 import { pravidlaVyplaty, kartaObdobi, popisSazby } from './vyplaty.js';
+import { posypPredOdchodem } from './posyp.js';
 
 /** Které období otevřít: první, ve kterém něco je (týdenní výplata v sobotu: právě skončený týden), jinak to nejnovější. */
 const otevrit = (obdobi) => Math.max(0, obdobi.findIndex((t) => !t.prazdne));
@@ -119,6 +120,8 @@ export function tlacitkaDochazky(ctx, useky, poAkci) {
     class: `tl plne obrovske${akce === 'prichod' ? ' zelene' : ''}`,
     onclick: async () => {
       if (akce === 'odchod' && !await potvrd('Odcházíš?', 'Zapíše se odchod. Až se vrátíš, ťukni znovu PŘÍCHOD.', { ano: 'Odejít' })) return;
+      // Mrzne a odchází poslední, kdo je v práci: napřed posyp (Michal 6. 12.), „Zpět“ odchod nezapíše (posyp.js).
+      if (akce === 'odchod' && !await posypPredOdchodem(ctx)) return;
       // Po vyčerpání denního limitu jde zaměstnanec přijít jen kvůli problému.
       let duvod = null;
       if (akce === 'prichod' && !ctx.spravce) {

@@ -33,7 +33,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `031_kontrola_panelu.sql` (kontrola chyb panelu: robot každou půlhodinu, když nikdo není v práci, na přehledu SYSTEMS –
   GEN hledá červené hlášky – MOTOVLOD ne; nová chyba `panel_chyba` všem do appky, do telefonů a na osobní e-maily),
   `032_hlidac.sql` (hlídač: co se z automatických akcí nebo upozornění nepovede, jde do telefonu jen správci – pg_cron,
-  robot, události pro web, Fio, data z A5, záloha; `hlidac`, `hlidac_kontrola` každých 10 minut, zkouška upozornění)
+  robot, události pro web, Fio, data z A5, záloha; `hlidac`, `hlidac_kontrola` každých 10 minut, zkouška upozornění),
+  `033_posyp_dvakrat.sql` (posyp dvakrát denně: výzvy `posyp_vyzva` po příchodu a před odchodem, „Později“,
+  připomínky do telefonu tomu, kdo je v práci – `posyp_pripominky` po 5 minutách)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -145,6 +147,18 @@ a jedna událost pro server webu za kontrolu: oznámení do telefonů celému t�
 na osobní adresu každého člena týmu. Chyba, která svítí dál, se znovu nehlásí; když zmizí, zmizí i z appky (vrátí-li
 se do 2 hodin, znovu se nehlásí). Do veřejného výpisu na GitHubu jdou jen počty. „📣 Vyzkoušet upozornění všem“
 pošle celému týmu zkoušku (označenou ZKOUŠKA, nejvýš jednou za 10 minut).
+
+**🧂 Posyp dvakrát denně** (`db/033`, Michal 6. 12.: „když bude naměřená teplota pod minus dva a níž a prognóza trend
+klesající … musí se sypat, když se přijde do práce a před odchodem z práce. Upozorňovat toho, kdo je na směně.“):
+pravidlo počítá appka z `pocasi.json` (`logika.js` → `pravidloPosypu`): stanice ČHMÚ Kralupy naměří −2 °C a méně
+(bez měření předpověď na teď) a podle předpovědi ALADIN se v příštích 2 hodinách neoteplí nad nulu. Pak appka toho,
+kdo je v práci, po prvním příchodu dne založí výzvu „po příchodu“ (do 3 hodin od příchodu) a tomu, kdo odchází
+poslední, se při ťuknutí ODCHOD ozve „Než odejdeš: posyp“ (✓ Posypáno – odcházím / Není třeba sypat / Zpět). Karta
+na úvodu má ✓ Posypáno, ⏰ Později (30 minut – databáze to připomene i do telefonu) a Není třeba sypat; posyp do
+2 hodin předtím výzvu vyřídí hned. Oznámení do telefonu (`posyp_pripominky`, pg_cron po 5 minutách, přes server webu
+1.42 – událost `posyp_vyzva`) dostane jen ten, kdo je v práci (běží mu docházka, nebo má podle rozpisu směnu):
+10 minut po vzniku výzvy, pak po 30 minutách (nejvýš 6×), po odkladu hned; v nočním klidu nic. Při sněžení zůstává
+odhrnout → posypat (posyp platí 6 hodin); bez výzev (bez signálu, starší databáze) se při mrazu posype jako dřív.
 
 **🛡️ Hlídač** (`db/032`, Michal 5. 12.: „když jakékoliv oznámení nevyjde, nebo nějak ta kontrola nebo automatická akce,
 ať vyskočí notifikace jen mně“): co se nepovede, zapíše se do `hlidac` a server webu pošle oznámení do telefonu jen
