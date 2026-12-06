@@ -28,7 +28,7 @@ const CORS = {
 const json = (telo: unknown, status = 200) =>
   new Response(JSON.stringify(telo), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
 
-const INSTRUKCE = `Konektor servisní aplikace samoobslužné myčky aut Myčka Ehrle Kralupy nad Vltavou (5 mycích boxů, 4 vysavače).
+const INSTRUKCE = `Konektor servisní aplikace samoobslužné myčky aut Myčka Kralupy (Kralupy nad Vltavou) (5 mycích boxů, 4 vysavače).
 Jednáš jménem správce, který ti přístup vytvořil; co zapíšeš, ponese značku 🤖 AI a název přístupu.
 Pravidla:
 - Časy jsou v pražském čase (Europe/Prague). Data posílej jako 2026-12-06, časy jako 08:00 nebo 2026-12-06T08:00.
