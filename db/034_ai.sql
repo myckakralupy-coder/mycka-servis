@@ -389,7 +389,7 @@ begin
     'vysvetleni', 'trzby = vstup z měsíční uzávěrky (počítadla a hotovost tak, jak je zapisuje appka, v Kč); naklady = součet nákladů po druzích (Kč).',
     'trzby', (select coalesce(jsonb_agg(jsonb_build_object('mesic', t.mesic, 'vstup', t.vstup) order by t.mesic), '[]'::jsonb) from public.trzba t where t.rok = v_rok),
     'naklady', (select coalesce(jsonb_agg(jsonb_build_object('mesic', q.mesic, 'druh', q.druh, 'kc', q.kc) order by q.mesic, q.druh), '[]'::jsonb) from (
-      select n.mesic, n.druh, sum((select sum(c::numeric) from unnest(string_to_array(n.castka, '+')) c)) as kc
+      select n.mesic, n.druh, sum((select sum(case when btrim(c) ~ '^-?\d+(\.\d+)?$' then btrim(c)::numeric end) from unnest(string_to_array(replace(n.castka, ',', '.'), '+')) c)) as kc
         from public.naklad n where n.rok = v_rok group by n.mesic, n.druh) q));
 end $$;
 

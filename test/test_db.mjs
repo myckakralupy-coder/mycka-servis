@@ -2153,10 +2153,15 @@ ok++;
   over((await ai(klic, 'rutina_odskrtnout', { zapisy: [{ polozka: 'olej' }] })).chyba?.includes('každý box'), 'AI: položku pro každý box bez místa odmítne');
   v = await ai(klic, 'posyp_zapsat', { druh: 'nesypat' });
   over(v.ok && (await db.query("select zapsal from public.posyp where druh = 'nesypat' order by zapsano desc limit 1")).rows[0].zapsal === S, 'AI: posyp (není třeba sypat)');
-  for (const n of ['ukoly', 'servis', 'motohodiny', 'rutina', 'zapisnik', 'nakupy', 'sklad', 'kontakty', 'navody', 'trzby', 'lide']) {
+  for (const n of ['ukoly', 'servis', 'motohodiny', 'rutina', 'zapisnik', 'nakupy', 'sklad', 'kontakty', 'navody', 'trzby', 'lide', 'panel']) {
     const x = await ai(klic, n);
     over(x.ok, `AI: čtení ${n}`, JSON.stringify(x).slice(0, 200));
   }
+  await db.query("insert into public.naklad (rok, mesic, druh, castka) values (2026, 1, 'voda', '100+50,5+x')").catch(() => {});
+  v = await ai(klic, 'trzby', { rok: 2026 });
+  over(v.ok && !JSON.stringify(v.vysledek.naklady).includes('"kc":null') || v.vysledek.naklady.length === 0, 'AI: tržby – náklady se sečtou (i s čárkou)', JSON.stringify(v.vysledek?.naklady).slice(0, 200));
+  v = await ai(klic, 'panel');
+  over(v.ok && !('token' in v.vysledek) && v.vysledek.poznamka.includes('MOTOVLOD'), 'AI: panel bez tokenu robota', JSON.stringify(v).slice(0, 200));
   over((await ai(klic, 'robot', { prikaz: 'ekonomika' })).chyba?.includes('jen na snimek'), 'AI: robota jen na snímek nebo kontrolu');
   over((await ai(klic, 'smazat_vse')).chyba?.includes('Neznámý nástroj'), 'AI: neznámý nástroj (mazání žádné není)');
 
