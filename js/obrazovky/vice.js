@@ -56,6 +56,8 @@ export async function obrazovkaVice(ctx) {
       ? ['#/sprava', '⚙️', 'Správa', `${zadosti.length} ${zadosti.length === 1 ? 'žádost' : zadosti.length < 5 ? 'žádosti' : 'žádostí'} o přístup`, 'cervena']
       : ['#/sprava', '⚙️', 'Správa', 'Lidé, sazby a nastavení', 'seda']);
   }
+  // Moje AI (6. 12.): Grok a Claude – zeptat se z appky, konektor, kterým AI appku ovládá
+  if (ctx.spravce) dlazdice.push(['#/sprava/ai', '🤖', 'Moje AI', 'Zeptat se Groku nebo Clauda, AI ovládá appku', 'fialova']);
   if (ctx.spravce) dlazdice.push([SPRAVA_KLUBU, '🎁', 'Myčka Klub a web', 'Členové, kupóny, dárky a web ↗', 'modra']);
   // Upozornění (30. 11., od 3. 12. i závady od zákazníků a opravy docházky): každý si zapíná sám
   if (!ctx.nahled && !ctx.brigada) {

@@ -77,7 +77,7 @@ const NAV_PC = [
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
   ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění', () => !ctx.nahled && !ctx.brigada],
-  ['/sprava', '⚙️ Správa', () => ctx.spravce],
+  ['/sprava', '⚙️ Správa', () => ctx.spravce], ['/sprava/ai', '🤖 Moje AI', () => ctx.spravce],
 ];
 // Kam nahlížející smí (podle oblasti); docházka a správa nikdy.
 const OBLAST_CESTY = [
@@ -149,7 +149,8 @@ function navigace() {
           ikona(ik), text, odznak);
       }),
       NAV_PC.filter(([, , vidi]) => vidi()).map(([c, text]) => {
-        const aktivni = akt.startsWith(c);
+        // /sprava/ai má v menu vlastní řádek – Správa se pak nezvýrazní
+        const aktivni = akt.startsWith(c) && !NAV_PC.some(([d]) => d !== c && d.startsWith(c) && akt.startsWith(d));
         return h('a', { href: `#${c}`, class: `nav-pod${aktivni ? ' aktivni' : ''}`, 'aria-current': aktivni ? 'page' : null }, text);
       })));
 }

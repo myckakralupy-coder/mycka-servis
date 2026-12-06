@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -2078,6 +2078,99 @@ ok++;
   await db.exec('delete from public.dochazka where odchod is null; delete from public.posyp_vyzva;');
   if (klidPred == null) await db.query("delete from public.nastaveni where klic = 'nocni_klid'");
   else await db.query("update public.nastaveni set hodnota = $1 where klic = 'nocni_klid'", [klidPred]);
+}
+
+// ---------- AI konektor (034): přístupy, nástroje číst i zapisovat, podpis a značka 🤖, záznam volání ----------
+{
+  await db.exec(sql('db/034_ai.sql'));   // po znovu puštěných migracích výš
+  await db.exec(sql('db/034_ai.sql'));   // jde pustit znovu
+  await db.exec('delete from public.ai_zaznam; delete from public.ai_pristup;');
+  const ai = async (klic, nastroj, vstup = {}) => (await db.query('select public.ai($1, $2, $3::jsonb) v', [klic, nastroj, JSON.stringify(vstup)])).rows[0].v;
+
+  over((await jako(A, "select public.ai_pristup_novy('Grok')")).chyba?.includes('jen správce'), 'AI: přístup nevytvoří zaměstnanec');
+  let r = await jako(S, "select public.ai_pristup_novy('Grok') v");
+  const klic = r.rows?.[0]?.v?.klic;
+  over(/^mai_[0-9a-f]{64}$/.test(klic || ''), 'AI: správce vytvoří přístup, klíč se ukáže jednou', JSON.stringify(r));
+  const ulozeno = (await db.query('select * from public.ai_pristup')).rows[0];
+  over(ulozeno.otisk !== klic && ulozeno.otisk.length === 64 && ulozeno.zacatek === klic.slice(0, 10) && ulozeno.vytvoril === S, 'AI: v databázi jen otisk klíče');
+  over((await jako(A, 'select * from public.ai_pristup')).rows?.length === 0 && (await jako(S, 'select * from public.ai_pristup')).rows?.length === 1, 'AI: přístupy vidí jen správce');
+  over((await jako(S, 'select public.ai($1, $2, $3)', [klic, 'prehled', '{}'])).chyba, 'AI: funkci ai() z appky volat nejde (jen konektor)');
+
+  let v = await ai(klic, '_over');
+  over(v.ok && v.pristup === 'Grok' && v.jmenem === 'Správce', 'AI: klíč platí, jedná jménem správce', JSON.stringify(v));
+  v = await ai('mai_' + '0'.repeat(64), 'prehled');
+  over(v.ok === false && v.pristup === false, 'AI: cizí klíč neprojde');
+  v = await ai(klic, 'prehled');
+  over(v.ok && 'v_praci' in v.vysledek && 'zavady_a_ukoly' in v.vysledek && 'posyp' in v.vysledek, 'AI: přehled', JSON.stringify(v).slice(0, 300));
+
+  // zápisy: podpis správce, značka 🤖 AI (Grok)
+  v = await ai(klic, 'zalozit_ukol', { nazev: 'Box 3 – červená pistole kape', mista: ['Box 3'], urgentni: 'ano', popis: 'Kape u spojky' });
+  let u = (await db.query('select * from public.ukol where id = $1', [v.vysledek?.id])).rows[0];
+  over(v.ok && u?.zalozil === S && u.mista[0] === 'box3' && u.urgentni && u.popis.includes('🤖 AI (Grok)') && u.druh === 'zavada', 'AI: založí závadu (podpis správce, značka)', JSON.stringify([v, u]));
+  v = await ai(klic, 'zmenit_ukol', { id: u.id, stav: 'hotovo', poznamka: 'Vyměněné těsnění' });
+  u = (await db.query('select * from public.ukol where id = $1', [u.id])).rows[0];
+  over(v.ok && u.stav === 'hotovo' && u.vyresil === S && u.popis.includes('Vyměněné těsnění'), 'AI: vyřeší závadu s poznámkou', JSON.stringify(v));
+  over((await ai(klic, 'zalozit_ukol', { nazev: 'x' })).ok === false, 'AI: bez pořádného názvu ne');
+  over((await ai(klic, 'zalozit_ukol', { nazev: 'Něco', mista: ['box 9'] })).chyba?.includes('Neznámé místo'), 'AI: neznámé místo odmítne');
+
+  const plan = (await db.query("select id from public.plan where typ = 'dny' and aktivni order by poradi limit 1")).rows[0].id;
+  v = await ai(klic, 'zapsat_servis', { plan_id: plan, mista: ['box1'], kdo: 'Áda', poznamka: 'Hotovo' });
+  let z = (await db.query('select * from public.zaznam where id = $1', [v.vysledek?.id])).rows[0];
+  over(v.ok && z?.provedl === A && z.poznamka.includes('🤖 AI (Grok)'), 'AI: servisní úkon za někoho jiného podepíše on', JSON.stringify(v));
+  over((await ai(klic, 'zapsat_servis', { plan_id: 'neni' })).chyba?.includes('Neznámý plán'), 'AI: neznámý plán odmítne');
+  over((await ai(klic, 'zapsat_servis', { nazev: 'Úklid', kdo: 'Nikdo' })).chyba?.includes('Lidé:'), 'AI: neznámý člověk – chyba se seznamem lidí');
+
+  const mth = Number((await db.query("select coalesce(max(mth), 1000) m from public.odecet where misto_id = 'box2'")).rows[0].m);
+  await db.query("delete from public.odecet where misto_id = 'box2' and datum = public.dnes()");
+  const predtim = Number((await db.query("select coalesce(max(mth), 1000) m from public.odecet where misto_id = 'box2'")).rows[0].m);
+  v = await ai(klic, 'zapsat_motohodiny', { box: 'Box 2', mth: String(predtim + 3).replace('.', ',') });
+  over(v.ok && v.vysledek?.mth === predtim + 3, 'AI: motohodiny (i s čárkou)', JSON.stringify([v, mth]));
+  over((await ai(klic, 'zapsat_motohodiny', { box: 'box2', mth: predtim - 50 })).ok === false, 'AI: menší motohodiny než minule odmítne databáze');
+  over((await ai(klic, 'zapsat_motohodiny', { box: 'vys1', mth: 5 })).chyba?.includes('jen u boxů'), 'AI: motohodiny jen u boxů');
+
+  v = await ai(klic, 'zapisnik_pridat', { text: 'Koupit sůl na posyp', pripomenout: `${den(1)}T08:00` });
+  z = (await db.query('select * from public.zapisnik where id = $1', [v.vysledek?.id])).rows[0];
+  over(v.ok && z?.osoba_id === S && z.text.startsWith('🤖') && z.viditelnost === 'vsichni'
+    && new Date(z.pripomenout).toISOString() === new Date(`${den(1)}T07:00:00Z`).toISOString(), 'AI: zápisník s připomínkou (pražský čas)', JSON.stringify([v, z?.pripomenout]));
+  v = await ai(klic, 'pridat_nakup', { co: 'Sůl na posyp', kolik: '5 pytlů', kategorie: 'drogerie' });
+  over(v.ok && v.vysledek?.stav === 'k_nakupu', 'AI: nákupní seznam');
+
+  // docházka: doplnit a opravit, do záznamu změn s důvodem a značkou
+  v = await ai(klic, 'dochazka_pridat', { osoba: 'adam', den: den(-2), od: '08:00', do: '12:00', duvod: 'Zapomněla ťuknout' });
+  const usek = v.vysledek?.id;
+  let zm = (await db.query('select * from public.dochazka_zmena where usek_id = $1', [usek])).rows;
+  over(v.ok && v.vysledek.od === '08:00' && zm.length === 1 && zm[0].kdo === S && zm[0].duvod.includes('🤖 AI (Grok)'), 'AI: doplní docházku, zapíše se do záznamu změn', JSON.stringify([v, zm]));
+  v = await ai(klic, 'dochazka_upravit', { id: usek, do: '12:30', duvod: 'Odcházela později' });
+  over(v.ok && v.vysledek.do === '12:30' && (await db.query('select count(*)::int n from public.dochazka_zmena where usek_id = $1', [usek])).rows[0].n === 2, 'AI: opraví úsek');
+  over((await ai(klic, 'dochazka_pridat', { osoba: 'Áda', od: '08:00', do: '09:00', duvod: 'x' })).chyba?.includes('důvod'), 'AI: docházka jen s důvodem');
+  v = await ai(klic, 'dochazka', { osoba: 'Ádám', od: den(-3) });
+  over(v.ok && v.vysledek.lide.length === 1 && v.vysledek.lide[0].kdo === 'Ádám' && v.vysledek.lide[0].useky.some((x) => x.id === usek), 'AI: čte docházku člověka', JSON.stringify(v).slice(0, 300));
+
+  // rutina, posyp, ostatní čtení
+  v = await ai(klic, 'rutina_odskrtnout', { zapisy: [{ polozka: 'qr' }, { polozka: 'olej', misto: 'box1' }, { polozka: 'tepla', hodnota: '35', problem: 'Málo teplá' }] });
+  const rz = (await db.query("select * from public.rutina_zapis where den = public.dnes() and polozka_id in ('qr', 'olej', 'tepla') order by polozka_id")).rows;
+  over(v.ok && v.vysledek.zapsano === 3 && rz.every((x) => x.zapsal === S) && rz.find((x) => x.polozka_id === 'tepla')?.vysledek === 'problem' && rz.find((x) => x.polozka_id === 'tepla').poznamka.startsWith('35 °C Málo teplá 🤖'), 'AI: odškrtne rutinu (i problém)', JSON.stringify(v));
+  over((await ai(klic, 'rutina_odskrtnout', { zapisy: [{ polozka: 'olej' }] })).chyba?.includes('každý box'), 'AI: položku pro každý box bez místa odmítne');
+  v = await ai(klic, 'posyp_zapsat', { druh: 'nesypat' });
+  over(v.ok && (await db.query("select zapsal from public.posyp where druh = 'nesypat' order by zapsano desc limit 1")).rows[0].zapsal === S, 'AI: posyp (není třeba sypat)');
+  for (const n of ['ukoly', 'servis', 'motohodiny', 'rutina', 'zapisnik', 'nakupy', 'sklad', 'kontakty', 'navody', 'trzby', 'lide']) {
+    const x = await ai(klic, n);
+    over(x.ok, `AI: čtení ${n}`, JSON.stringify(x).slice(0, 200));
+  }
+  over((await ai(klic, 'robot', { prikaz: 'ekonomika' })).chyba?.includes('jen na snimek'), 'AI: robota jen na snímek nebo kontrolu');
+  over((await ai(klic, 'smazat_vse')).chyba?.includes('Neznámý nástroj'), 'AI: neznámý nástroj (mazání žádné není)');
+
+  // záznam volání, přehled přístupů, limit, zrušení
+  const zaznam = (await db.query('select * from public.ai_zaznam order by id')).rows;
+  over(zaznam.length > 20 && zaznam.some((x) => !x.ok && x.nastroj === 'smazat_vse') && zaznam.every((x) => x.nastroj !== '_over'), 'AI: každé volání v záznamu (i chyby)');
+  r = await jako(S, 'select public.ai_pristupy() v');
+  over(r.rows?.[0]?.v?.pristupy?.[0]?.pouziti > 20 && r.rows[0].v.zaznam.length > 0 && !JSON.stringify(r.rows[0].v).includes(klic), 'AI: správce vidí přístupy a záznam, klíč ne');
+  over((await jako(A, 'select public.ai_pristupy()')).chyba, 'AI: zaměstnanec přístupy nevidí');
+  await db.query("insert into public.ai_zaznam (pristup_id, nastroj, ok) select id, 'prehled', true from public.ai_pristup, generate_series(1, 60)");
+  over((await ai(klic, 'prehled')).chyba?.includes('Moc dotazů'), 'AI: nejvýš 60 volání za minutu');
+  await db.query("update public.ai_zaznam set kdy = now() - interval '2 minutes'");
+  r = await jako(S, 'select public.ai_pristup_zrusit(id) v from public.ai_pristup');
+  over(r.rows?.[0]?.v === true && (await ai(klic, 'prehled')).pristup === false, 'AI: zrušený přístup neplatí');
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

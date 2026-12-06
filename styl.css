@@ -1371,6 +1371,16 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .zadosti .kod { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 800; letter-spacing: .08em; }
 
 /* Bot tržeb (30. 11.): klíč, návod a schránka se screenshoty panelu */
+/* 🤖 AI (6. 12.): zeptat se Groku / Clauda, přístupy konektoru, záznam */
+.ai-rychle { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ai-rychle .stitek { border: none; cursor: pointer; white-space: normal; text-align: left; font: inherit; font-size: .82rem; font-weight: 600; }
+.ai-pristup { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--cara, #e6e8eb); }
+.ai-pristup .popis { font-size: .84rem; }
+.ai-pripojeni { font-size: .9rem; margin: 6px 0 12px; }
+.ai-pripojeni > b { display: block; margin-top: 8px; }
+.ai-log { margin: 6px 0; padding-left: 1.1em; font-size: .82rem; line-height: 1.5; }
+.ai-log li.chyba { color: var(--cervena); }
+.bot-priklad.ai-pokyny { word-break: normal; overflow-wrap: anywhere; font-family: inherit; font-size: .84rem; line-height: 1.45; }
 .kod-bota { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; word-break: break-all; background: var(--bg); border-radius: 10px; padding: 12px; user-select: all; }
 .bot-navod { margin-top: 12px; font-size: .9rem; }
 .bot-navod summary { cursor: pointer; font-weight: 700; }

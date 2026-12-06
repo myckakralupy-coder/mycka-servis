@@ -35,10 +35,14 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `032_hlidac.sql` (hlídač: co se z automatických akcí nebo upozornění nepovede, jde do telefonu jen správci – pg_cron,
   robot, události pro web, Fio, data z A5, záloha; `hlidac`, `hlidac_kontrola` každých 10 minut, zkouška upozornění),
   `033_posyp_dvakrat.sql` (posyp dvakrát denně: výzvy `posyp_vyzva` po příchodu a před odchodem, „Později“,
-  připomínky do telefonu tomu, kdo je v práci – `posyp_pripominky` po 5 minutách)
+  připomínky do telefonu tomu, kdo je v práci – `posyp_pripominky` po 5 minutách),
+  `034_ai.sql` (AI konektor: přístupy `ai_pristup` s otiskem klíče, záznam volání `ai_zaznam`, nástroje `ai_n_*`
+  a vstup `ai(klíč, nástroj, vstup)` jen pro funkci `ai`)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
+- `supabase/functions/ai` – konektor pro AI (MCP přes HTTP): Grok a Claude do něj vloží odkaz `…/functions/v1/ai/<klíč>`
+  ze Správy → 🤖 AI; nástroje provede databáze (`db/034`). Nasadit s vypnutým ověřením JWT (klíč ověřuje databáze).
 - `supabase/functions/zaloha` – noční záloha celé databáze a fotek na Google Disk a na server webu (viz Záloha a obnova).
 - `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
   dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
@@ -159,6 +163,19 @@ na úvodu má ✓ Posypáno, ⏰ Později (30 minut – databáze to připomene 
 1.42 – událost `posyp_vyzva`) dostane jen ten, kdo je v práci (běží mu docházka, nebo má podle rozpisu směnu):
 10 minut po vzniku výzvy, pak po 30 minutách (nejvýš 6×), po odkladu hned; v nočním klidu nic. Při sněžení zůstává
 odhrnout → posypat (posyp platí 6 hodin); bez výzev (bez signálu, starší databáze) se při mrazu posype jako dřív.
+
+**🤖 AI ovládá appku** (`db/034`, `supabase/functions/ai`, `ai/navod.md`, Michal 6. 12.: „potřebuju, aby appku mohla
+ovládat AI, která do appky bude přistupovat zvenku … a rád bych měl přístup do své AI přímo z aplikace, ale bez placené
+API“): správce ve **Správě → 🤖 AI** (i Více → Moje AI) vytvoří pro každou AI odkaz – konektor MCP, který si vloží do
+Groku (grok.com/connectors → New Connector → Custom) nebo Clauda (Nastavení → Konektory → Přidat vlastní konektor).
+Odkaz se ukáže jen jednou (v databázi je otisk), jde kdykoli zrušit, nejvýš 10 platných a 60 volání za minutu. AI jedná
+jménem správce, který odkaz vytvořil (podpisy jako v appce), zápisy nesou „🤖 AI (název)“ a každé volání je v záznamu
+(90 dní). Čte přehled, docházku, závady a úkoly, servis, motohodiny, rutinu, zápisník, nákupy, sklad, kontakty, návody,
+tržby, panel a lidi; zapisuje závady a úkoly, servisní úkony, motohodiny, zápisník, nákupy, docházku (jen s důvodem –
+jde do záznamu změn), rutinu a posyp a pouští robota panelu (snímek, kontrola). Mazat, vyplácet, měnit lidi, nastavení,
+odstávky a tržby nemůže. Úplný návod pro AI je veřejně v `ai/navod.md` (bez jmen, čísel a klíčů) – nástroj `navod`.
+Karta „Zeptat se AI“ otevře Grok nebo Claude s předvyplněnou otázkou (grok.com/?q=…, claude.ai/new?q=…) – běží
+v předplatném, žádné API.
 
 **🛡️ Hlídač** (`db/032`, Michal 5. 12.: „když jakékoliv oznámení nevyjde, nebo nějak ta kontrola nebo automatická akce,
 ať vyskočí notifikace jen mně“): co se nepovede, zapíše se do `hlidac` a server webu pošle oznámení do telefonu jen

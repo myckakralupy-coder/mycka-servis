@@ -47,7 +47,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad',
   'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu',
-  'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit'];
+  'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -998,6 +998,10 @@ function supabaseData({ url, klic }) {
   // Zkouška upozornění: 'mne' = hlídač jen správci, 'vsem' = upozornění na chybu panelu všem (telefony i e-maily)
   d.vyzkousetUpozorneni = (komu) => sb.rpc('vyzkouset_upozorneni', { p_komu: komu });
   d.stavRobota = () => sb.rpc('stav_robota', {});
+  // AI konektor (db/034, Michal 6. 12.): přístupy pro Grok a Claude – odkaz s klíčem se ukáže jen jednou
+  d.aiPristupy = () => sb.rpc('ai_pristupy', {});
+  d.aiPristupNovy = (nazev) => sb.rpc('ai_pristup_novy', { p_nazev: nazev });
+  d.aiPristupZrusit = (id) => sb.rpc('ai_pristup_zrusit', { p_id: id });
   d.nastavTokenRobota = (token) => sb.rpc('robot_nastav_token', { p_token: token });
   // Přihlášení do správy webu a Klubu bez hesla (Michal 30. 11.): server webu token ověří u Supabase a zeptá se je_spravce().
   // tokenHned vrací token jen bez čekání (do konce platnosti zbývá přes minutu), ať se okno otevře ještě v rámci klepnutí.
@@ -1726,6 +1730,9 @@ function ukazkaData(config) {
   d.hlidacVideno = async () => 0;
   d.vyzkousetUpozorneni = async () => chyba('V ukázce se upozornění neposílají.');
   d.nastavTokenRobota = async () => chyba('V ukázce se token neukládá.');
+  d.aiPristupy = async () => ({ pristupy: [], zaznam: [], ukazka: true });
+  d.aiPristupNovy = async () => chyba('V ukázce se přístup pro AI nevytváří.');
+  d.aiPristupZrusit = async () => chyba('V ukázce se přístup pro AI neruší.');
   d.panelOdBota = async () => { cteTrzby(); return [...(st.panelBot || [])].sort((a, b) => (a.prijato < b.prijato ? 1 : -1)); };
   d.vyridBota = async (id, zmeny) => {
     st.panelBot = (st.panelBot || []).map((p) => (p.id === id ? { ...p, ...zmeny } : p));

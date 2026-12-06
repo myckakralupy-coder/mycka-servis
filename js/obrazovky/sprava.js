@@ -7,15 +7,16 @@ import {
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
 import { zkontrolujHlaseni } from './hlaseni.js';
 import { zapomenHlaskyPosypu } from './posyp.js';
+import { obrazovkaAiObsah } from './ai.js';
 
 export async function obrazovkaSprava(ctx, zalozka = 'lide') {
   if (!ctx.spravce) { ctx.prejdi('/'); return h('div'); }
-  const obsah = zalozka === 'nastaveni' ? nastaveni(ctx) : await lide(ctx);
+  const obsah = zalozka === 'nastaveni' ? nastaveni(ctx) : zalozka === 'ai' ? obrazovkaAiObsah(ctx) : await lide(ctx);
   return h('div', null,
     hlavicka(ctx, 'Správa'),
     obrazovka(
       pruhUkazky(ctx),
-      h('nav', { class: 'zalozky' }, [['lide', 'Lidé'], ['nastaveni', 'Nastavení']].map(([z, t]) =>
+      h('nav', { class: 'zalozky' }, [['lide', 'Lidé'], ['nastaveni', 'Nastavení'], ['ai', '🤖 AI']].map(([z, t]) =>
         h('a', { href: `#/sprava/${z}`, class: z === zalozka ? 'aktivni' : '' }, t))),
       tlacitkoSpravyKlubu(ctx),
       obsah));

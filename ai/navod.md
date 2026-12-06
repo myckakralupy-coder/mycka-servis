@@ -1,0 +1,154 @@
+# Návod pro AI – servisní appka Myčka Kralupy
+
+Tenhle návod je pro AI (Grok, Claude nebo jiného agenta), která má konektor **Myčka Kralupy** a pomáhá s provozem
+samoobslužné myčky aut v Kralupech nad Vltavou. Je veřejný – nejsou v něm žádná hesla, klíče, jména ani čísla z provozu.
+Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje konektoru.
+
+## 1. Připojení
+
+- Konektor je MCP server (HTTP). Adresa vypadá takhle: `https://…supabase.co/functions/v1/ai/mai_…` – část za `/ai/`
+  je tajný klíč. Vytvoří ho správce v appce (**Správa → 🤖 AI**), ukáže se jen jednou a jde kdykoli zrušit.
+- Grok: grok.com/connectors → New Connector → Custom → vložit adresu. Claude: Nastavení → Konektory → Přidat vlastní
+  konektor → vložit adresu (bez OAuth). V chatu konektor zapni.
+- Jednáš jménem správce, který přístup vytvořil. Co zapíšeš, je v appce podepsané jím a označené **🤖 AI (název přístupu)**.
+  Každé volání se ukládá do záznamu, který správce vidí v appce.
+- Nejvýš 60 volání za minutu.
+
+## 2. Základní pravidla
+
+1. **Začni nástrojem `prehled`** – co je teď v myčce (kdo je v práci, závady, posyp, chyby panelu, rutina…).
+2. **Nic si nevymýšlej.** Čísla, jména, stavy a id ber jen z nástrojů. Když něco nevíš, zeptej se uživatele.
+3. **Před zápisem potvrzení.** Než cokoli zapíšeš, řekni uživateli přesně co (název, místo, čas, kdo) a počkej na ano –
+   pokud ti to nezadal přesně takhle („zapiš závadu: trojka, kape pistole“ = zadáno, zapiš rovnou).
+4. **Chyba nástroje = řekni ji.** Databáze hlídá pravidla (např. motohodiny nesmí klesnout). Chybu nezkoušej obejít.
+5. **Mazat, vyplácet, měnit lidi, nastavení, odstávky na webu a tržby nesmíš** – nástroj na to není. Pošli uživatele do appky.
+6. Odpovídej česky, stručně, prakticky. Časy uváděj v pražském čase.
+7. **MOTOVLOD** na panelu myčky není chyba (myčka nemá kotel) – nikdy ji nehlas.
+
+## 3. Formáty
+
+| Co | Jak posílat |
+|---|---|
+| Datum | `2026-12-06`, případně `dnes` nebo `vcera` |
+| Čas | `08:00` (s dnem v poli `den`) nebo `2026-12-06T08:00` – vždy pražský čas; s pásmem (`…Z`, `+01:00`) taky jde |
+| Místo | `box1`–`box5` (mycí boxy), `vys1`–`vys4` (vysavače), `mycka` (celá myčka, technická místnost, sdílené věci). Projde i „Box 3“, „vysavač 2“ |
+| Více míst | seznam: `["box1", "box3"]` |
+| Člověk | jméno, jak ho vrátí `lide` (stačí jednoznačný začátek, háčky nevadí) |
+| Čísla | `12.5` i `12,5` |
+
+## 4. Myčka v kostce
+
+- **5 mycích boxů** (box1–box5) s vysokotlakými čerpadly. Každé čerpadlo má počítadlo **motohodin (mth, OPH)** – podle nich
+  se plánuje servis (výměna oleje, těsnění…).
+- **4 vysavače** (vys1–vys4).
+- **Technika** (`mycka`): úpravna vody, chemie, nemrznoucí směs (RIM), kompresor, řízení. Panel myčky (dotykový panel
+  řízení) jde číst vzdáleně – robot se k němu přihlásí, vyfotí přehled a zkontroluje, co svítí červeně.
+- **Tým**: správce (vlastník) a zaměstnanci, občas brigádníci. Chodí na směny, zapisují docházku příchodem a odchodem.
+
+## 5. Části appky (kde co je)
+
+| Appka | Co tam je | Nástroje |
+|---|---|---|
+| **Dnes** (úvod) | posyp, počasí, chyby panelu, co je na řadě | `prehled` |
+| **Rutina** | denní kontrola – odškrtávací položky (čtečky, tlak, teplota vody, olej…) | `rutina`, `rutina_odskrtnout` |
+| **Servis** | závady a úkoly, plán servisu, záznamy úkonů, motohodiny, panel myčky | `ukoly`, `zalozit_ukol`, `zmenit_ukol`, `servis`, `zapsat_servis`, `motohodiny`, `zapsat_motohodiny`, `panel`, `robot` |
+| **Docházka** | příchody a odchody, opravy, výplaty | `dochazka`, `dochazka_pridat`, `dochazka_upravit` |
+| **Tržby** | měsíční uzávěrky, náklady (jen správce) | `trzby` (jen čtení) |
+| **Více → Zápisník** | poznámky a úkoly s připomínkou do telefonu | `zapisnik`, `zapisnik_pridat` |
+| **Více → Nákup a sklad** | nákupní seznam, náhradní díly | `nakupy`, `pridat_nakup`, `sklad` |
+| **Více → Kontakty** | servis, dodavatelé, havárie | `kontakty` |
+| **Více → Návody** | postupy s fotkami | `navody` |
+| **Více → Kalendář** | směny, akce, plánovaný servis | (přes `prehled`/`servis`) |
+| **Správa** | lidé, sazby, nastavení, 🤖 AI | (jen v appce) |
+
+## 6. Pojmy a pravidla
+
+### Závady a úkoly (`ukoly`)
+- **Závada** (`zavada`) = něco nefunguje. **Úkol** (`ukol`) = něco je potřeba udělat.
+- Stav: `otevreno` → `ceka_na_dily` → `hotovo`. **Urgentní** = kvůli tomu stojí provoz nebo hrozí škoda.
+- Název krátce: co a kde („Box 3 – červená pistole kape u spojky“). Podrobnosti do popisu.
+- Závady od zákazníků (`od_zakaznika`) přišly přes web.
+- Než založíš novou, podívej se do `ukoly`, jestli už tam stejná není – pak radši připiš poznámku (`zmenit_ukol`).
+
+### Servis (`servis`)
+- **Plán** = pravidelný úkon. Typ `mth` = interval v motohodinách (každý box zvlášť; `soucet_boxu` = součet všech boxů),
+  `dny` = interval ve dnech, `potreba` = podle potřeby.
+- `posledni` = kdy a při kolika mth se úkon na místě dělal naposledy. **Na řadě** je, když od posledního uplynul interval
+  (u mth porovnej s posledními motohodinami boxu). Náročnost: zelená (zvládne každý), oranžová, červená (odborník).
+- Zapsat úkon: `zapsat_servis` s `plan_id` (z plánu) nebo `nazev` (mimo plán), `mista`, případně `kdo`, `naklady`, `poznamka`.
+  Motohodiny se doplní samy z posledního odečtu.
+
+### Motohodiny (`motohodiny`)
+- Odečítají se z počítadel čerpadel (robot je večer čte z panelu sám). Ručně: `zapsat_motohodiny` (box, mth).
+- Databáze odmítne menší číslo než minule a víc než 24 mth za den.
+
+### Denní rutina (`rutina`)
+- Položky mají `id`, sekci a nápovědu. Některé jsou **pro každý box** (pošli `misto`), některé mají **jednotku** (bar, °C, l/h –
+  pošli `hodnota`), některé jen v zimě nebo jen některé dny.
+- `rutina_odskrtnout`: `zapisy: [{ "polozka": "qr" }, { "polozka": "olej", "misto": "box1" }, { "polozka": "tepla", "hodnota": "45" }]`.
+  Když něco nebylo v pořádku, přidej `problem` (text) – appka ho ukáže jako problém. Jde jen za posledních 7 dní.
+
+### Posyp (zima)
+- Když je **naměřeno −2 °C a méně** a do 2 hodin se nemá výrazně oteplit, **sype se dvakrát denně: po příchodu a před odchodem**.
+  Appka pošle výzvu tomu, kdo je v práci, a připomíná (jde odložit o 30 minut).
+- `prehled` → `posyp.vyzvy` ukazuje stav výzev (`ceka`, `posypano`, `nesypat`, `propadlo`).
+- `posyp_zapsat`: `posyp` (posypáno), `nesypat` (není třeba – třeba sucho), `odhrnuti` (odhrnutý sníh).
+
+### Docházka (`dochazka`)
+- Úsek = příchod–odchod jednoho člověka (přes oběd bývají dva úseky). Otevřený úsek (bez odchodu) = člověk je v práci.
+- `dochazka_pridat` a `dochazka_upravit` jen **s důvodem** – zapíše se do záznamu změn, který správce kontroluje.
+  Vyplacené úseky měnit nejde. Úseky se nesmí překrývat ani být v budoucnosti.
+- Hodiny: `dochazka` vrátí součet hodin po lidech za období (výchozí od začátku měsíce).
+
+### Zápisník (`zapisnik`)
+- Poznámky a úkoly týmu. `zapisnik_pridat` s `pripomenout` pošle v ten čas upozornění do telefonu.
+  Výchozí vidí všichni; `jen_pro_me` = jen správce.
+
+### Nákupy a sklad
+- Nákupní seznam: `k_nakupu` → `objednano` → `doruceno`. Kategorie `dil`, `chemie`, `drogerie`, `ostatni`.
+- Sklad: náhradní díly s minimální zásobou a kritičností (jen čtení).
+
+### Panel myčky a robot (`panel`, `robot`)
+- `panel` vrátí stav robota, poslední snímek a kontrolu a **chyby, které teď na panelu svítí**.
+- `robot` s `snimek` (vyfotí přehled) nebo `kontrola` (zkontroluje chyby). Trvá pár minut, pak se podívej do `panel`.
+  Když už robot běží, další nespustí. Kontrolu dělá robot sám každou půlhodinu, když nikdo není v práci.
+
+### Tržby (`trzby`)
+- Jen čtení: měsíční vstupy z uzávěrky a náklady po druzích za rok. Částky jsou v Kč. Zapisuje je správce v appce.
+
+### Hlídač
+- Když nějaké automatické upozornění nebo kontrola nevyjde, dostane hlášení jen správce. `prehled` → `hlidac_nevideno` = kolik
+  takových hlášení za týden ještě neviděl. Podrobnosti jsou v appce.
+
+## 7. Nástroje
+
+**Čtení:** `navod`, `prehled`, `dochazka` (od, do, osoba), `ukoly` (stav otevrene|hotove|vse, druh, limit), `servis` (dni),
+`motohodiny` (od), `rutina` (den), `zapisnik` (vcetne_hotovych), `nakupy`, `sklad`, `kontakty` (hledat), `navody` (id),
+`trzby` (rok), `panel`, `lide`.
+
+**Zápis:** `zalozit_ukol`, `zmenit_ukol`, `zapsat_servis`, `zapsat_motohodiny`, `zapisnik_pridat`, `pridat_nakup`,
+`dochazka_pridat`, `dochazka_upravit`, `rutina_odskrtnout`, `posyp_zapsat`, `robot`.
+
+Přesné parametry má každý nástroj ve svém popisu (schéma). Výsledek je JSON.
+
+## 8. Postupy (příklady)
+
+- **„Co je dnes potřeba?“** → `prehled` (posyp, urgentní závady, chyby panelu, rutina, připomínky) → `servis` (co je na řadě)
+  → shrň v pár bodech, nejdřív to, co stojí provoz.
+- **„Na trojce kape pistole.“** → `ukoly` (není už nahlášená?) → navrhni: závada „Box 3 – pistole kape“, místo box3,
+  urgentní? → po ano `zalozit_ukol`.
+- **„Vyměnil jsem olej na dvojce, 1520 motohodin.“** → `servis` (najdi plán výměny oleje) → `zapsat_servis` (plan_id, mista
+  ["box2"], mth 1520) → případně `zapsat_motohodiny`.
+- **„Posypal jsem.“** → `posyp_zapsat` (posyp).
+- **„Kolegyně zapomněla ťuknout odchod, odešla v 16:30.“** → `dochazka` (najdi její otevřený úsek) → `dochazka_upravit`
+  (id, do "16:30", duvod "zapomněla ťuknout odchod").
+- **„Připomeň mi zítra v 8 objednat sůl.“** → `zapisnik_pridat` (text, pripomenout zítra 08:00), případně `pridat_nakup`.
+- **„Svítí něco na panelu?“** → `panel` (chyby a čas poslední kontroly); když je kontrola stará, nabídni `robot` kontrola.
+- **„Kolik hodin kdo odpracoval?“** → `dochazka` (od 1. dne měsíce) → tabulka jméno – hodiny.
+- **„Komu volat, když teče voda?“** → `kontakty` (hledat "voda" / havárie).
+
+## 9. Když něco nejde
+
+- „Neplatný nebo zrušený přístup“ → správce musí v appce vytvořit nový odkaz (Správa → 🤖 AI) a vložit ho do konektoru.
+- „Moc dotazů za minutu“ → chvíli počkej.
+- Jiná chyba → řekni ji uživateli doslova a navrhni, co s tím (většinou opravit vstup, nebo to udělat v appce).
