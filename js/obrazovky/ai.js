@@ -83,6 +83,69 @@ function navodPripojeni() {
     h('p', { class: 'popis' }, 'Každá AI (i každý účet) má mít svůj odkaz – když jeden zrušíš, ostatní fungují dál. Přepínání účtů nevadí.'));
 }
 
+/**
+ * 💬 Chat s AI v appce (Michal 7. 12.): připojení klíče Gemini zdarma. Klíč odejde rovnou funkci ai-chat, ta ho ověří
+ * u Googlu a uloží do Supabase Vault – appka ho zpátky nikdy nedostane (vidí jen „připojeno“).
+ */
+function kartaChatu(ctx) {
+  const stavChatu = h('div', { class: 'web-stav pruh info' }, '⏳ Zjišťuji, jestli je chat připojený…');
+  const pole = h('input', {
+    class: 'vstup', type: 'password', autocomplete: 'off', spellcheck: 'false', style: { width: '100%', display: 'block' },
+    placeholder: 'Sem vlož klíč Gemini', 'aria-label': 'Klíč Gemini',
+  });
+  const pripojit = h('button', { class: 'tl zelene plne', type: 'button' }, '🔌 Připojit chat');
+  const odpojit = h('button', { class: 'tl svetle', type: 'button', hidden: true }, 'Odpojit chat');
+  const nacti = async () => {
+    try {
+      const s = await ctx.data.aiChatStav();
+      if (s?.ukazka) { stavChatu.className = 'web-stav pruh info'; stavChatu.textContent = 'V ukázce se klíč nevkládá – chat jen předvádí, jak vypadá.'; return; }
+      stavChatu.className = `web-stav pruh ${s?.pripojeno ? 'ok' : 'varovani'}`;
+      stavChatu.textContent = s?.pripojeno ? `✅ Chat je připojený${s.zmeneno ? ` (klíč vložen ${CAS(s.zmeneno)})` : ''}.` : 'Chat zatím není připojený – vlož klíč podle návodu níž.';
+      odpojit.hidden = !s?.pripojeno;
+      pripojit.textContent = s?.pripojeno ? '🔌 Vyměnit klíč' : '🔌 Připojit chat';
+    } catch (e) {
+      const neni = /ai_gemini_stav|function|schema cache|404/i.test(String(e?.message || e));
+      stavChatu.className = 'web-stav pruh varovani';
+      stavChatu.textContent = neni ? 'Chat se zapne po aktualizaci databáze (čeká na potvrzení).' : 'Stav chatu teď nejde načíst (možná chybí signál).';
+    }
+  };
+  pripojit.onclick = async () => {
+    const k = pole.value.trim();
+    if (!k) { toast('Vlož klíč Gemini (zkopíruj ho z Google AI Studio).', 'chyba'); pole.focus(); return; }
+    pripojit.disabled = true;
+    try {
+      const r = await ctx.data.aiChatKlic(k);
+      pole.value = '';
+      toast(`Chat je připojený${r?.modely?.length ? ` – ${r.modely[0]}` : ''}`);
+      nacti();
+    } catch (e) { ctx.chyba(e); }
+    pripojit.disabled = false;
+  };
+  odpojit.onclick = async () => {
+    if (!await potvrd('Odpojit chat s AI?', 'Klíč Gemini se smaže. Chat pak nepůjde, dokud nevložíš nový.', { ano: 'Odpojit', nebezpecne: true })) return;
+    try { await ctx.data.aiChatOdpojit(); toast('Chat je odpojený'); nacti(); } catch (e) { ctx.chyba(e); }
+  };
+  nacti();
+  return h('section', { class: 'karta' },
+    h('h2', null, '💬 Chat s AI v appce'),
+    h('p', { class: 'popis', style: { marginBottom: '10px' } },
+      'Chat přímo v appce (Více → Chat s AI): zapíše úkon, motohodiny, závadu, zápisník, nákup nebo docházku a poradí, kde co je. '
+      + 'Běží na Gemini od Googlu zdarma, s nejvyšším myšlením, které je zdarma.'),
+    stavChatu,
+    h('a', { class: 'tl plne', href: '#/chat', style: { margin: '10px 0' } }, '💬 Otevřít chat'),
+    h('details', { class: 'bot-navod' }, h('summary', null, 'Jak chat připojit (jednou, zdarma)'),
+      h('ol', { class: 'web-kroky' },
+        h('li', null, 'Otevři ', h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'aistudio.google.com/apikey ↗'),
+          ' a přihlas se svým Google účtem.'),
+        h('li', null, 'Ťukni na ', h('b', null, 'Create API key'), ' (Vytvořit klíč API). Je zdarma, karta není potřeba.'),
+        h('li', null, 'Klíč zkopíruj, vlož ho sem a ťukni na Připojit chat. Appka ho ověří a uloží bezpečně na server – zpátky ho už nikdo neuvidí.')),
+      h('p', { class: 'popis' }, 'Gemini zdarma má denní limit; když dojde, chat sám zkusí jiný model zdarma, nebo řekne, ať to zkusíš za chvíli. '
+        + 'Google smí zprávy z bezplatného klíče použít ke zlepšování svých služeb – do chatu nepiš hesla ani čísla karet.')),
+    h('div', { class: 'label', style: { marginTop: '12px' } }, 'Klíč Gemini'),
+    pole,
+    h('div', { class: 'tlacitka', style: { marginTop: '8px' } }, pripojit, odpojit));
+}
+
 /** Správa → 🤖 AI: přístupy pro AI, pokyny a návod, co AI dělala. */
 export function obrazovkaAiObsah(ctx) {
   const seznam = h('div', { class: 'ai-pristupy' }, h('p', { class: 'popis' }, '⏳ Načítám přístupy…'));
@@ -140,6 +203,7 @@ export function obrazovkaAiObsah(ctx) {
   nacti();
 
   return h('div', null,
+    kartaChatu(ctx),
     kartaZeptatSe(),
     h('section', { class: 'karta' },
       h('h2', null, '🔗 Konektor – AI ovládá appku'),

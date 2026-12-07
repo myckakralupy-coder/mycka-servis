@@ -2804,3 +2804,36 @@ export function trendTeploty(n) {
   if (z3 != null && (z1 == null || Math.abs(z3) >= 1)) casti.push(`${zmena(z3)} za 3 h`);
   return { smer, sipka, text: casti.join(' · ') };
 }
+
+/**
+ * Text odpovědi AI v chatu (Michal 7. 12.) → bloky k vykreslení bez HTML: odstavce a seznamy, v nich tučně (**x**)
+ * a odkazy do appky ([text](#/servis)). Jiné odkazy zůstanou textem. Vrací [{ typ: 'odstavec' | 'seznam', radky: [[úsek…]] }],
+ * úsek = { t: 'text' | 'tucne' | 'odkaz', v, kam? }.
+ */
+export function castiChatu(text) {
+  const useky = (radek) => {
+    const vysledek = [];
+    const re = /\*\*([^*]+)\*\*|\[([^\]]+)\]\((#\/[\w\-/?=&.%]*)\)/g;
+    let posledni = 0;
+    let m;
+    while ((m = re.exec(radek))) {
+      if (m.index > posledni) vysledek.push({ t: 'text', v: radek.slice(posledni, m.index) });
+      vysledek.push(m[1] != null ? { t: 'tucne', v: m[1] } : { t: 'odkaz', v: m[2], kam: m[3] });
+      posledni = re.lastIndex;
+    }
+    if (posledni < radek.length) vysledek.push({ t: 'text', v: radek.slice(posledni) });
+    return vysledek;
+  };
+  const bloky = [];
+  for (const radek of String(text ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+    const r = radek.trimEnd();
+    const polozka = /^\s*(?:[-•*]|\d+[.)])\s+(.*)$/.exec(r);
+    const posledni = bloky[bloky.length - 1];
+    if (!r.trim()) { if (posledni) posledni.konec = true; continue; }
+    const obsah = polozka ? polozka[1] : r.replace(/^#{1,6}\s+/, '');
+    const typ = polozka ? 'seznam' : 'odstavec';
+    if (posledni && !posledni.konec && posledni.typ === typ) posledni.radky.push(useky(obsah));
+    else bloky.push({ typ, radky: [useky(obsah)] });
+  }
+  return bloky.map(({ typ, radky }) => ({ typ, radky }));
+}

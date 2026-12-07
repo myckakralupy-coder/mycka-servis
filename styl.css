@@ -1380,6 +1380,43 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .ai-pripojeni > b { display: block; margin-top: 8px; }
 .ai-log { margin: 6px 0; padding-left: 1.1em; font-size: .82rem; line-height: 1.5; }
 .ai-log li.chyba { color: var(--cervena); }
+/* 💬 Chat s AI v appce (Michal 7. 12.) */
+.chat { display: flex; flex-direction: column; gap: 10px; }
+.chat-zpravy { display: flex; flex-direction: column; gap: 10px; min-height: 40vh; }
+.chat-zprava { max-width: 88%; display: flex; flex-direction: column; gap: 6px; }
+.chat-zprava.ja { align-self: flex-end; }
+.chat-zprava.ai, .chat-zprava.chyba { align-self: flex-start; }
+.chat-text { padding: 10px 13px; border-radius: 16px; line-height: 1.45; overflow-wrap: anywhere; font-size: .98rem; }
+.chat-zprava.ja .chat-text { background: var(--antracit, #262b32); color: #fff; border-bottom-right-radius: 5px; white-space: pre-wrap; }
+.chat-zprava.ai .chat-text { background: #fff; border: 1px solid var(--cara); border-bottom-left-radius: 5px; }
+.chat-zprava.chyba .chat-text { background: var(--cervena-bg); color: var(--cervena); }
+.chat-text p { margin: 0; }
+.chat-text p + p, .chat-text p + ul, .chat-text ul + p { margin-top: 8px; }
+.chat-text ul { margin: 4px 0 0; padding-left: 1.2em; }
+.chat-text li + li { margin-top: 3px; }
+.chat-text a { color: var(--modra); font-weight: 600; }
+.chat-akce { display: flex; flex-wrap: wrap; gap: 4px; }
+.chat-akce .stitek { white-space: normal; }
+.chat-cetl, .chat-cas { font-size: .76rem; color: var(--text2); padding: 0 4px; }
+.premysli .chat-text { color: var(--text2); font-style: italic; }
+.premysli .tecky { display: inline-block; animation: chat-tecky 1.2s infinite; }
+@keyframes chat-tecky { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+.chat-uvod { background: #fff; border: 1px solid var(--cara); border-radius: 16px; padding: 14px; }
+.chat-uvod p { margin: 0 0 10px; line-height: 1.45; }
+.chat-navrhy { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-navrhy .stitek { border: none; cursor: pointer; white-space: normal; text-align: left; font: inherit; font-size: .86rem; font-weight: 600; padding: 6px 10px; }
+.chat-pole {
+  position: sticky; bottom: calc(var(--nav-vyska) + 8px + env(safe-area-inset-bottom)); z-index: 5;
+  display: flex; gap: 8px; align-items: flex-end; background: var(--bg); padding: 8px 0;
+}
+.chat-pole .chat-vstup { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; resize: none; min-height: 46px; max-height: 180px; line-height: 1.4; }
+.chat-pole .chat-odeslat { flex: 0 0 52px; width: 52px; min-height: 46px; padding: 0; font-size: 1.2rem; }
+.chat-pata { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.chat-pata .popis { font-size: .8rem; }
+@media (min-width: 1100px) {
+  .chat { max-width: 860px; }
+  .chat-pole { bottom: 12px; }
+}
 .bot-priklad.ai-pokyny { word-break: normal; overflow-wrap: anywhere; font-family: inherit; font-size: .84rem; line-height: 1.45; }
 .kod-bota { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; word-break: break-all; background: var(--bg); border-radius: 10px; padding: 12px; user-select: all; }
 .bot-navod { margin-top: 12px; font-size: .9rem; }

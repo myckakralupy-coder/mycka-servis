@@ -14,6 +14,7 @@ import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky
 import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
 import { zkontrolujZmenyDochazky, priZmenePoctuZmen, pocetZmenDochazky } from './obrazovky/zmeny_dochazky.js';
 import { obrazovkaZapisnik, zkontrolujPripominky, pripominkyPoPrichodu } from './obrazovky/zapisnik.js';
+import { obrazovkaChat } from './obrazovky/chat.js';
 // Hlášení zákazníků, po nich upozornění z webu (nové firmy, členové Klubu), správci opravy docházky
 // (Michal 2. 12.) a připomínky ze zápisníku (3. 12.) – nikdy dvě okna přes sebe.
 const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby)
@@ -50,6 +51,7 @@ const TRASY = [
   [/^\/vice$/, obrazovkaVice],
   [/^\/upozorneni$/, obrazovkaUpozorneni],
   [/^\/zapisnik$/, obrazovkaZapisnik],
+  [/^\/chat$/, obrazovkaChat],
   [/^\/navody(?:\/([\w-]+))?$/, obrazovkaNavody],
   [/^\/kontakty$/, obrazovkaKontakty],
   [/^\/rim$/, obrazovkaRim],
@@ -69,10 +71,11 @@ const NAV = [
   ['/trzby', 'Tržby', 'trzby', () => ctx.smi('trzby')],
   ['/vice', 'Více', 'vice', () => true],
 ];
-const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava', '/upozorneni', '/zapisnik'];
+const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/sprava', '/upozorneni', '/zapisnik', '/chat'];
 // Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
 const NAV_PC = [
   ['/hledat', '🔎 Hledat', () => true],
+  ['/chat', '💬 Chat s AI', () => ctx.spravce],
   ['/zapisnik', '📝 Zápisník', () => !ctx.nahled],
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
@@ -81,7 +84,7 @@ const NAV_PC = [
 ];
 // Kam nahlížející smí (podle oblasti); docházka a správa nikdy.
 const OBLAST_CESTY = [
-  ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null], ['/upozorneni', null], ['/zapisnik', null],
+  ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null], ['/upozorneni', null], ['/zapisnik', null], ['/chat', null],
   ['/navody', 'navody'], ['/kontakty', 'navody'], ['/rim', 'rutina'], ['/sklad', 'sklad'], ['/kalendar', 'kalendar'], ['/trzby', 'trzby'],
 ];
 

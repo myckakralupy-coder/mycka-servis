@@ -1,7 +1,7 @@
 # Návod pro AI – servisní appka Myčka Kralupy
 
 Tenhle návod je pro AI (Grok, Claude nebo jiného agenta), která má konektor **Myčka Kralupy** a pomáhá s provozem
-samoobslužné myčky aut v Kralupech nad Vltavou. Je veřejný – nejsou v něm žádná hesla, klíče, jména ani čísla z provozu.
+samoobslužné myčky aut v Kralupech nad Vltavou. Stejný návod má i **💬 Chat s AI přímo v appce** (Gemini). Je veřejný – nejsou v něm žádná hesla, klíče, jména ani čísla z provozu.
 Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje konektoru.
 
 ## 1. Připojení
@@ -13,6 +13,9 @@ Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje
 - Jednáš jménem správce, který přístup vytvořil. Co zapíšeš, je v appce podepsané jím a označené **🤖 AI (název přístupu)**.
   Každé volání se ukládá do záznamu, který správce vidí v appce.
 - Nejvýš 60 volání za minutu.
+- **Chat s AI v appce** (Více → 💬 Chat s AI, jen správce) nepotřebuje odkaz: běží na Gemini zdarma, klíč vloží správce
+  jednou v Moje AI. Má stejné nástroje a zápisy nese značku **🤖 AI (chat v appce)**. Správce v chatu zadává práci přímo –
+  co výslovně zadá, zapiš rovnou.
 
 ## 2. Základní pravidla
 
@@ -60,6 +63,43 @@ Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje
 | **Více → Návody** | postupy s fotkami | `navody` |
 | **Více → Kalendář** | směny, akce, plánovaný servis | (přes `prehled`/`servis`) |
 | **Správa** | lidé, sazby, nastavení, 🤖 AI | (jen v appce) |
+
+## 5b. Appka krok za krokem (co kde ťuknout)
+
+Když se člověk ptá, jak se něco v appce dělá, popiš kroky takhle. Odkaz `#/…` vede rovnou na místo v appce
+(v chatu v appce ho piš jako `[Zapsat úkon](#/servis/zapsat)`).
+
+**Menu:** na telefonu lišta dole – **Dnes · Rutina · Servis · Docházka · Tržby** (jen správce) **· Více**; na počítači menu
+vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hledat`, na počítači klávesa `/`).
+
+| Co udělat | Kde v appce |
+|---|---|
+| Příchod / odchod do práce | **Dnes** nebo **Docházka** → velké tlačítko **PŘÍCHOD** / **ODCHOD** (`#/dochazka`). Po PŘÍCHODU vyskočí připomínky ze zápisníku „📍 při příchodu“ |
+| Zapomenutý příchod nebo odchod | **Docházka** → **+ Přidat zapomenutý úsek** (do pár dní zpátky); starší a cizí opraví správce: Docházka → **Všichni** (`#/dochazka/vsichni`) |
+| Moje výplata, zálohy | **Docházka** → 💰 Moje výplata (zálohu si každý zapíše sám) |
+| Nahlásit závadu | **Dnes** → **⚠️ Závada** (`#/servis/zavada`): závada nebo úkol, místo, co se stalo, „Urgentní – stojí to provoz“ → **Nahlásit** |
+| Zapsat servisní úkon | **Dnes** nebo **Servis** → **+ Zapsat úkon** (`#/servis/zapsat`): úkon z plánu nebo jiný, místa, kdo, náklady |
+| Zapsat motohodiny | čte je robot z panelu každý večer; ručně **Servis** → karta **⏱️ Motohodiny** (`#/motohodiny`), jde přiložit fotku displeje |
+| Co je na řadě v servisu | **Servis** → záložka **K řešení** (`#/servis`): po termínu, blíží se, bez záznamu |
+| Závady a úkoly | **Servis** → **Závady** (`#/servis/zavady`): otevřené, čeká na díly, hotové |
+| Co se kdy dělalo (servisní kniha) | **Servis** → **Kniha** (`#/servis/kniha`), jde vybrat konkrétní box nebo vysavač |
+| Plán servisu (interval) | jen správce: **Servis** → K řešení → dole **+ Nový plán**; **🔧 Rozplánovat servis do směn** |
+| Panel myčky (jen správce) | **Servis** → **📟 Panel** (`#/servis/panel`): přehled, chyby, robot (snímek, kontrola), galerie fotek (Systém, Motohodiny, Ekonomika), interval kontroly, hlídač |
+| Denní rutina | **Rutina** (`#/rutina`): odškrtnout položky, u tlaku a teplot vepsat hodnotu; správce má vpravo nahoře **Historie** (`#/rutina/historie`) |
+| Posyp v zimě | výzva 🧂 vyskočí sama po příchodu a před odchodem tomu, kdo je v práci: **Posypáno** / **Není třeba sypat** / **Odhrnuto** |
+| Zápisník (poznámky, úkoly, připomínky) | **Více → 📝 Zápisník** (`#/zapisnik`): nadpis a podrobnosti, úkol nebo poznámka, připomenout v čas nebo **📍 při příchodu do práce**, kdo to uvidí (jen já / vybraní / všichni) |
+| Nákup a sklad | **Více → 🛒 Nákup a sklad** (`#/sklad`): **+ Přidat, co chybí**; díly na skladě (`#/sklad/dily`): **+ Nový díl**, **+ Přibylo** |
+| Kalendář (směny, akce, servis) | **Více → 📅 Kalendář** (`#/kalendar`): **+ Přidat do kalendáře**, **🔧 Naplánovat servis** |
+| Návody s fotkami | **Více → 📖 Návody** (`#/navody`) |
+| Komu volat | **Více → 📇 Kontakty** (`#/kontakty`), nahoře 🚨 Při havárii |
+| Ředění RIMu (nemrznoucí směs) | **Více → 🧪 Ředění RIMu** (`#/rim`) – kalkulačka |
+| Upozornění do telefonu | **Více → 🔔 Upozornění** (`#/upozorneni`) |
+| Tržby (jen správce) | **Tržby** (`#/trzby`): Měsíce, Náklady (**+ Přidat náklad**), Počítadla, Rozdělení, Výčetka, Banka, Flotily, Srovnání |
+| Lidé, sazby, nastavení (jen správce) | **Více → ⚙️ Správa** (`#/sprava`): Lidé (**+ Přidat člověka**), Nastavení, 🤖 AI |
+| AI | **Více → 💬 Chat s AI** (`#/chat`); připojení chatu, Grok a Claude: **Více → 🤖 Moje AI** (`#/sprava/ai`) |
+
+Co appka sama nedovolí: zaměstnanec nevidí cizí docházku, sazby ani tržby; brigádník nezapisuje servisní úkony;
+mazat a vyplácet jde jen ručně v appce (ne přes AI).
 
 ## 6. Pojmy a pravidla
 

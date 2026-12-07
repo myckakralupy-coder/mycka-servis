@@ -42,12 +42,19 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   kontroly `robot_kontrola_interval`, fotka přehledu z každé kontroly),
   `036_zapisnik_prichod.sql` (zápisník: připomínka „📍 Při příchodu do práce“ – po ťuknutí PŘÍCHOD vyskočí v appce
   každému, kdo položku vidí, jednou; komu už vyskočila, drží `prichod_videli` a zapisuje jen `zapisnik_prichod_videno`;
-  umí ji i AI konektor `zapisnik_pridat`)
+  umí ji i AI konektor `zapisnik_pridat`),
+  `037_ai_chat.sql` (💬 chat s AI v appce: klíč Gemini ve Vault `ai_gemini_nastav`/`ai_gemini_stav`, nástroje jménem
+  přihlášeného správce `ai_chat`, společný rozdělovač nástrojů `ai_proved`, záznam chatu v `ai_zaznam.osoba_id`)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `supabase/functions/ai` – konektor pro AI (MCP přes HTTP): Grok a Claude do něj vloží odkaz `…/functions/v1/ai/<klíč>`
   ze Správy → 🤖 AI; nástroje provede databáze (`db/034`). Nasadit s vypnutým ověřením JWT (klíč ověřuje databáze).
+- `supabase/functions/ai-chat` – 💬 chat s AI přímo v appce (Více → Chat s AI, jen správce): Gemini zdarma (klíč vloží
+  správce v Moje AI, funkce ho ověří a uloží do Vault), sama vybere nejlepší model, který klíč zdarma smí, s nejvyšším
+  myšlením a při limitu zkusí další; pokyny = pravidla + celý `ai/navod.md`; nástroje (`nastroje.ts`) jsou stejné jako
+  konektor `ai` a provádí je databáze (`db/037`). Nasadit s vypnutým ověřením JWT (přihlášení ověřuje sama). Testy:
+  `test/test_ai_chat.mjs` (s Deno i celá funkce bez sítě).
 - `supabase/functions/zaloha` – noční záloha celé databáze a fotek na Google Disk a na server webu (viz Záloha a obnova).
 - `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
   dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
@@ -219,7 +226,7 @@ po sobě z různých snímků (platí jen shodná čísla, každé ještě jedno
 odečet nepřepíše a k odečtu přidá fotku obrazovky OPH. Kdyby SERVICE chtěl PIN, robot žádný nezadá a ohlásí to
 (PIN pro SERVICE jde doplnit do `PANEL_ROBOT` jako `pin_servis=…`). Když něco nevyjde, pošle do appky i obrázek
 obrazovky, kterou viděl (jen správce, drží se u posledních 10 běhů). Večerní odečet robota stačí na den odečtu – ráno
-se nikdo nemusí ptát (karta „Zapsat motohodiny“ se ukáže, jen když robot nečetl).
+se nikdo nemusí ptát. Na úvodu (Dnes) zapisování motohodin není (Michal 7. 12.), ručně jdou zapsat v Servisu → ⏱️ Motohodiny.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

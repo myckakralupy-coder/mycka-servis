@@ -12,6 +12,7 @@ import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../js/logika.j
 import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
 import { pripominkyPriPrichodu, rozdelZapis, slozZapis } from '../js/logika.js';
+import { castiChatu } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -649,6 +650,16 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('bez nadpisu: nadpisem je první řádek podrobností', slozZapis('', 'Zavolat Kärcher\nkvůli boxu 3'), 'Zavolat Kärcher\nkvůli boxu 3');
   over('nadpis vždy na jednom řádku', slozZapis('Dva\nřádky', 'x'), 'Dva řádky\nx');
   over('rozdělit a složit = stejný text', slozZapis(...Object.values(rozdelZapis('Porada v 8:00\nProbereme směny.'))), 'Porada v 8:00\nProbereme směny.');
+  // text odpovědi AI v chatu (Michal 7. 12.): odstavce, seznamy, tučně, odkazy jen do appky
+  over('chat: odstavec s tučným a zalomením', castiChatu('Ahoj **Michale**,\nhotovo.'),
+    [{ typ: 'odstavec', radky: [[{ t: 'text', v: 'Ahoj ' }, { t: 'tucne', v: 'Michale' }, { t: 'text', v: ',' }], [{ t: 'text', v: 'hotovo.' }]] }]);
+  over('chat: seznam s odkazem do appky, cizí odkaz zůstane textem', castiChatu('Zapsal jsem:\n- olej na [boxu 2](#/servis/kniha)\n- [web](https://zly.cz)\n1. třetí'),
+    [{ typ: 'odstavec', radky: [[{ t: 'text', v: 'Zapsal jsem:' }]] },
+      { typ: 'seznam', radky: [[{ t: 'text', v: 'olej na ' }, { t: 'odkaz', v: 'boxu 2', kam: '#/servis/kniha' }], [{ t: 'text', v: '[web](https://zly.cz)' }], [{ t: 'text', v: 'třetí' }]] }]);
+  over('chat: prázdný řádek dělí odstavce, nadpis bez mřížek', castiChatu('A\n\n## B\n\n\nC').map((b) => b.radky.map((r) => r.map((u) => u.v).join(''))),
+    [['A'], ['B'], ['C']]);
+  over('chat: nic', castiChatu(null), []);
+  over('chat: odkaz javascript: ne', castiChatu('[x](javascript:alert(1))')[0].radky[0], [{ t: 'text', v: '[x](javascript:alert(1))' }]);
 }
 
 

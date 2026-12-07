@@ -1023,6 +1023,11 @@ function supabaseData({ url, klic }) {
   d.aiPristupy = () => sb.rpc('ai_pristupy', {});
   d.aiPristupNovy = (nazev) => sb.rpc('ai_pristup_novy', { p_nazev: nazev });
   d.aiPristupZrusit = (id) => sb.rpc('ai_pristup_zrusit', { p_id: id });
+  // 💬 Chat s AI v appce (db/037, funkce ai-chat): Gemini zdarma, klíč jen ve Vault
+  d.aiChatStav = () => sb.rpc('ai_gemini_stav', {});
+  d.aiChatKlic = (klic) => sb.funkce('ai-chat', { akce: 'klic', klic });
+  d.aiChatOdpojit = () => sb.funkce('ai-chat', { akce: 'odpojit' });
+  d.aiChat = (zpravy) => sb.funkce('ai-chat', { akce: 'chat', zpravy });
   d.nastavTokenRobota = (token) => sb.rpc('robot_nastav_token', { p_token: token });
   // Přihlášení do správy webu a Klubu bez hesla (Michal 30. 11.): server webu token ověří u Supabase a zeptá se je_spravce().
   // tokenHned vrací token jen bez čekání (do konce platnosti zbývá přes minutu), ať se okno otevře ještě v rámci klepnutí.
@@ -1760,6 +1765,19 @@ function ukazkaData(config) {
   d.aiPristupy = async () => ({ pristupy: [], zaznam: [], ukazka: true });
   d.aiPristupNovy = async () => chyba('V ukázce se přístup pro AI nevytváří.');
   d.aiPristupZrusit = async () => chyba('V ukázce se přístup pro AI neruší.');
+  d.aiChatStav = async () => ({ pripojeno: true, ukazka: true });
+  d.aiChatKlic = async () => chyba('V ukázce se klíč nevkládá.');
+  d.aiChatOdpojit = async () => chyba('V ukázce se chat neodpojuje.');
+  d.aiChat = async (zpravy) => {
+    await new Promise((r) => setTimeout(r, 600));
+    const otazka = String(zpravy?.[zpravy.length - 1]?.text || '');
+    return {
+      text: `V ukázce chat s AI jen předvádí, jak vypadá. V pravé appce by Gemini na „${otazka.slice(0, 80)}“ odpověděla podle dat `
+        + 'z myčky, a když jí to zadáš, rovnou zapíše úkon, motohodiny, závadu nebo nákup. Kde co je, ví z návodu – třeba [zapsat úkon](#/servis/zapsat).',
+      akce: [{ nastroj: 'prehled', nazev: 'Přehled teď', zapis: false, ok: true }],
+      model: 'ukázka',
+    };
+  };
   d.panelOdBota = async () => { cteTrzby(); return [...(st.panelBot || [])].sort((a, b) => (a.prijato < b.prijato ? 1 : -1)); };
   d.vyridBota = async (id, zmeny) => {
     st.panelBot = (st.panelBot || []).map((p) => (p.id === id ? { ...p, ...zmeny } : p));
