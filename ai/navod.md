@@ -135,7 +135,8 @@ mazat a vyplácet jde jen ručně v appce (ne přes AI).
 
 ### Posyp (zima)
 - Když je **naměřeno −2 °C a méně** a do 2 hodin se nemá výrazně oteplit, **sype se dvakrát denně: po příchodu a před odchodem**.
-  Appka pošle výzvu tomu, kdo je v práci, a připomíná (jde odložit o 30 minut).
+  Appka pošle výzvu tomu, kdo je v práci, a připomíná (⏰ Odložit o 15 min, 30 min, 1 h, 2 h nebo 4 h).
+  ⏰ Odložit se stejnými volbami má i odhrnutí sněhu a připomínky ze zápisníku (i při příchodu).
 - `prehled` → `posyp.vyzvy` ukazuje stav výzev (`ceka`, `posypano`, `nesypat`, `propadlo`).
 - `posyp_zapsat`: `posyp` (posypáno), `nesypat` (není třeba – třeba sucho), `odhrnuti` (odhrnutý sníh).
 

@@ -149,6 +149,16 @@ a { color: var(--modra); }
 .tl.text { background: transparent; color: var(--text2); min-height: 40px; padding: 0 8px; }
 .tl.text:hover { background: transparent; color: var(--text); }
 .tlacitka { display: flex; gap: 8px; flex-wrap: wrap; }
+/* ⏰ Odložit – po ťuknutí volby doby */
+.odklad > .tl { width: 100%; }
+.odklad-volby { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.odklad-volby .odklad-popis { width: 100%; font-weight: 700; font-size: .9rem; color: var(--text2); }
+.odklad-volby .tl { flex: 1 1 0; min-width: 58px; min-height: 44px; padding: 0 8px; white-space: nowrap; }
+.karta.posyp .odklad { margin-top: 8px; }
+.karta.posyp .odklad .tl.posyp-pozdeji { margin-top: 0; }
+.karta.posyp .odklad-volby .tl { background: #fff7ed; color: #9a3412; box-shadow: inset 0 0 0 1.5px #fb923c; font-weight: 800; }
+.okno-odklad { display: flex; flex-direction: column; gap: 8px; }
+.okno-odklad .tl.text { min-height: 44px; }
 .tlacitka > .tl { flex: 1; padding: 0 12px; white-space: nowrap; }
 
 /* ---------- Štítky ---------- */

@@ -6,14 +6,17 @@
 // budoucí mráz (aby se za 2 hodiny nemělo zase razantně oteplovat), musí se sypat, když se přijde do práce a před
 // odchodem z práce. Upozorňovat toho, kdo je na směně.“ Pravidlo je v logika.js (pravidloPosypu), výzvy v databázi
 // (db/033): „po příchodu“ založí appka toho, kdo je v práci, „před odchodem“ se ozve při ťuknutí ODCHOD tomu, kdo
-// odchází poslední (posypPredOdchodem). Karta má „✓ Posypáno“, „⏰ Později“ (připomene se za 30 minut, v appce
-// i do telefonu) a „Není třeba sypat“ (kdo zkontroluje, že sypat není potřeba – suchý beton, sůl ještě drží).
+// odchází poslední (posypPredOdchodem). Karta má „✓ Posypáno“, „⏰ Odložit“ a „Není třeba sypat“ (kdo zkontroluje, že
+// sypat není potřeba – suchý beton, sůl ještě drží). Odložit (Michal 7. 12.: „Dej všude, ale chtělo by to víc možností
+// odkladu“) nabídne 15 min · 30 min · 1 h · 2 h · 4 h – všude: karta i hláška výzvy, posyp při sněžení, odhrnutí sněhu.
+// U výzvy odklad drží databáze (všem, připomene se v appce i do telefonu), u posypu a sněhu bez výzvy telefon.
 // Ťuknutí podepíše databáze (tabulka posyp, kdo a v kolik) a razítko uvidí všichni. Dokud nevisí výzva, výzvy
 // v telefonu posílá databáze jen tomu, kdo je v práci (posyp_pripominky).
 // Hlášky (vyskakovací okna) dostane jen ten, kdo je v práci (Michal 2. 12.): má teď směnu podle rozpisu, nebo je
 // píchnutý (běží mu docházka). V nočním klidu (Nastavení, výchozí 20–7 h) hláška nevyskočí ani nezavibruje;
 // karty svítí dál potichu. U sněhu je pohled z kamery ven (Michal 30. 11.: ať je sníh vidět).
-import { h, nahrad, panel, potvrd, toast } from '../ui.js';
+import { h, nahrad, panel, potvrd, toast, tlacitkoOdlozit } from '../ui.js';
+import { odloz, odlozeno as odlozenoVTelefonu } from '../odklady.js';
 import {
   pocasiZKamer, posyp, stavPosypu, jeOdhrnuti, jeNocniKlid, formatTeplota, formatCas, POSYP_PLATI_H, ODHRNUTI_PLATI_H,
   naSmene, probihajiciUsek, dnesISO, pridejDny, pravidloPosypu, popisPravidlaPosypu, vyzvaPosypu, odlozenoDo,
@@ -144,14 +147,26 @@ export function hlidaniPosypu(ctx, hlavicka) {
   const odkliknout = (p) => zapsat({ druh: 'posyp', duvod: p?.duvod || 'mrzne', teplota: teplotaZapisu(p?.teplota) }, 'Posypáno');
   const nesypat = (p) => zapsat({ druh: 'nesypat', duvod: p?.duvod || 'mrzne', teplota: teplotaZapisu(p?.teplota) }, 'Není třeba sypat');
   const odhrnout = () => zapsat({ druh: 'odhrnuti', duvod: 'snezi', teplota: teplotaZapisu(kamery?.teplota) }, 'Odhrnuto');
-  const pozdeji = async (slot) => {
+  const pozdeji = async (slot, minut = POSYP_ODLOZIT_MIN) => {
     try {
-      const v = await ctx.data.posypOdlozit(slot, POSYP_ODLOZIT_MIN);
+      const v = await ctx.data.posypOdlozit(slot, minut);
       if (dnes?.sloty) dnes.sloty[slot] = { ...(dnes.sloty[slot] || {}), ...v };
       toast(`Připomenu v ${formatCas(v.odlozeno_do)} – tady i do telefonu.`);
       prepocitej();
     } catch (e) { ctx.chyba(e); }
   };
+
+  // Posyp a sníh bez výzvy z databáze: odklad drží telefon a hláška se vrátí, až vyprší.
+  const klicOdkladu = (co) => `${co}:${dnesISO()}`;
+  const odlozenoMistne = (co) => odlozenoVTelefonu(ctx.ja?.id, klicOdkladu(co));
+  const odlozMistne = (co, minut, klicHlasky, znovuMs) => {
+    const az = odloz(ctx.ja?.id, klicOdkladu(co), minut);
+    try { localStorage.setItem(klicHlasky, String(az - znovuMs)); } catch { /* bez úložiště */ }
+    toast(`Připomenu v ${formatCas(az)}.`);
+    prepocitej();
+  };
+  const odlozPosyp = (p, minut) => odlozMistne('posyp', minut, klic(ctx, p?.duvod || 'mrzne'), ZNOVU_MS);
+  const odlozSnih = (minut) => odlozMistne('snih', minut, klicSnih(ctx), ZNOVU_SNIH_MS);
 
   const zrusit = async (x) => {
     const co = jeOdhrnuti(x) ? 'odhrnutí' : x.druh === 'nesypat' ? '„není třeba sypat“' : 'posyp';
@@ -175,21 +190,30 @@ export function hlidaniPosypu(ctx, hlavicka) {
       dnesni.map((x) => h('li', null, razitko(x)))) : null,
     muzeZrusit(zrusitCo) ? h('button', { class: 'tl text posyp-zrusit', onclick: () => zrusit(zrusitCo) }, 'Zrušit (omyl)') : null);
 
-  // Karta „je potřeba posypat“: ✓ Posypáno, ⏰ Později (jen u výzvy z mrazu) a Není třeba sypat.
+  // Karta „je potřeba posypat“: ✓ Posypáno, ⏰ Odložit a Není třeba sypat.
   const kartaVyzvy = ({ ikona, nadpis, popis, p, slot = null, vyzva = null, posledni = null, role = 'alert' }) => {
-    const odlozeno = odlozenoDo(vyzva);
+    const odlozeno = slot ? odlozenoDo(vyzva) : odlozenoMistne('posyp');
     return h('section', { class: 'karta posyp', role },
       h('div', { class: 'posyp-hlava' },
         h('div', { class: 'posyp-ikona', 'aria-hidden': 'true' }, ikona),
         h('div', { class: 'hlavni' }, h('h2', null, nadpis), h('p', { class: 'popis' }, popis))),
       h('button', { class: 'tl velke plne posyp-tl', onclick: () => odkliknout(p) }, '✓ Posypáno'),
-      slot ? h('button', { class: 'tl svetle plne posyp-pozdeji', onclick: () => pozdeji(slot) },
-        odlozeno ? `⏰ Ještě později (${POSYP_ODLOZIT_MIN} min)` : `⏰ Později (připomenu za ${POSYP_ODLOZIT_MIN} min)`) : null,
+      tlacitkoOdlozit((m) => (slot ? pozdeji(slot, m) : odlozPosyp(p, m)),
+        { popis: odlozeno ? '⏰ Odložit znovu' : '⏰ Odložit', trida: 'tl svetle plne posyp-pozdeji' }),
       h('button', { class: 'tl svetle plne posyp-ne', onclick: () => nesypat(p) }, 'Není třeba sypat'),
-      odlozeno ? h('p', { class: 'posyp-odlozeno' }, `⏰ Odloženo do ${formatCas(odlozeno)}${vyzva.odlozil ? ` (${kdo(vyzva.odlozil)})` : ''} – pak se připomene znovu.`) : null,
+      odlozeno ? h('p', { class: 'posyp-odlozeno' }, `⏰ Odloženo do ${formatCas(odlozeno)}${vyzva?.odlozil ? ` (${kdo(vyzva.odlozil)})` : ''} – pak se připomene znovu.`) : null,
       h('p', { class: 'posyp-posledni' }, posledni ? naposledy(posledni)
         : 'Ťukni, až bude posypáno – ostatní uvidí kdo a v kolik. Když sypat není potřeba, ťukni „Není třeba sypat“.'));
   };
+
+  // Odklad v telefonu vyprší → překreslit (karta zase naléhavá, vyskočí hláška).
+  let casovacTelefonu = null;
+  function naplanujOdkladVTelefonu() {
+    clearTimeout(casovacTelefonu);
+    const az = [odlozenoMistne('posyp'), odlozenoMistne('snih')].filter(Boolean).sort((a, b) => a - b)[0];
+    if (!az) return;
+    casovacTelefonu = setTimeout(() => { if (misto.isConnected) prepocitej(); }, Math.min(az - Date.now() + 3000, 2 ** 31 - 1));
+  }
 
   function naplanujOdklad(vyzva) {
     clearTimeout(casovac);
@@ -254,6 +278,8 @@ export function hlidaniPosypu(ctx, hlavicka) {
             h('p', { class: 'popis' }, `${procSnih(kamery)} ${CO_ODHRNOUT}`))),
         pohledVen(),
         h('button', { class: 'tl velke plne posyp-tl', onclick: odhrnout }, '✓ Odhrnuto'),
+        tlacitkoOdlozit((m) => odlozSnih(m), { popis: odlozenoMistne('snih') ? '⏰ Odložit znovu' : '⏰ Odložit', trida: 'tl svetle plne posyp-pozdeji' }),
+        odlozenoMistne('snih') ? h('p', { class: 'posyp-odlozeno' }, `⏰ Odloženo do ${formatCas(odlozenoMistne('snih'))} – pak se připomene znovu.`) : null,
         h('p', { class: 'posyp-posledni' }, sn.posledni ? `Naposledy odhrnuto: ${razitko(sn.posledni)}` : 'Ťukni, až bude odhrnuto – ostatní uvidí kdo a v kolik.'));
     }
 
@@ -313,20 +339,21 @@ export function hlidaniPosypu(ctx, hlavicka) {
     }
     nahrad(misto, kartaSnihu, kartaPosypu);
     naplanujOdklad(ceka?.vyzva);
+    naplanujOdkladVTelefonu();
 
     // Hláška: napřed sníh, posyp až po odhrnutí. Mezitím mohl už někdo ťuknout – pak nevyskočí.
     // Jen tomu, kdo je v práci (směna podle rozpisu, nebo píchnutý).
-    const hlasitSnih = snezi && !odhrnuto;
+    const hlasitSnih = snezi && !odhrnuto && !odlozenoMistne('snih');
     const hlasitVyzvu = ceka && !odlozenoDo(ceka.vyzva) && !(snezi && !odhrnuto);
-    const hlasitPosypSnehu = !ceka && potreba6h && (!snezi || odhrnuto) && !s.hotovo;
+    const hlasitPosypSnehu = !ceka && potreba6h && (!snezi || odhrnuto) && !s.hotovo && !odlozenoMistne('posyp');
     if (!hlasitSnih && !hlasitVyzvu && !hlasitPosypSnehu) return;
     kdyzNaObrazovce(misto, async () => {
       if (!await overVPraci()) return;
-      if (hlasitSnih) upozorniSnih(ctx, kamery, odhrnout);
+      if (hlasitSnih) upozorniSnih(ctx, kamery, odhrnout, odlozSnih);
       else if (hlasitVyzvu) {
         upozorniVyzvu(ctx, { slot: ceka.slot, vyzva: ceka.vyzva, pravidlo, den: dnes?.den || dnesISO() },
-          { posypano: () => odkliknout(p || { duvod: 'mrzne', teplota: ceka.vyzva?.teplota }), nesypat: () => nesypat(p || { duvod: 'mrzne' }), pozdeji: () => pozdeji(ceka.slot) });
-      } else if (hlasitPosypSnehu) upozorni(ctx, p, () => odkliknout(p), () => nesypat(p));
+          { posypano: () => odkliknout(p || { duvod: 'mrzne', teplota: ceka.vyzva?.teplota }), nesypat: () => nesypat(p || { duvod: 'mrzne' }), pozdeji: (m) => pozdeji(ceka.slot, m) });
+      } else if (hlasitPosypSnehu) upozorni(ctx, p, () => odkliknout(p), () => nesypat(p), (m) => odlozPosyp(p, m));
     });
   }
 
@@ -392,35 +419,38 @@ function smiHlasit(ctx, k, znovuMs) {
   return true;
 }
 
-async function upozorniSnih(ctx, kamery, odhrnout) {
+async function upozorniSnih(ctx, kamery, odhrnout, odlozit) {
   if (!smiHlasit(ctx, klicSnih(ctx), ZNOVU_SNIH_MS)) return;
   const akce = await panel({
     titulek: '🌨️ Padá sníh – musí se odhrnout',
     podtitulek: `${procSnih(kamery)} ${CO_ODHRNOUT} Pak ťukni „Odhrnuto“ – ostatní uvidí, že je hotovo.`,
-    obsah: (zavrit) => h('div', null,
+    obsah: (zavrit) => h('div', { class: 'okno-odklad' },
       pohledVen(),
-      h('div', { class: 'tlacitka' },
-        h('button', { class: 'tl svetle velke', onclick: () => zavrit(null) }, 'Později'),
-        h('button', { class: 'tl velke posyp-tl', onclick: () => zavrit('odhrnuto') }, '✓ Odhrnuto'))),
+      h('button', { class: 'tl velke plne posyp-tl', onclick: () => zavrit('odhrnuto') }, '✓ Odhrnuto'),
+      tlacitkoOdlozit((m) => zavrit({ odlozit: m }))),
   });
   if (akce === 'odhrnuto') await odhrnout();
+  else if (akce?.odlozit) odlozit(akce.odlozit);
 }
 
+/** Tři tlačítka hlášky posypu: ✓ Posypáno, ⏰ Odložit (volba doby), Není třeba sypat. */
+const tlacitkaPosypu = (zavrit) => h('div', { class: 'okno-odklad' },
+  h('button', { class: 'tl velke plne posyp-tl', onclick: () => zavrit('posypano') }, '✓ Posypáno'),
+  tlacitkoOdlozit((m) => zavrit({ odlozit: m })),
+  h('button', { class: 'tl svetle velke plne', onclick: () => zavrit('nesypat') }, 'Není třeba sypat'));
+
 // Posyp při sněžení (po odhrnutí), bez výzev i při mrazu: hláška nejvýš jednou za 6 hodin.
-async function upozorni(ctx, p, odkliknout, nesypat) {
+async function upozorni(ctx, p, odkliknout, nesypat, odlozit) {
   if (!smiHlasit(ctx, klic(ctx, p.duvod), ZNOVU_MS)) return;
   const akce = await panel({
     titulek: p.duvod === 'snezi' ? '🌨️ Sněží – je potřeba posypat' : '🧊 Mrzne – je potřeba posypat',
     podtitulek: `${p.duvod === 'snezi' ? procSnehu(p) : procMrazu(p.pravidlo)} Posyp, ať nikdo neuklouzne. Pak ťukni „Posypáno“ – ostatní uvidí, že je hotovo. `
       + 'Když sypat není potřeba, ťukni „Není třeba sypat“.',
-    obsah: (zavrit) => h('div', null,
-      h('div', { class: 'tlacitka' },
-        h('button', { class: 'tl svetle velke', onclick: () => zavrit(null) }, 'Později'),
-        h('button', { class: 'tl velke posyp-tl', onclick: () => zavrit('posypano') }, '✓ Posypáno')),
-      h('button', { class: 'tl text plne posyp-ne', onclick: () => zavrit('nesypat') }, 'Není třeba sypat')),
+    obsah: tlacitkaPosypu,
   });
   if (akce === 'posypano') await odkliknout();
   else if (akce === 'nesypat') await nesypat();
+  else if (akce?.odlozit) odlozit(akce.odlozit);
 }
 
 // Výzva z mrazu (po příchodu / před odchodem): hláška jednou na výzvu a na každý odklad.
@@ -429,13 +459,9 @@ async function upozorniVyzvu(ctx, { slot, vyzva, pravidlo, den }, { posypano, ne
   const akce = await panel({
     titulek: `🧂 Posyp ${KDY[slot]}`,
     podtitulek: `${procMrazu(pravidlo, vyzva)} Sype se dvakrát denně – po příchodu a před odchodem. Pak ťukni „Posypáno“ – ostatní uvidí, že je hotovo.`,
-    obsah: (zavrit) => h('div', null,
-      h('div', { class: 'tlacitka' },
-        h('button', { class: 'tl svetle velke', onclick: () => zavrit('pozdeji') }, `⏰ Později (${POSYP_ODLOZIT_MIN} min)`),
-        h('button', { class: 'tl velke posyp-tl', onclick: () => zavrit('posypano') }, '✓ Posypáno')),
-      h('button', { class: 'tl text plne posyp-ne', onclick: () => zavrit('nesypat') }, 'Není třeba sypat')),
+    obsah: tlacitkaPosypu,
   });
   if (akce === 'posypano') await posypano();
   else if (akce === 'nesypat') await nesypat();
-  else if (akce === 'pozdeji') await pozdeji();
+  else if (akce?.odlozit) await pozdeji(akce.odlozit);
 }

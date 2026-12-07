@@ -213,7 +213,8 @@ pravidlo počítá appka z `pocasi.json` (`logika.js` → `pravidloPosypu`): sta
 (bez měření předpověď na teď) a podle předpovědi ALADIN se v příštích 2 hodinách neoteplí nad nulu. Pak appka toho,
 kdo je v práci, po prvním příchodu dne založí výzvu „po příchodu“ (do 3 hodin od příchodu) a tomu, kdo odchází
 poslední, se při ťuknutí ODCHOD ozve „Než odejdeš: posyp“ (✓ Posypáno – odcházím / Není třeba sypat / Zpět). Karta
-na úvodu má ✓ Posypáno, ⏰ Později (30 minut – databáze to připomene i do telefonu) a Není třeba sypat; posyp do
+na úvodu má ✓ Posypáno, ⏰ Odložit (15 min · 30 min · 1 h · 2 h · 4 h – databáze to připomene i do telefonu) a Není třeba sypat;
+stejné ⏰ Odložit mají hlášky, odhrnutí sněhu a připomínky ze zápisníku (odklad bez výzvy v databázi drží telefon, `js/odklady.js`); posyp do
 2 hodin předtím výzvu vyřídí hned. Oznámení do telefonu (`posyp_pripominky`, pg_cron po 5 minutách, přes server webu
 1.42 – událost `posyp_vyzva`) dostane jen ten, kdo je v práci (běží mu docházka, nebo má podle rozpisu směnu):
 10 minut po vzniku výzvy, pak po 30 minutách (nejvýš 6×), po odkladu hned; v nočním klidu nic. Při sněžení zůstává

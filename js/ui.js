@@ -205,6 +205,27 @@ export async function zmensiObrazek(soubor, max = 1600, kvalita = 0.8) {
   }
 }
 
+/**
+ * ⏰ Odložit (Michal 7. 12.: „Dej všude Odložit, ale chtělo by to víc možností odkladu“): tlačítko, které se po ťuknutí
+ * rozbalí na volby 15 min · 30 min · 1 h · 2 h · 4 h. poVyberu(minut) se zavolá s vybranou dobou.
+ */
+export function tlacitkoOdlozit(poVyberu, { popis = '⏰ Odložit', trida = 'tl svetle velke', moznosti = [15, 30, 60, 120, 240] } = {}) {
+  const text = (m) => (m < 60 ? `${m} min` : `${m / 60} h`);
+  const uzel = h('div', { class: 'odklad' });
+  const tlacitko = h('button', {
+    type: 'button', class: trida, 'aria-expanded': 'false',
+    onclick: () => {
+      const volby = h('div', { class: 'odklad-volby', role: 'group', 'aria-label': 'Odložit o' },
+        h('span', { class: 'odklad-popis' }, '⏰ Odložit o'),
+        moznosti.map((m) => h('button', { type: 'button', class: 'tl svetle', onclick: () => poVyberu(m) }, text(m))));
+      uzel.replaceChildren(volby);
+      volby.querySelector('button')?.focus();
+    },
+  }, popis);
+  uzel.append(tlacitko);
+  return uzel;
+}
+
 export function prazdne(ikonaText, text) {
   return h('div', { class: 'prazdne' }, h('span', { class: 'ikona' }, ikonaText), text);
 }

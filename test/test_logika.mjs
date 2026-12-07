@@ -911,5 +911,20 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('skrytý návod', navodZKonceptu({ ...konceptNavodu(ulozeny), aktivni: false }, ulozeny).navod.aktivni, false);
 }
 
+// ---------- Odložit ----------
+{
+  const { MOZNOSTI_ODKLADU, dobaOdkladu, pridejOdklad, platnyOdklad, splatneOdklady, uklidOdklady } = await import('../js/logika.js');
+  over('možnosti odkladu slovy', MOZNOSTI_ODKLADU.map(dobaOdkladu), ['15 min', '30 min', '1 h', '2 h', '4 h']);
+  const t = Date.UTC(2026, 11, 7, 18, 0);
+  let m = pridejOdklad({ 'stary': t - 25 * 3600e3, 'vcera': t - 3600e3 }, 'posyp:2026-12-07', 30, t);
+  over('odklad o 30 min, starší než den pryč', m, { vcera: t - 3600e3, 'posyp:2026-12-07': t + 30 * 60e3 });
+  over('platný odklad', [platnyOdklad(m, 'posyp:2026-12-07', t), platnyOdklad(m, 'posyp:2026-12-07', t + 31 * 60e3), platnyOdklad(m, 'nic', t)], [t + 30 * 60e3, null, null]);
+  m = { 'zapisnik:a': t - 60e3, 'zapisnik:b': t - 120e3, 'prichod:c': t - 30e3, 'zapisnik:budouci': t + 60e3, 'zapisnik:stary': t - 7 * 3600e3 };
+  over('splatné odklady: nejstarší první, budoucí a staré ne', splatneOdklady(m, 'zapisnik:', t), ['zapisnik:b', 'zapisnik:a']);
+  over('splatné s jinou předponou', splatneOdklady(m, 'prichod:', t), ['prichod:c']);
+  over('nesmyslný odklad = 30 min, nejvýš den', [pridejOdklad({}, 'x', 'abc', t).x - t, pridejOdklad({}, 'x', 99999, t).x - t], [30 * 60e3, 24 * 3600e3]);
+  over('úklid', uklidOdklady({ a: t - 2 * 86400e3, b: t }, t), { b: t });
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

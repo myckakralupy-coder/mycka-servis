@@ -3,7 +3,8 @@
 // nebo ji vidí vybraní lidé, nebo všichni. Psát, upravovat a mazat smí jen autor; úkol, který mi někdo ukázal, smím
 // odškrtnout. Připomínku v nastavený čas pošle databáze přes server webu jako oznámení do telefonu všem, kdo položku
 // vidí (db/020, server 1.31); otevřená appka ji navíc ukáže oknem.
-import { h, panel, potvrd, toast, prazdne, vyber } from '../ui.js';
+import { h, panel, potvrd, toast, prazdne, vyber, tlacitkoOdlozit } from '../ui.js';
+import { odloz, splatne, zrusOdklad } from '../odklady.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes,
   pripominkyPriPrichodu, rozdelZapis, slozZapis, formatDatum, formatCas, okamzikVPraze, dnesISO, casPole } from '../logika.js';
@@ -409,13 +410,26 @@ export async function zkontrolujPripominky(ctx, { hned = false } = {}) {
     const polozky = await ctx.data.zapisnik();
     const ukazane = nactiUkazane(ctx.ja.id);
     const k = pripominkyKUkazani(polozky, ctx.ja.id, ukazane);
-    if (!k.length) return;
+    // odložené jen v tomhle telefonu (připomínka od jiného, při příchodu), kterým odklad právě vypršel
+    const odlozene = [...splatne(ctx.ja.id, 'zapisnik:'), ...splatne(ctx.ja.id, 'prichod:')].map((co) => {
+      const [druh, id] = co.split(':');
+      const z = polozky.find((x) => x.id === id);
+      if (!z || z.hotovo) { zrusOdklad(ctx.ja.id, co); return null; }
+      return { z, co, druh };
+    }).filter(Boolean);
+    if (!k.length && !odlozene.length) return;
     await new Promise((r) => setTimeout(r, 600));
     if (document.querySelector('.zaclona')) { posledni = 0; return; }   // otevřený panel nepřebíjíme
-    k.forEach((z) => ukazane.add(klicPripominky(z)));
-    ulozUkazane(ctx.ja.id, ukazane);
     try { navigator.vibrate?.([200, 100, 200]); } catch { /* bez vibrací */ }
-    await ukazPripominku(ctx, k[0], k.length - 1);
+    if (k.length) {
+      k.forEach((z) => ukazane.add(klicPripominky(z)));
+      ulozUkazane(ctx.ja.id, ukazane);
+      await ukazPripominku(ctx, k[0], k.length - 1 + odlozene.length);
+    } else {
+      const o = odlozene[0];
+      zrusOdklad(ctx.ja.id, o.co);
+      await ukazPripominku(ctx, o.z, odlozene.length - 1, { zOdkladu: o.druh });
+    }
   } catch {
     /* bez signálu – zkusí se příště */
   } finally {
@@ -423,18 +437,25 @@ export async function zkontrolujPripominky(ctx, { hned = false } = {}) {
   }
 }
 
-async function ukazPripominku(ctx, z, dalsich) {
+/**
+ * Okno připomínky: ✓ Hotovo (úkol), ⏰ Odložit (Michal 7. 12.: „Dej všude, ale chtělo by to víc možností odkladu“ –
+ * 15 min až 4 h). Vlastní připomínku odklad přesune v databázi (přijde i do telefonu), cizí a připomínku při příchodu
+ * odloží jen v tomhle telefonu. zOdkladu = 'zapisnik' | 'prichod', když se ukazuje odložená.
+ */
+async function ukazPripominku(ctx, z, dalsich, { zOdkladu = null } = {}) {
   const moje = jeMoje(ctx, z);
+  const doDatabaze = moje && z.pripomenout && zOdkladu !== 'prichod';
   const akce = await panel({
-    titulek: `⏰ ${prvniRadek(z.text)}`,
-    podtitulek: [sdilena(z) || !moje ? textOtisku(ctx, z) : null, `⏰ ${textPripominky(z.pripomenout)}`,
+    titulek: `${zOdkladu === 'prichod' ? '📍' : '⏰'} ${prvniRadek(z.text)}`,
+    podtitulek: [sdilena(z) || !moje ? textOtisku(ctx, z) : null,
+      zOdkladu === 'prichod' ? '⏰ Odložená připomínka z příchodu' : zOdkladu ? '⏰ Odložená připomínka' : `⏰ ${textPripominky(z.pripomenout)}`,
       dalsich ? `a ${dalsich} ${dalsich === 1 ? 'další připomínka' : dalsich < 5 ? 'další připomínky' : 'dalších připomínek'}` : null]
       .filter(Boolean).join(' · '),
     obsah: (zavrit) => h('div', { class: 'pripominka-okno' },
       zbytekTextu(z.text) ? h('p', { class: 'zapis-cely' }, zbytekTextu(z.text)) : null,
-      h('div', { class: 'tlacitka' },
-        z.ukol ? h('button', { class: 'tl velke zelene', type: 'button', onclick: () => zavrit('hotovo') }, '✓ Hotovo') : null,
-        moje ? h('button', { class: 'tl svetle velke', type: 'button', onclick: () => zavrit('odlozit') }, 'Za hodinu znovu') : null),
+      h('div', { class: 'okno-odklad' },
+        z.ukol ? h('button', { class: 'tl velke zelene plne', type: 'button', onclick: () => zavrit('hotovo') }, '✓ Hotovo') : null,
+        tlacitkoOdlozit((m) => zavrit({ odlozit: m }))),
       h('div', { class: 'tlacitka', style: { marginTop: '6px' } },
         h('button', { class: 'tl text', type: 'button', onclick: () => zavrit('otevrit') }, 'Otevřít zápisník'),
         h('button', { class: 'tl text', type: 'button', onclick: () => zavrit(null) }, 'Zavřít'))),
@@ -443,10 +464,14 @@ async function ukazPripominku(ctx, z, dalsich) {
     if (akce === 'hotovo') {
       await ctx.data.zapisnikHotovo(z.id, true);
       toast('✓ Hotovo');
-    } else if (akce === 'odlozit') {
-      await ctx.data.ulozZapisnik({ ...z, pripomenout: new Date(Date.now() + 3600e3).toISOString() });
-      toast('Připomenu za hodinu.');
+    } else if (akce?.odlozit) {
+      const az = Date.now() + akce.odlozit * 60e3;
+      if (doDatabaze) await ctx.data.ulozZapisnik({ ...z, pripomenout: new Date(az).toISOString() });
+      else odloz(ctx.ja.id, `${zOdkladu === 'prichod' ? 'prichod' : 'zapisnik'}:${z.id}`, akce.odlozit);
+      toast(`Připomenu v ${formatCas(az)}.`);
     }
+    // odložená připomínka z příchodu: teď ji viděl – příště už nevyskočí (když ji neodložil znovu)
+    if (zOdkladu === 'prichod' && !akce?.odlozit) await ctx.data.zapisnikPrichodVideno([z.id]).catch(() => {});
   } catch (e) {
     toast(e.message || 'Nepodařilo se.', 'chyba');
   }
@@ -495,7 +520,10 @@ export async function pripominkyPoPrichodu(ctx) {
   }
 }
 
-/** Položka v okně při příchodu: nadpis, podrobnosti, kdo ji zadal; úkol jde rovnou odškrtnout. */
+/**
+ * Položka v okně při příchodu: nadpis, podrobnosti, kdo ji zadal; úkol jde rovnou odškrtnout, odložit (v tomhle
+ * telefonu o 15 min až 4 h – pak vyskočí znovu) nebo nechat na příští příchod.
+ */
 function polozkaPriPrichodu(ctx, z, priste, poZmene) {
   const zbytek = zbytekTextu(z.text);
   const li = h('li', { class: 'prichod-polozka' });
@@ -512,17 +540,26 @@ function polozkaPriPrichodu(ctx, z, priste, poZmene) {
       li.classList.add('hotovy');
       hotovo.textContent = '✓ Hotovo';
       znovu.hidden = true;
+      odlozit.hidden = true;
       priste.delete(z.id);
+      zrusOdklad(ctx.ja.id, `prichod:${z.id}`);
       poZmene();
     } catch (e) {
       hotovo.disabled = false;
       toast(e.message || 'Nepodařilo se.', 'chyba');
     }
   } }, '✓ Hotovo') : null;
+  const odlozit = tlacitkoOdlozit((m) => {
+    const az = odloz(ctx.ja.id, `prichod:${z.id}`, m);
+    priste.add(z.id);   // zatím nevyřízená – „viděl“ se zapíše, až vyskočí znovu
+    znovu.hidden = true;
+    odlozit.replaceChildren(h('p', { class: 'tlumene' }, `⏰ Připomenu v ${formatCas(az)}.`));
+  }, { trida: 'tl svetle' });
   li.append(...[
     h('b', null, prvniRadek(z.text)),
     zbytek ? h('p', { class: 'zapis-cely' }, zbytek) : null,
     otisk(ctx, z),
-    h('div', { class: 'tlacitka' }, hotovo, znovu)].filter(Boolean));
+    h('div', { class: 'tlacitka' }, hotovo, znovu),
+    odlozit].filter(Boolean));
   return li;
 }

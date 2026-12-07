@@ -2916,3 +2916,30 @@ export function fotkyKeSmazani(stary, novy, ostatni = []) {
   const zustane = new Set([...idFotekNavodu(novy), ...ostatni.filter((n) => n.id !== stary?.id).flatMap(idFotekNavodu)]);
   return [...new Set(idFotekNavodu(stary))].filter((id) => !zustane.has(id));
 }
+
+// ---------- Odložit (Michal 7. 12. 2026: „Dej všude Odložit, ale chtělo by to víc možností odkladu“) ----------
+// Na kolik minut jde odložit posyp, sníh a připomínky. Odklady, které nejdou do databáze (připomínka od někoho
+// jiného, při příchodu, posyp a sníh bez výzvy), drží telefon: mapa { co: do kdy (ms) } – viz js/odklady.js.
+export const MOZNOSTI_ODKLADU = [15, 30, 60, 120, 240];
+export const dobaOdkladu = (minut) => (minut < 60 ? `${minut} min` : `${minut / 60} h`);
+const ODKLAD_UKLID_MS = 24 * 3600e3;
+
+/** Mapa odkladů s novým odkladem (staré nad den pryč). Vrací novou mapu. */
+export function pridejOdklad(mapa, co, minut, ted = Date.now()) {
+  const m = Math.max(1, Math.min(24 * 60, Number(minut) || 30));
+  return { ...uklidOdklady(mapa, ted), [co]: ted + m * 60e3 };
+}
+/** Do kdy je odloženo (ms), nebo null, když odklad není nebo už vypršel. */
+export function platnyOdklad(mapa, co, ted = Date.now()) {
+  const d = Number(mapa?.[co]);
+  return Number.isFinite(d) && d > ted ? d : null;
+}
+/** Odklady s předponou, kterým čas právě vypršel (ne víc než před `stari` ms) – co připomenout. Nejstarší první. */
+export function splatneOdklady(mapa, predpona, ted = Date.now(), stari = 6 * 3600e3) {
+  return Object.entries(mapa || {}).filter(([co, d]) => co.startsWith(predpona) && Number(d) <= ted && Number(d) > ted - stari)
+    .sort((a, b) => a[1] - b[1]).map(([co]) => co);
+}
+/** Bez odkladů starších než den. */
+export function uklidOdklady(mapa, ted = Date.now()) {
+  return Object.fromEntries(Object.entries(mapa || {}).filter(([, d]) => Number(d) > ted - ODKLAD_UKLID_MS));
+}
