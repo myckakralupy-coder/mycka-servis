@@ -158,6 +158,28 @@ over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.include
   over('fronta zápisníku prázdná', d.fronta.pocet(), 0);
 }
 
+// 8b2) Připomínka při příchodu bez signálu (Michal 7. 12.): „vyskočilo“ je v telefonu hned, na server odejde po signálu.
+{
+  tabulky.zapisnik = [{ id: 'zp9', osoba_id: 'kolega', text: 'Zkontrolovat sůl', ukol: true, viditelnost: 'vsichni', komu: [], hotovo: null,
+    pripomenout: null, pri_prichodu: true, prichod_videli: [], vytvoreno: '2026-12-07T08:00:00Z', upraveno: '2026-12-07T08:00:00Z' }];
+  signal = true;
+  await d.zapisnik();
+  signal = false;
+  const r = await d.zapisnikPrichodVideno(['zp9', 'zp9']);
+  over('„vyskočilo“ bez signálu čeká ve frontě', r, { vFronte: true });
+  over('v telefonu hned vyskočilo mně', (await d.zapisnik()).find((x) => x.id === 'zp9')?.prichod_videli, [JA]);
+  const nova = await d.ulozZapisnik({ text: 'Vzít klíče\nod kompresoru', viditelnost: 'ja', pri_prichodu: true });
+  over('nový zápis s připomínkou při příchodu je hned vidět', (await d.zapisnik()).filter((x) => x.pri_prichodu).map((x) => [x.text, x.prichod_videli]).sort(),
+    [['Vzít klíče\nod kompresoru', []], ['Zkontrolovat sůl', [JA]]]);
+  over('nový zápis čeká ve frontě', nova, { vFronte: true });
+  signal = true;
+  prijato.length = 0;
+  await d.fronta.odesli();
+  over('po signálu: „vyskočilo“ přes funkci, nový zápis do tabulky', prijato, ['POST /rest/v1/rpc/zapisnik_prichod_videno', 'POST /rest/v1/zapisnik']);
+  over('zápis nese připomínku při příchodu', tabulky.zapisnik.find((x) => x.text === 'Vzít klíče\nod kompresoru')?.pri_prichodu, true);
+  over('fronta prázdná', d.fronta.pocet(), 0);
+}
+
 // 8c) Odklad úkonu bez signálu: hned se přičte k poslednímu úkonu, po signálu odejde do tabulky odklad.
 {
   signal = true;

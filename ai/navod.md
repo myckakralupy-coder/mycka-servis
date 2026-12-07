@@ -101,7 +101,9 @@ Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje
 - Hodiny: `dochazka` vrátí součet hodin po lidech za období (výchozí od začátku měsíce).
 
 ### Zápisník (`zapisnik`)
-- Poznámky a úkoly týmu. `zapisnik_pridat` s `pripomenout` pošle v ten čas upozornění do telefonu.
+- Poznámky a úkoly týmu. První řádek textu je nadpis, pod ním podrobnosti.
+- `zapisnik_pridat` s `pripomenout` pošle v ten čas upozornění do telefonu. S `pri_prichodu: true` vyskočí v appce,
+  až si člověk ťukne PŘÍCHOD (každému, kdo zápis vidí, jednou) – buď čas, nebo příchod, ne obojí.
   Výchozí vidí všichni; `jen_pro_me` = jen správce.
 
 ### Nákupy a sklad
@@ -143,6 +145,7 @@ Přesné parametry má každý nástroj ve svém popisu (schéma). Výsledek je 
 - **„Kolegyně zapomněla ťuknout odchod, odešla v 16:30.“** → `dochazka` (najdi její otevřený úsek) → `dochazka_upravit`
   (id, do "16:30", duvod "zapomněla ťuknout odchod").
 - **„Připomeň mi zítra v 8 objednat sůl.“** → `zapisnik_pridat` (text, pripomenout zítra 08:00), případně `pridat_nakup`.
+- **„Až přijde někdo do práce, ať zkontroluje sůl ve změkčovači.“** → `zapisnik_pridat` (text, pri_prichodu true).
 - **„Svítí něco na panelu?“** → `panel` (chyby a čas poslední kontroly); když je kontrola stará, nabídni `robot` kontrola.
 - **„Kolik hodin kdo odpracoval?“** → `dochazka` (od 1. dne měsíce) → tabulka jméno – hodiny.
 - **„Komu volat, když teče voda?“** → `kontakty` (hledat "voda" / havárie).

@@ -39,7 +39,10 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `034_ai.sql` (AI konektor: přístupy `ai_pristup` s otiskem klíče, záznam volání `ai_zaznam`, nástroje `ai_n_*`
   a vstup `ai(klíč, nástroj, vstup)` jen pro funkci `ai`),
   `035_galerie_panelu.sql` (galerie panelu `galerie_panelu`, úklid fotek robota `robot_galerie_uklid`, interval
-  kontroly `robot_kontrola_interval`, fotka přehledu z každé kontroly)
+  kontroly `robot_kontrola_interval`, fotka přehledu z každé kontroly),
+  `036_zapisnik_prichod.sql` (zápisník: připomínka „📍 Při příchodu do práce“ – po ťuknutí PŘÍCHOD vyskočí v appce
+  každému, kdo položku vidí, jednou; komu už vyskočila, drží `prichod_videli` a zapisuje jen `zapisnik_prichod_videno`;
+  umí ji i AI konektor `zapisnik_pridat`)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -93,6 +96,12 @@ Správce má Docházka → Všichni (`#/dochazka/vsichni`): výplaty všech (min
 jedním ťuknutím za celé období – úseky i zálohy), zálohy, které si lidi zapsali, docházku všech po dnech za libovolný
 měsíc (filtr na člověka, ťuknutím na úsek oprava nebo smazání, přidání úseku komukoli, součty za měsíc, chybějící
 odchody a dny nad denním limitem). U každého člověka jsou všechna výplatní období i starší („Starší období“).
+
+Po ťuknutí PŘÍCHOD vyskočí okno se zápisníkem „📍 Při příchodu do práce“ (Michal 7. 12.: „Když si píchnu, vyskočí to
+na mě.“): úkoly a poznámky, které ten člověk vidí, nejsou hotové a ještě mu nevyskočily. Úkol jde v okně rovnou
+odškrtnout, „Připomenout i příště“ ho nechá na další příchod; ostatní se zapamatují v databázi (`db/036`), takže na
+jiném telefonu znovu nevyskočí. Bez signálu se vezme kopie v telefonu. V zápisníku je nadpis (první řádek) a podrobnosti
+pod ním ve dvou polích jednoho rámečku.
 
 ## Bot tržeb
 

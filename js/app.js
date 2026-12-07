@@ -13,7 +13,7 @@ import { obrazovkaSprava } from './obrazovky/sprava.js';
 import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky/hlaseni.js';
 import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
 import { zkontrolujZmenyDochazky, priZmenePoctuZmen, pocetZmenDochazky } from './obrazovky/zmeny_dochazky.js';
-import { obrazovkaZapisnik, zkontrolujPripominky } from './obrazovky/zapisnik.js';
+import { obrazovkaZapisnik, zkontrolujPripominky, pripominkyPoPrichodu } from './obrazovky/zapisnik.js';
 // Hlášení zákazníků, po nich upozornění z webu (nové firmy, členové Klubu), správci opravy docházky
 // (Michal 2. 12.) a připomínky ze zápisníku (3. 12.) – nikdy dvě okna přes sebe.
 const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby)
@@ -269,6 +269,8 @@ document.addEventListener('visibilitychange', () => {
 });
 // Nová hlášení od zákazníků: každou minutu, dokud je aplikace otevřená.
 setInterval(() => { if (document.visibilityState === 'visible' && data.ja) zkontrolujHlaseni(ctx); }, 60 * 1000);
+// Zápisník „📍 Při příchodu do práce“ (Michal 7. 12.): po ťuknutí PŘÍCHOD vyskočí, co si kdo nechal připomenout.
+window.addEventListener('mycka:dochazka', (e) => { if (e.detail?.akce === 'prichod') pripominkyPoPrichodu(ctx); });
 
 (async () => {
   koren.replaceChildren(h('div', { class: 'nacitani' }, 'Načítám…'));

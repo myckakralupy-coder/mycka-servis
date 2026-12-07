@@ -11,6 +11,7 @@ import { trendTeploty } from '../js/logika.js';
 import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../js/logika.js';
 import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
+import { pripominkyPriPrichodu, rozdelZapis, slozZapis } from '../js/logika.js';
 
 let chyb = 0;
 let ok = 0;
@@ -623,6 +624,31 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('starší než 6 hodin ne', pripominkyKUkazani([{ ...p[2], pripomenout: '2026-12-03T04:00:00Z' }], 'a', new Set(), ted).length, 0);
   over('cizí soukromá ne', pripominkyKUkazani([{ ...p[2], osoba_id: 'b', viditelnost: 'ja' }], 'a', new Set(), ted).length, 0);
   over('na úvod: dnešní připomínky a nový úkol od kolegy', zapisnikNaDnes(p, 'a', ted).map((z) => z.id), ['3', '2', '7']);
+
+  // připomínky při příchodu do práce (Michal 7. 12.): co vidím, není hotové a ještě mi nevyskočilo; od nejstaršího
+  const q = [
+    { id: 'p1', osoba_id: 'a', ukol: true, hotovo: null, pri_prichodu: true, prichod_videli: [], viditelnost: 'ja', vytvoreno: '2026-12-05T08:00:00Z' },
+    { id: 'p2', osoba_id: 'b', ukol: false, hotovo: null, pri_prichodu: true, prichod_videli: ['b'], viditelnost: 'vsichni', vytvoreno: '2026-12-04T08:00:00Z' },
+    { id: 'p3', osoba_id: 'b', ukol: true, hotovo: null, pri_prichodu: true, prichod_videli: ['a'], viditelnost: 'vsichni', vytvoreno: '2026-12-03T08:00:00Z' },
+    { id: 'p4', osoba_id: 'b', ukol: true, hotovo: '2026-12-06T08:00:00Z', pri_prichodu: true, prichod_videli: [], viditelnost: 'vsichni', vytvoreno: '2026-12-02T08:00:00Z' },
+    { id: 'p5', osoba_id: 'b', ukol: true, hotovo: null, pri_prichodu: true, viditelnost: 'ja', vytvoreno: '2026-12-01T08:00:00Z' },
+    { id: 'p6', osoba_id: 'c', ukol: true, hotovo: null, pri_prichodu: true, viditelnost: 'vybrani', komu: ['a'], vytvoreno: '2026-12-06T08:00:00Z' },
+    { id: 'p7', osoba_id: 'a', ukol: true, hotovo: null, pri_prichodu: false, pripomenout: '2026-12-03T11:00:00Z', viditelnost: 'ja', vytvoreno: '2026-11-01T08:00:00Z' },
+  ];
+  over('při příchodu: moje i sdílené, bez hotových, už viděných a cizích soukromých', pripominkyPriPrichodu(q, 'a').map((z) => z.id), ['p2', 'p1', 'p6']);
+  over('při příchodu: kolega vidí jen svoje nevyskočené', pripominkyPriPrichodu(q, 'b').map((z) => z.id), ['p5', 'p3']);
+  over('při příchodu: bez seznamu nic', pripominkyPriPrichodu(null, 'a'), []);
+
+  // první řádek je nadpis (Michal 7. 12.)
+  over('nadpis a podrobnosti', rozdelZapis('Objednat šampon\nOd Kärcheru,\n2 kanystry'), { nadpis: 'Objednat šampon', podrobnosti: 'Od Kärcheru,\n2 kanystry' });
+  over('jen nadpis', rozdelZapis('  Koupit žárovky  '), { nadpis: 'Koupit žárovky', podrobnosti: '' });
+  over('prázdný zápis', rozdelZapis(null), { nadpis: '', podrobnosti: '' });
+  over('windowsové konce řádků', rozdelZapis('A\r\nB\r\nC'), { nadpis: 'A', podrobnosti: 'B\nC' });
+  over('složit zpátky', slozZapis(' Objednat šampon ', '\nOd Kärcheru,\n2 kanystry\n'), 'Objednat šampon\nOd Kärcheru,\n2 kanystry');
+  over('bez podrobností jen nadpis', slozZapis('Koupit žárovky', '  '), 'Koupit žárovky');
+  over('bez nadpisu: nadpisem je první řádek podrobností', slozZapis('', 'Zavolat Kärcher\nkvůli boxu 3'), 'Zavolat Kärcher\nkvůli boxu 3');
+  over('nadpis vždy na jednom řádku', slozZapis('Dva\nřádky', 'x'), 'Dva řádky\nx');
+  over('rozdělit a složit = stejný text', slozZapis(...Object.values(rozdelZapis('Porada v 8:00\nProbereme směny.'))), 'Porada v 8:00\nProbereme směny.');
 }
 
 

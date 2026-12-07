@@ -1543,7 +1543,15 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 
 /* ---------- Zápisník (Michal 3. 12.) ---------- */
 .zapis-novy .pole { margin-bottom: 10px; }
-.zapis-vstup { resize: vertical; min-height: 64px; line-height: 1.4; }
+/* nadpis a podrobnosti v jednom rámečku, lehce oddělené (Michal 7. 12.: „první řádek je nadpis“) */
+.zapis-pole-textu { border: 1.5px solid var(--cara); border-radius: 11px; background: #fff; overflow: hidden; }
+.zapis-pole-textu:focus-within { border-color: var(--antracit); box-shadow: 0 0 0 3px rgba(38, 43, 50, .12); }
+.zapis-pole-textu textarea { display: block; width: 100%; margin: 0; border: 0; border-radius: 0; outline: none; background: transparent;
+  font: inherit; color: inherit; line-height: 1.4; padding: 10px 12px; }
+.zapis-pole-textu .zapis-nadpis { font-size: 1.08rem; font-weight: 700; resize: none; overflow: hidden; min-height: 44px; }
+.zapis-pole-textu .zapis-podrobnosti { font-size: .98rem; resize: vertical; min-height: 44px; border-top: 1px dashed var(--cara); }
+.zapis-pole-textu .zapis-nadpis::placeholder { font-weight: 600; }
+.zapis-pole-textu .zapis-podrobnosti::placeholder { color: #9aa3ae; }
 .zapis-formular .vyber button { min-height: 38px; }
 .zapis-formular input[type=datetime-local] { margin-top: 8px; }
 .zapis-rozbalit { display: block; width: 100%; text-align: left; margin: -4px 0 8px; padding: 0 2px; white-space: normal; }
@@ -1565,6 +1573,15 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .zapisnik-dnes { border-left: 4px solid var(--modra); }
 .zapisnik-dnes .tl { margin-top: 10px; }
 .pripominka-okno .tlacitka { flex-wrap: wrap; }
+/* okno připomínek při příchodu do práce (Michal 7. 12.) */
+.prichod-okno > .seznam { margin-bottom: 14px; }
+.prichod-polozka b { display: block; font-size: 1.05rem; overflow-wrap: anywhere; }
+.prichod-polozka .zapis-cely { margin: 4px 0 6px; color: var(--text2); }
+.prichod-polozka .zapis-otisk { margin-top: 4px; }
+.prichod-polozka .tlacitka { flex-wrap: wrap; margin-top: 8px; }
+.prichod-polozka .tlacitka .tl { min-height: 40px; }
+.prichod-polozka.hotovy b { text-decoration: line-through; color: var(--text2); }
+.prichod-polozka .tl[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--modra); color: var(--modra); }
 /* otisk kdo položku zadal (sdílené položky a připomínky) */
 .zapis-otisk { display: inline-flex; align-items: center; font-size: .8rem; font-weight: 600; color: var(--text2);
   border: 1.5px dashed #b9c0c9; border-radius: 6px; padding: 1px 7px; line-height: 1.5; transform: rotate(-1deg); }

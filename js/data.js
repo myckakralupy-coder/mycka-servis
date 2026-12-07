@@ -36,7 +36,7 @@ export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůž
 export const JEN_BRIGADA = 'Na brigádě tohle zapsat nemůžeš.';
 // Brigádník smí jen docházku, Denní rutinu a nahlásit závadu (i s fotkou).
 const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky',
-  'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'ulozZalohu', 'smazZalohu']);
+  'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'ulozZalohu', 'smazZalohu']);
 // Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
 const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozRimMichani', 'smazRimKalibraci', 'smazRimMichani',
   'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
@@ -45,7 +45,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
-  'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'odlozitUkon', 'zrusitOdklad',
+  'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'odlozitUkon', 'zrusitOdklad',
   'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu', 'intervalKontroly',
   'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit'];
 function hlidejZapisy(d) {
@@ -394,11 +394,15 @@ function supabaseData({ url, klic }) {
       .sort((a, b) => vzestupne('den')(a, b) || String(a.zacatek || '').localeCompare(String(b.zacatek || ''))),
     kontakty: (v, fr) => podleId(v, fr, 'ulozKontakt', 'smazKontakt', () => ({})),
     zapisnik: (v, fr) => podleId(v, fr, 'ulozZapisnik', 'smazZapisnik', (p) => ({ hotovo: null, hotovo_kdo: null, pripomenuto: null,
-      vytvoreno: p.cas, upraveno: p.cas }))
+      pri_prichodu: false, prichod_videli: [], vytvoreno: p.cas, upraveno: p.cas }))
       .map((z) => {
         const h = zFronty(fr, 'zapisnikHotovo').filter((p) => p.args.id === z.id).pop();
         return h ? { ...z, hotovo: h.args.hotovo ? (z.hotovo || h.args.kdy) : null, hotovo_kdo: h.args.hotovo ? (z.hotovo_kdo || ja()) : null, vFronte: true } : z;
-      }),
+      })
+      // „vyskočilo při příchodu“ bez signálu: v telefonu hned, ať okno nevyskočí znovu (db/036)
+      .map((z) => (z.pri_prichodu && !(z.prichod_videli || []).includes(ja())
+        && zFronty(fr, 'zapisnikPrichodVideno').some((p) => (p.args.idy || []).includes(z.id))
+        ? { ...z, prichod_videli: [...(z.prichod_videli || []), ja()] } : z)),
     dily: (v, fr) => podleId(v, fr, 'ulozDil', null, () => ({ aktivni: true }))
       .map((x) => {
         const zmena = zFronty(fr, 'skladPohyb').filter((p) => p.args.dil === x.id).reduce((s, p) => s + Number(p.args.zmena || 0), 0);
@@ -483,6 +487,7 @@ function supabaseData({ url, klic }) {
     zrusitOdklad: ({ ids }) => sb.delete('odklad', `id=in.(${ids.join(',')})`),
     smazZapisnik: ({ id }) => sb.delete('zapisnik', `id=eq.${id}`),
     zapisnikHotovo: ({ id, hotovo, kdy }) => sb.rpc('zapisnik_hotovo', { p_id: id, p_hotovo: hotovo, p_kdy: kdy || null }),
+    zapisnikPrichodVideno: ({ idy }) => sb.rpc('zapisnik_prichod_videno', { p_idy: idy }),
     ulozDil: (x) => sb.insert('dil', x, { upsert: true, naKonfliktu: 'id' }),
     ulozSmenu: (s) => sb.insert('smena', s, { upsert: true, naKonfliktu: 'id' }),
     smazSmenu: ({ id }) => sb.delete('smena', `id=eq.${id}`),
@@ -823,9 +828,12 @@ function supabaseData({ url, klic }) {
   // komu je úkol ukázaný), úprava nese jen to, co mění autor – cizí odškrtnutí tak nepřepíše.
   d.zapisnik = () => cti(`zapisnik.${ja() || 'nikdo'}`, () => sb.select('zapisnik', 'select=*&order=vytvoreno.desc&limit=1000'));
   d.ulozZapisnik = (z) => zapis('ulozZapisnik', { id: z.id || uuid(), osoba_id: ja(), text: z.text, ukol: z.ukol !== false,
-    viditelnost: z.viditelnost || 'ja', komu: z.viditelnost === 'vybrani' ? z.komu || [] : [], pripomenout: z.pripomenout || null });
+    viditelnost: z.viditelnost || 'ja', komu: z.viditelnost === 'vybrani' ? z.komu || [] : [], pripomenout: z.pripomenout || null,
+    pri_prichodu: !!z.pri_prichodu });
   d.smazZapisnik = (id) => zapis('smazZapisnik', { id });
   d.zapisnikHotovo = (id, hotovo) => zapis('zapisnikHotovo', { id, hotovo: !!hotovo, kdy: new Date().toISOString() });
+  // Připomínky při příchodu (Michal 7. 12.): tyhle už mi po ťuknutí PŘÍCHOD vyskočily (db/036).
+  d.zapisnikPrichodVideno = (idy) => zapis('zapisnikPrichodVideno', { idy: [...new Set(idy || [])] });
   d.dily = () => cti('dily', () => sb.select('dil', 'select=*&aktivni=is.true&order=nazev'));
   d.ulozDil = (x) => zapis('ulozDil', { ...x, id: x.id || uuid() });
   d.pohybyDilu = (id) => cti(`pohyby.${id}`, () => sb.select('sklad_pohyb', `select=*&dil_id=eq.${id}&order=zapsano.desc&limit=15`));
@@ -1213,6 +1221,9 @@ function ukazkovyZapisnik(osoby) {
       komu: [], hotovo: null, hotovo_kdo: null, pripomenout: null, pripomenuto: null, vytvoreno: iso(ted - 26 * 3600e3), upraveno: iso(ted - 26 * 3600e3) },
     { id: 'zap-3', osoba_id: zam, text: 'Dokoupit utěrky z mikrovlákna', ukol: true, viditelnost: 'vybrani', komu: [spravce].filter(Boolean),
       hotovo: null, hotovo_kdo: null, pripomenout: null, pripomenuto: null, vytvoreno: iso(ted - 5 * 3600e3), upraveno: iso(ted - 5 * 3600e3) },
+    { id: 'zap-4', osoba_id: spravce, text: 'Zkontrolovat sůl ve změkčovači\nKdyž je pod ryskou, doplnit 2 pytle.', ukol: true, viditelnost: 'vsichni',
+      komu: [], hotovo: null, hotovo_kdo: null, pripomenout: null, pripomenuto: null, pri_prichodu: true, prichod_videli: [],
+      vytvoreno: iso(ted - 3 * 3600e3), upraveno: iso(ted - 3 * 3600e3) },
   ].filter((z) => z.osoba_id);
 }
 
@@ -1998,8 +2009,9 @@ function ukazkaData(config) {
     if (viditelnost === 'vybrani' && !komu.length) viditelnost = 'ja';
     const ukol = z.ukol !== false;
     const novy = { hotovo: null, hotovo_kdo: null, vytvoreno: ted(), ...(stary || {}), id: z.id || uuid(), osoba_id: kdo(), text, ukol,
-      viditelnost, komu, pripomenout: z.pripomenout || null, upraveno: ted() };
+      viditelnost, komu, pripomenout: z.pripomenout || null, pri_prichodu: !!z.pri_prichodu, upraveno: ted() };
     novy.pripomenuto = stary && stary.pripomenout === novy.pripomenout ? stary.pripomenuto : null;
+    novy.prichod_videli = stary?.pri_prichodu && novy.pri_prichodu ? [...(stary.prichod_videli || [])] : [];
     if (!ukol) { novy.hotovo = null; novy.hotovo_kdo = null; }
     st.zapisnik = [...st.zapisnik.filter((x) => x.id !== novy.id), novy];
     ulozit();
@@ -2020,6 +2032,18 @@ function ukazkaData(config) {
     z.hotovo_kdo = hotovo ? z.hotovo_kdo || kdo() : null;
     z.upraveno = ted();
     ulozit();
+  };
+  d.zapisnikPrichodVideno = async (idy) => {
+    pracuje();
+    let n = 0;
+    for (const z of st.zapisnik) {
+      if ((idy || []).includes(z.id) && z.pri_prichodu && vidimZapis(z) && !(z.prichod_videli || []).includes(kdo())) {
+        z.prichod_videli = [...(z.prichod_videli || []), kdo()];
+        n += 1;
+      }
+    }
+    ulozit();
+    return n;
   };
 
   d.kontakty = async () => st.kontakty.filter((k) => d.ja?.role === 'spravce' || k.kategorie !== 'lide')

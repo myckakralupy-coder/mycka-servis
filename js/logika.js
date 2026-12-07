@@ -2766,6 +2766,28 @@ export function zapisnikNaDnes(polozky, osobaId, ted = new Date()) {
 }
 
 /**
+ * Připomínky při příchodu do práce (Michal 7. 12.: „Když si píchnu, vyskočí to na mě.“): co člověk vidí, má
+ * „📍 Při příchodu do práce“, není hotové a při příchodu mu to ještě nevyskočilo (prichod_videli, db/036). Od nejstaršího.
+ */
+export function pripominkyPriPrichodu(polozky, osobaId) {
+  return (polozky || []).filter((z) => z.pri_prichodu && !z.hotovo && vidiZapis(z, osobaId) && !(z.prichod_videli || []).includes(osobaId))
+    .sort((a, b) => (a.vytvoreno < b.vytvoreno ? -1 : a.vytvoreno > b.vytvoreno ? 1 : 0));
+}
+
+/** Zápis po částech (Michal 7. 12.: první řádek je nadpis): { nadpis, podrobnosti }. */
+export function rozdelZapis(text) {
+  const t = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+  const i = t.indexOf('\n');
+  return i < 0 ? { nadpis: t, podrobnosti: '' } : { nadpis: t.slice(0, i).trim(), podrobnosti: t.slice(i + 1).trim() };
+}
+
+/** Nadpis a podrobnosti zpátky do jednoho textu (nadpis na prvním řádku). Bez nadpisu je nadpisem první řádek podrobností. */
+export function slozZapis(nadpis, podrobnosti) {
+  return [String(nadpis ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim(), String(podrobnosti ?? '').replace(/\r\n?/g, '\n').trim()]
+    .filter(Boolean).join('\n');
+}
+
+/**
  * Trend naměřené teploty (Michal 3. 12.): šipka a o kolik se změnila za hodinu (a za 3 hodiny, když je to víc vidět).
  * Pod 0,3 °C za hodinu je teplota stálá. Bez údaje o změně null.
  */
