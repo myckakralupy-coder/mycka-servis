@@ -1413,7 +1413,21 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .chat-pole .chat-odeslat { flex: 0 0 52px; width: 52px; min-height: 46px; padding: 0; font-size: 1.2rem; }
 .chat-pata { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .chat-pata .popis { font-size: .8rem; }
+/* 💬 chat z každé stránky: plovoucí tlačítko vpravo dole (jen správce) */
+.chat-fab {
+  position: fixed; z-index: 25; right: 16px; bottom: calc(var(--nav-vyska) + 14px + env(safe-area-inset-bottom));
+  width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--antracit); color: #fff; font-size: 1.6rem; text-decoration: none;
+  box-shadow: 0 6px 18px rgba(17, 24, 39, .28);
+}
+.chat-fab:active { transform: scale(.95); }
+.chat-fab.bezi::after {
+  content: ''; position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--zelena); border: 2px solid #fff; animation: chat-tecky 1.2s infinite;
+}
+#app.s-chatem .obrazovka { padding-bottom: calc(var(--nav-vyska) + 90px + env(safe-area-inset-bottom)); }
 @media (min-width: 1100px) {
+  .chat-fab { right: 28px; bottom: 28px; }
   .chat { max-width: 860px; }
   .chat-pole { bottom: 12px; }
 }

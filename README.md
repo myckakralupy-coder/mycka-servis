@@ -50,7 +50,7 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `supabase/functions/ai` – konektor pro AI (MCP přes HTTP): Grok a Claude do něj vloží odkaz `…/functions/v1/ai/<klíč>`
   ze Správy → 🤖 AI; nástroje provede databáze (`db/034`). Nasadit s vypnutým ověřením JWT (klíč ověřuje databáze).
-- `supabase/functions/ai-chat` – 💬 chat s AI přímo v appce (Více → Chat s AI, jen správce): Gemini zdarma (klíč vloží
+- `supabase/functions/ai-chat` – 💬 chat s AI přímo v appce (tlačítko 💬 vpravo dole na každé stránce, nebo Více → Chat s AI; jen správce): Gemini zdarma (klíč vloží
   správce v Moje AI, funkce ho ověří a uloží do Vault), sama vybere nejlepší model, který klíč zdarma smí, s nejvyšším
   myšlením a při limitu zkusí další; pokyny = pravidla + celý `ai/navod.md`; nástroje (`nastroje.ts`) jsou stejné jako
   konektor `ai` a provádí je databáze (`db/037`). Nasadit s vypnutým ověřením JWT (přihlášení ověřuje sama). Testy:

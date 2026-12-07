@@ -96,7 +96,7 @@ vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hl
 | Upozornění do telefonu | **Více → 🔔 Upozornění** (`#/upozorneni`) |
 | Tržby (jen správce) | **Tržby** (`#/trzby`): Měsíce, Náklady (**+ Přidat náklad**), Počítadla, Rozdělení, Výčetka, Banka, Flotily, Srovnání |
 | Lidé, sazby, nastavení (jen správce) | **Více → ⚙️ Správa** (`#/sprava`): Lidé (**+ Přidat člověka**), Nastavení, 🤖 AI |
-| AI | **Více → 💬 Chat s AI** (`#/chat`); připojení chatu, Grok a Claude: **Více → 🤖 Moje AI** (`#/sprava/ai`) |
+| AI | správce: kulaté tlačítko **💬** vpravo dole na každé stránce, nebo **Více → 💬 Chat s AI** (`#/chat`); připojení chatu, Grok a Claude: **Více → 🤖 Moje AI** (`#/sprava/ai`) |
 
 Co appka sama nedovolí: zaměstnanec nevidí cizí docházku, sazby ani tržby; brigádník nezapisuje servisní úkony;
 mazat a vyplácet jde jen ručně v appce (ne přes AI).

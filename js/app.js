@@ -14,7 +14,7 @@ import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky
 import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
 import { zkontrolujZmenyDochazky, priZmenePoctuZmen, pocetZmenDochazky } from './obrazovky/zmeny_dochazky.js';
 import { obrazovkaZapisnik, zkontrolujPripominky, pripominkyPoPrichodu } from './obrazovky/zapisnik.js';
-import { obrazovkaChat } from './obrazovky/chat.js';
+import { obrazovkaChat, tlacitkoChatu } from './obrazovky/chat.js';
 // Hlášení zákazníků, po nich upozornění z webu (nové firmy, členové Klubu), správci opravy docházky
 // (Michal 2. 12.) a připomínky ze zápisníku (3. 12.) – nikdy dvě okna přes sebe.
 const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby)
@@ -225,7 +225,9 @@ async function vykresli() {
     if (!ctx.zaklad) await nactiZaklad();
     const obsah = await trasa[1](ctx, shoda[1]);
     if (moje !== vykreslovani) return;
-    koren.replaceChildren(offlinePruh() || '', pruhNahledu() || '', obsah, navigace());
+    const chat = tlacitkoChatu(ctx, c);   // 💬 chat s AI z každé stránky (jen správce)
+    koren.classList.toggle('s-chatem', !!chat);
+    koren.replaceChildren(offlinePruh() || '', pruhNahledu() || '', obsah, navigace(), chat || '');
     zkontrolujHlaseni(ctx);
   } catch (e) {
     if (moje !== vykreslovani) return;

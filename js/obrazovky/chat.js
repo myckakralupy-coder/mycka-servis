@@ -57,6 +57,7 @@ async function poslat(ctx, text) {
   stav.bezi = true;
   ulozStav();
   prekresli?.();
+  oznacFab();
   try {
     const historie = stav.zpravy.filter((z) => z.role === 'ja' || z.role === 'ai').slice(-30).map(({ role, text: x }) => ({ role, text: x }));
     const v = await ctx.data.aiChat(historie);
@@ -67,6 +68,7 @@ async function poslat(ctx, text) {
     stav.bezi = false;
     ulozStav();
     prekresli?.();
+    oznacFab();
   }
 }
 
@@ -124,7 +126,7 @@ export async function obrazovkaChat(ctx) {
   }, '🗑️ Nový rozhovor');
 
   return h('div', null,
-    hlavicka(ctx, '💬 Chat s AI', { zpet: '/vice', pod: 'Gemini · zapisuje tvým jménem' }),
+    hlavicka(ctx, '💬 Chat s AI', { zpet: history.length > 1 ? true : '/', pod: 'Gemini · zapisuje tvým jménem' }),
     obrazovka(
       pruhUkazky(ctx),
       pripojeno ? null : h('section', { class: 'karta' },
@@ -136,3 +138,14 @@ export async function obrazovkaChat(ctx) {
           h('span', { class: 'popis' }, 'Zápisy mají značku 🤖 AI a jsou vidět v Moje AI.'),
           novy))));
 }
+
+/**
+ * Spouštění chatu z každé stránky (Michal 7. 12.: „udělej mi spouštění na homepage … nebo by mohlo být na každé stránce
+ * spíš“): plovoucí tlačítko 💬 vpravo dole, jen správce, ne na samotném chatu. Když AI zrovna přemýšlí, tečka pulzuje.
+ */
+export function tlacitkoChatu(ctx, cesta) {
+  if (!ctx.spravce || ctx.nahled || cesta === '/chat') return null;
+  if (stav?.osoba && stav.osoba !== ctx.ja?.id) stav = null;
+  return h('a', { class: `chat-fab${stav?.bezi ? ' bezi' : ''}`, href: '#/chat', 'aria-label': 'Chat s AI', title: 'Chat s AI' }, '💬');
+}
+const oznacFab = () => document.querySelector('.chat-fab')?.classList.toggle('bezi', !!stav?.bezi);
