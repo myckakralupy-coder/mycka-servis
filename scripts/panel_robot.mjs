@@ -1233,8 +1233,22 @@ async function prikazSnimek(u) {
 }
 
 /**
- * Kontrola chyb: připojit, SYSTEMS – GEN, najít červená pole a poslat je databázi. Upozornění (appka, telefony,
- * e-maily) rozešle databáze se serverem webu, jen u nové chyby. Do výpisu jdou jen počty.
+ * Fotka ke kontrole (Michal 7. 12.: „vidím poslední fotku panelu ve 23:29“ – galerie): přehled pokaždé, se svítící chybou
+ * zvýrazněný (když zvýraznění nevyjde, aspoň holý přehled). Bez přehledu nic – co robot viděl, jde zvlášť jako diagnostika.
+ */
+export async function fotkaKontroly(v, zvyrazni) {
+  if (!v?.prehled || !v.png) return null;
+  if (!v.chyby?.length) return v.png;
+  try {
+    return (await zvyrazni(v.png, v.chyby)) || v.png;
+  } catch {
+    return v.png;
+  }
+}
+
+/**
+ * Kontrola chyb: připojit, SYSTEMS – GEN, najít červená pole a poslat je databázi i s fotkou přehledu (do galerie
+ * panelu). Upozornění (appka, telefony, e-maily) rozešle databáze se serverem webu, jen u nové chyby. Do výpisu jdou jen počty.
  */
 async function prikazKontrola(u) {
   await hlas('bezi', 'Kontrola panelu: přihlašuji se (M2Web)…');
@@ -1244,7 +1258,7 @@ async function prikazKontrola(u) {
   try {
     await hlas('bezi', 'Kontrola panelu: přehled SYSTEMS – GEN…');
     v = await kontrolaPanelu(panel, { log: console.log });
-    if (v.prehled && v.chyby.length) obrazek = await panel.zvyrazni(v.png, v.chyby).catch(() => v.png);
+    obrazek = await fotkaKontroly(v, (png, chyby) => panel.zvyrazni(png, chyby));
   } finally {
     await zavri();
   }

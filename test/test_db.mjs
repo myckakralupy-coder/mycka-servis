@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -2176,6 +2176,146 @@ ok++;
   await db.query("update public.ai_zaznam set kdy = now() - interval '2 minutes'");
   r = await jako(S, 'select public.ai_pristup_zrusit(id) v from public.ai_pristup');
   over(r.rows?.[0]?.v === true && (await ai(klic, 'prehled')).pristup === false, 'AI: zrušený přístup neplatí');
+}
+
+// ---------- Galerie panelu a interval kontroly (035): fotka přehledu při každé kontrole, záložky, úklid po 40 ----------
+{
+  await db.exec(sql('db/035_galerie_panelu.sql'));   // po znovu puštěných migracích výš
+  await db.exec(sql('db/035_galerie_panelu.sql'));   // jde pustit znovu
+  const jakoSluzba = async (dotaz, par = []) => {
+    try {
+      return await db.transaction(async (tx) => { await tx.query('set local role service_role'); return { rows: (await tx.query(dotaz, par)).rows }; });
+    } catch (e) { return { chyba: e.message }; }
+  };
+  const hotovo = () => db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+  const nastav = (klic, hodnota) => db.query('insert into public.nastaveni (klic, hodnota) values ($1, $2::jsonb) on conflict (klic) do update set hodnota = excluded.hodnota', [klic, hodnota]);
+  await hotovo();
+  await db.exec('delete from public.panel_chyba; delete from public.robot_beh; delete from public.dochazka where odchod is null;');
+
+  // interval kontroly: povolené hodnoty, jinak 30 min
+  const interval = async () => (await db.query('select public.robot_kontrola_interval() v')).rows[0].v;
+  over(await interval() === 30, 'interval kontroly: výchozí 30 min');
+  await nastav('robot_kontrola_interval', '15');
+  over(await interval() === 15, 'interval kontroly: 15 min');
+  await nastav('robot_kontrola_interval', '7');
+  over(await interval() === 30, 'interval kontroly: nepovolená hodnota → 30 min');
+  await nastav('robot_kontrola_interval', '"nesmysl"');
+  over(await interval() === 30, 'interval kontroly: nesmysl → 30 min');
+
+  // plán v mřížce od 0:07
+  await nastav('robot_kontrola', 'true');
+  await nastav('robot_kontrola_interval', '30');
+  const den2 = (await db.query("select (public.dnes() - 2)::text d")).rows[0].d;   // předevčírem: docházka ani běhy z testů výš nepřekáží
+  const planV = async (kdy) => (await db.query("select public.robot_kontrola_plan(($1::timestamp at time zone 'Europe/Prague')) v", [kdy])).rows[0].v;
+  over(await planV(`${den2} 10:12`) === null, 'plán: mimo mřížku (30 min → 7. a 37. minuta) nic');
+  const k1 = await planV(`${den2} 10:07`);
+  over(typeof k1 === 'string', 'plán: v 10:07 kontrola začne');
+  await hotovo();
+  over(await planV(`${den2} 10:09`) === null, 'plán: ve stejném okénku podruhé ne');
+  await nastav('robot_kontrola_interval', '15');
+  over(await planV(`${den2} 10:17`) === null && typeof await planV(`${den2} 10:22`) === 'string', 'plán: 15 min → 7., 22., 37., 52. minuta');
+  await hotovo();
+  over(await planV(`${den2} 20:52`) === null, 'plán: kolem večerních motohodin (20:50–21:30) ne');
+  await nastav('robot_motohodiny', 'false');
+  over(typeof await planV(`${den2} 20:52`) === 'string', 'plán: večerní motohodiny vypnuté → kontrola smí');
+  await hotovo();
+  await nastav('robot_motohodiny', 'true');
+  over(await planV('2026-11-30 23:22') === null, 'plán: poslední den v měsíci po 23:20 ne (Ekonomika)');
+  over(typeof await planV('2026-11-29 23:22') === 'string', 'plán: jiný den v 23:22 ano');
+  await hotovo();
+  await db.query("insert into public.robot_beh (spusteno, duvod, prikaz, stav, obrazky) values (now() - interval '20 days', 'kontrola', 'kontrola', 'hotovo', '{}'), (now() - interval '20 days', 'kontrola', 'kontrola', 'hotovo', '{spravce/panel/system/stara.jpg}')");
+  await planV(`${den2} 11:07`);
+  await hotovo();
+  over((await db.query("select count(*)::int n from public.robot_beh where spusteno < now() - interval '14 days'")).rows[0].n === 1,
+    'plán: staré kontroly bez fotky se uklidí, s fotkou počká na úklid galerie');
+  await db.exec("delete from public.robot_beh");
+
+  // výsledek kontroly: fotka přehledu i bez chyby
+  const kontrolaBeh = async () => { await hotovo(); return (await db.query("select public.robot_spust('kontrola', null, now(), 'kontrola') v")).rows[0].v; };
+  const beh = async (id) => (await db.query('select * from public.robot_beh where id = $1', [id])).rows[0];
+  let kb = await kontrolaBeh();
+  let r = await jakoSluzba('select public.robot_kontrola($1, $2::jsonb, $3) v', [kb, JSON.stringify({ prehled: true, chyby: [] }), 'spravce/panel/system/2026-12-07-100700-abc123.jpg']);
+  over(r.rows?.[0]?.v?.prehled === true && (await beh(kb)).obrazky[0] === 'spravce/panel/system/2026-12-07-100700-abc123.jpg',
+    'kontrola bez chyby: fotka přehledu je u běhu', JSON.stringify(r));
+  kb = await kontrolaBeh();
+  await jakoSluzba('select public.robot_kontrola($1, $2::jsonb, $3) v', [kb, JSON.stringify({ prehled: true, chyby: [{ x: 600, y: 300, w: 80, h: 30, nazev: 'FRWAT', text: 'LOW' }] }), 'panel/chyby/2026-12-07-103700-def456.jpg']);
+  const ch = (await db.query('select * from public.panel_chyba where vyreseno is null')).rows;
+  over(ch.length === 1 && ch[0].fotka === 'panel/chyby/2026-12-07-103700-def456.jpg' && (await beh(kb)).obrazky[0] === ch[0].fotka,
+    'kontrola s chybou: fotka u chyby i u běhu');
+  kb = await kontrolaBeh();
+  await jakoSluzba('select public.robot_kontrola($1, $2::jsonb, $3) v', [kb, JSON.stringify({ prehled: true, chyby: [] }), 'motohodiny/cizi.jpg']);
+  over((await beh(kb)).obrazky.length === 0, 'kontrola: fotka z jiné složky se nepřijme');
+  await db.query("update public.robot_beh set spusteno = now() + interval '1 minute' where id = $1", [kb]);   // nejnovější, ale bez fotky
+
+  // stav robota: interval a nejnovější fotka přehledu (snímek i kontrola)
+  r = await jako(S, 'select public.stav_robota() v');
+  const st = r.rows?.[0]?.v;
+  over(st?.kontrola?.interval === 15 && st?.prehled_foto?.prikaz === 'kontrola' && st.prehled_foto.obrazky[0] === 'panel/chyby/2026-12-07-103700-def456.jpg',
+    'stav robota: interval kontroly a nejnovější fotka přehledu', JSON.stringify(st?.prehled_foto));
+
+  // galerie: Systém po stránkách, nejnovější první
+  await db.query(`insert into public.robot_beh (spusteno, duvod, prikaz, stav, obrazky)
+    select now() - make_interval(mins => i * 30), case when i % 10 = 0 then 'rucne' else 'kontrola' end, case when i % 10 = 0 then 'snimek' else 'kontrola' end, 'hotovo',
+           array[case when i % 10 = 0 then 'spravce/panel/snimek/s' else 'spravce/panel/system/k' end || lpad(i::text, 3, '0') || '.jpg']
+      from generate_series(1, 45) i`);
+  await db.query("insert into public.robot_beh (spusteno, duvod, prikaz, stav, obrazky) values (now() - interval '5 minutes', 'rucne', 'snimek', 'chyba', '{spravce/panel/robot/diag.jpg}')");
+  r = await jako(S, "select public.galerie_panelu('system') v");
+  let g = r.rows?.[0]?.v;
+  over(g?.polozky?.length === 40 && g.dalsi === true && g.drzi === 40 && g.polozky[0].obrazky[0] === 'panel/chyby/2026-12-07-103700-def456.jpg'
+    && g.polozky.some((x) => x.prikaz === 'snimek') && !g.polozky.some((x) => x.obrazky.some((c) => c.includes('diag'))),
+  'galerie Systém: 40 nejnovějších (snímky i kontroly, bez nepovedených), další stránka existuje', JSON.stringify(g?.polozky?.slice(0, 2)));
+  r = await jako(S, "select public.galerie_panelu('system', $1::timestamptz) v", [g.polozky[39].cas]);
+  over(r.rows?.[0]?.v?.polozky?.length === 7 && r.rows[0].v.dalsi === false, 'galerie Systém: druhá stránka', JSON.stringify(r).slice(0, 200));
+
+  // galerie: Motohodiny (robot, s hodnotami)
+  await db.query(`insert into public.robot_beh (spusteno, duvod, prikaz, stav, obrazky, vysledek)
+    select now() - make_interval(days => i), 'denne', 'motohodiny', 'hotovo', array['motohodiny/robot-m' || lpad(i::text, 3, '0') || '.jpg'],
+           jsonb_build_object('hodnoty', jsonb_build_object('box1', 2500 + i), 'ulozeno', '["box1"]'::jsonb)
+      from generate_series(1, 42) i`);
+  await db.query(`insert into public.odecet (misto_id, datum, mth, fotky, zdroj)
+    select 'box5', date '2020-01-01' + i, 100 + i, array['motohodiny/robot-m' || lpad(i::text, 3, '0') || '.jpg', 'motohodiny/telefon-' || i || '.jpg'], 'robot'
+      from generate_series(1, 42) i`);
+  r = await jako(S, "select public.galerie_panelu('motohodiny', null, 10) v");
+  g = r.rows?.[0]?.v;
+  over(g?.polozky?.length === 10 && g.polozky[0].obrazky[0] === 'motohodiny/robot-m001.jpg' && g.polozky[0].hodnoty?.box1 === 2501 && g.dalsi === true,
+    'galerie Motohodiny: od robota s přečtenými hodnotami', JSON.stringify(g?.polozky?.[0]));
+
+  // galerie: Ekonomika (Počítadla i schránka bota)
+  await db.exec('delete from public.panel_bot; delete from public.panel_odecet;');
+  await db.query("insert into public.panel_odecet (cas, hodnoty, fotky, poznamka) values (now() - interval '3 days', '{}', '{spravce/panel/bot/e1.jpg}', '🤖 Obrazovka panelu od bota'), (now() - interval '40 days', '{}', '{panel/telefon-e2.jpg}', ''), (now() - interval '1 day', '{}', '{}', 'bez fotky')");
+  await db.query("insert into public.panel_bot (cas, obrazky, stav) values (now() - interval '2 hours', '{spravce/panel/bot/e3.jpg}', 'zkontrolovat'), (now() - interval '3 days', '{spravce/panel/bot/e1.jpg}', 'zapsano')");
+  r = await jako(S, "select public.galerie_panelu('ekonomika') v");
+  g = r.rows?.[0]?.v;
+  over(g?.polozky?.length === 3 && g.polozky[0].prikaz === 'schranka' && g.polozky[0].stav === 'zkontrolovat' && g.polozky[1].robot === true
+    && g.polozky[2].robot === false && g.drzi === null, 'galerie Ekonomika: Počítadla s fotkou i čekající ve schránce, nic se nemaže', JSON.stringify(g?.polozky));
+  over((await jako(S, "select public.galerie_panelu('neco')")).chyba?.includes('záložky'), 'galerie: neznámá záložka');
+  over((await jako(A, "select public.galerie_panelu('system')")).chyba?.includes('jen správce'), 'galerie: zaměstnanec ne');
+  over((await jako(T, "select public.galerie_panelu('ekonomika') v")).rows?.[0]?.v?.polozky?.length === 3, 'galerie: nahlížející do tržeb ano');
+
+  // úklid: Systém a Motohodiny po 40, svítící chyba zůstane, „co robot viděl“ u 10 běhů, Ekonomika nic
+  await db.query("update public.panel_chyba set fotka = 'panel/chyby/stara-svitici.jpg', vyreseno = null");
+  await db.query("insert into public.robot_beh (spusteno, duvod, prikaz, stav, obrazky) values (now() - interval '400 days', 'kontrola', 'kontrola', 'hotovo', '{panel/chyby/stara-svitici.jpg}')");
+  await db.query(`insert into public.robot_beh (spusteno, duvod, prikaz, stav, obrazky)
+    select now() - make_interval(hours => i), 'rucne', 'snimek', 'chyba', array['spravce/panel/robot/d' || lpad(i::text, 2, '0') || '.jpg'] from generate_series(1, 11) i`);
+  over((await jako(S, 'select public.robot_galerie_uklid()')).chyba, 'úklid galerie nejde z appky');
+  r = await jakoSluzba('select public.robot_galerie_uklid() v');
+  const pryc = r.rows?.[0]?.v || [];
+  const systemPryc = pryc.filter((c) => /^(spravce\/panel\/(snimek|system)|panel\/chyby)\//.test(c));
+  over(systemPryc.length === 7 && systemPryc.includes('spravce/panel/system/k045.jpg') && systemPryc.includes('spravce/panel/system/k039.jpg')
+    && !pryc.includes('panel/chyby/stara-svitici.jpg') && !systemPryc.includes('spravce/panel/snimek/s030.jpg'),
+  'úklid: Systém drží 40 nejnovějších, fotka svítící chyby zůstane', JSON.stringify(systemPryc));
+  over(pryc.filter((c) => c.startsWith('motohodiny/')).sort().join() === 'motohodiny/robot-m041.jpg,motohodiny/robot-m042.jpg',
+    'úklid: Motohodiny drží 40 nejnovějších (fotky z telefonu nechá)', JSON.stringify(pryc.filter((c) => c.startsWith('motohodiny/'))));
+  over(pryc.filter((c) => c.startsWith('spravce/panel/robot/')).sort().join() === 'spravce/panel/robot/d10.jpg,spravce/panel/robot/d11.jpg',
+    'úklid: „co robot viděl“ jen u 10 posledních běhů', JSON.stringify(pryc.filter((c) => c.startsWith('spravce/panel/robot/'))));
+  over(!pryc.some((c) => c.includes('/bot/') || c.includes('telefon')), 'úklid: Ekonomika a fotky z telefonu zůstávají');
+  const odecet41 = (await db.query("select fotky from public.odecet where misto_id = 'box5' and datum = date '2020-01-01' + 41")).rows[0].fotky;
+  over(odecet41.length === 1 && odecet41[0] === 'motohodiny/telefon-41.jpg', 'úklid: smazaná fotka zmizí i od odečtu', JSON.stringify(odecet41));
+  over((await db.query("select count(*)::int n from public.robot_beh where obrazky && $1::text[]", [pryc])).rows[0].n === 0, 'úklid: odkazy u běhů zmizely');
+  over((await db.query("select count(*)::int n from public.panel_odecet where cardinality(fotky) > 0")).rows[0].n === 2, 'úklid: Počítadla beze změny');
+  r = await jakoSluzba('select public.robot_galerie_uklid() v');
+  over((r.rows?.[0]?.v || []).length === 0, 'úklid podruhé: nic dalšího');
+  await db.exec("delete from public.panel_chyba; delete from public.robot_beh;");
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

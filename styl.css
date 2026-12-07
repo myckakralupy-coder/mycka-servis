@@ -1683,6 +1683,19 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 
 /* ---------- Servis → Panel: robot panelu (snímek, motohodiny, příkazy; db/029) ---------- */
 .panel-velin .karta h2 { margin-bottom: 6px; }
+/* 🖼️ Galerie panelu (7. 12.): záložky Systém / Motohodiny / Ekonomika, mřížka fotek, interval kontroly */
+.panel-galerie .pgal-zalozky { margin-top: 10px; }
+.pgal-pozn { margin: 0 0 10px; font-size: .86rem; }
+.pgal-mrizka { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pgal-polozka { margin: 0; border-radius: 10px; overflow: hidden; background: var(--bg); border: 2px solid transparent; }
+.pgal-polozka.chyba { border-color: var(--cervena); }
+.pgal-polozka a { display: block; }
+.pgal-polozka img { display: block; width: 100%; aspect-ratio: 1280 / 800; object-fit: contain; background: #000; }
+.pgal-polozka figcaption { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 8px; font-size: .8rem; line-height: 1.35; }
+.pgal-polozka figcaption span { color: var(--text2); overflow-wrap: anywhere; }
+.pgal-chybi { display: grid; place-items: center; aspect-ratio: 1280 / 800; font-size: 1.6rem; opacity: .5; }
+.panel-interval-radek { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; font-weight: 600; }
+.panel-interval { max-width: 60%; }
 .panel-snimek .foto-nahled { display: block; }
 .panel-snimek .foto-nahled a { display: block; }
 .panel-snimek .foto-nahled img { width: 100%; height: auto; max-height: none; aspect-ratio: 1280 / 800; object-fit: contain; background: #000; border-radius: 10px; }

@@ -37,7 +37,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `033_posyp_dvakrat.sql` (posyp dvakrát denně: výzvy `posyp_vyzva` po příchodu a před odchodem, „Později“,
   připomínky do telefonu tomu, kdo je v práci – `posyp_pripominky` po 5 minutách),
   `034_ai.sql` (AI konektor: přístupy `ai_pristup` s otiskem klíče, záznam volání `ai_zaznam`, nástroje `ai_n_*`
-  a vstup `ai(klíč, nástroj, vstup)` jen pro funkci `ai`)
+  a vstup `ai(klíč, nástroj, vstup)` jen pro funkci `ai`),
+  `035_galerie_panelu.sql` (galerie panelu `galerie_panelu`, úklid fotek robota `robot_galerie_uklid`, interval
+  kontroly `robot_kontrola_interval`, fotka přehledu z každé kontroly)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -52,7 +54,8 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
 - `scripts/panel_robot.mjs` + `.github/workflows/panel-robot.yml` – robot panelu: přihlásí se do M2Web a na vzdálenou
   obrazovku panelu a udělá příkaz – Ekonomika (tržby do Počítadel), motohodiny (SERVICE → OPH), snímek přehledu
   SYSTEMS – GEN a kontrola chyb na něm (viz Bot tržeb a Velín). Spouští ho databáze tlačítky v appce, Ekonomiku poslední
-  den v měsíci ve 23:30, motohodiny každý večer ve 21:00 a kontrolu každou půlhodinu, když nikdo není v práci.
+  den v měsíci ve 23:30, motohodiny každý večer ve 21:00 a kontrolu v nastaveném intervalu (výchozí půl hodiny), když
+  nikdo není v práci.
   Potřebuje tajný údaj `PANEL_ROBOT` a v appce GitHub token.
 - `scripts/pocasi.py`, `scripts/navstevnost.py`, `scripts/provoz_pocasi.py` + `.github/workflows/data.yml` – každou hodinu
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
@@ -140,8 +143,13 @@ záložku GEN (Michal 5. 12. večer: „bude ukazovat vždy systém, kde je pře
 SYSTEMS a záložku GEN (najde ji podle nápisu, a jen když nesvítí), a když už panel na přehledu je, nic. Stránku bez BACK
 (hlášení) vyfotí, jak je. „🚨 Kontrola chyb na panelu“ (`db/031`, Michal: „každou půlhodinu otevři systém hlavní
 přehled, zkontroluj chyby a kdyby se objevila nějaká chyba, pošli to všem do aplikace jako alert i na osobní e-maily
-… jen když není nikdo v práci“): pg_cron v 7. a 37. minutě každé hodiny spustí robota, když je kontrola zapnutá,
-nikdo nemá otevřenou docházku a robot nedělá nic jiného; tlačítko „Zkontrolovat teď“ kdykoli. Robot na přehledu
+… jen když není nikdo v práci“): pg_cron po 5 minutách zavolá plán a ten spustí robota v mřížce od 0:07 podle
+intervalu z Panelu (`db/035`, Michal 7. 12.: „potřeboval bych nastavování, po jakém intervalu“ – 10 min až 6 h, výchozí
+30 min = 7. a 37. minuta), když je kontrola zapnutá, nikdo nemá otevřenou docházku a robot nedělá nic jiného; kolem
+večerních motohodin (20:50–21:30) a Ekonomiky poslední den v měsíci (po 23:20) nezačne. Tlačítko „Zkontrolovat teď“
+kdykoli. Fotku přehledu robot pošle při každé kontrole (Michal 7. 12.: „vidím poslední fotku panelu ve 23:29“) – bez
+chyby do `spravce/panel/system/` (jen správce), se zvýrazněnou chybou do `panel/chyby/` (tým u chyby); v Panelu je
+vždy ta nejnovější. Robot na přehledu
 najde červená pole (hlášky panelu svítí červeně: souvislá červená plocha aspoň 24 × 12 px, z poloviny vyplněná –
 oblouky budíků a čára pod lištou se nepočítají), dvakrát ze dvou snímků 3 s po sobě, přečte nápis v poli a popisek
 nad ním (WSPMP, FRWAT…). MOTOVLOD („není chyba, nemáme kotel – tuto hlášku úplně ignoruj“) přeskočí: nápis kdekoli
@@ -151,6 +159,15 @@ a jedna událost pro server webu za kontrolu: oznámení do telefonů celému t�
 na osobní adresu každého člena týmu. Chyba, která svítí dál, se znovu nehlásí; když zmizí, zmizí i z appky (vrátí-li
 se do 2 hodin, znovu se nehlásí). Do veřejného výpisu na GitHubu jdou jen počty. „📣 Vyzkoušet upozornění všem“
 pošle celému týmu zkoušku (označenou ZKOUŠKA, nejvýš jednou za 10 minut).
+
+**🖼️ Galerie panelu** (`db/035`, Michal 7. 12.: „galerii chci mít sdruženou pro všechna čtení panelu oddělené záložkami
+systém (uchovat posledních 40 obrázků, zbytek mazat), motohodiny (taky 40 obr.) a … ekonomiky, tu nemazat“): v Servis →
+Panel rozbalovací karta se záložkami **Systém** (přehled z kontrol a snímků, chyba červeně orámovaná), **Motohodiny**
+(obrazovka OPH s přečtenými čísly) a **Ekonomika** (obrazovky z Ekonomiky v Počítadlech – od robota i z telefonu – a co
+ještě čeká ve schránce bota), po 20 fotkách s „Starší fotky“. Úklid dělá schránka `panel-bot` po každém obrázku od
+robota (`robot_galerie_uklid`): Systém a Motohodiny drží 40 posledních fotek (fotka chyby, která v appce ještě svítí,
+zůstane; smazaná fotka zmizí i od odečtu motohodin), „co robot viděl, když něco nevyšlo“ u 10 posledních běhů,
+Ekonomiku nemaže nikdy.
 
 **🧂 Posyp dvakrát denně** (`db/033`, Michal 6. 12.: „když bude naměřená teplota pod minus dva a níž a prognóza trend
 klesající … musí se sypat, když se přijde do práce a před odchodem z práce. Upozorňovat toho, kdo je na směně.“):

@@ -6,7 +6,7 @@
 import {
   BODY, ZKONTROLUJ, udajeRobota, jePosledniDen, priprava, zpravaPoCteni, druhObrazovky, projdiPanel, zkusCestu, ChybaRobota,
   projdiServis, snimekPanelu, motohodinyZRadku, zpravaMotohodin, PRIKAZY,
-  kontrolaPanelu, cervenaPole, spolecnaPole, rozdelPole, jeMotovlod, zpravaKontroly, nazevChyby, POLE_MOTOVLOD, RE_GEN,
+  kontrolaPanelu, fotkaKontroly, cervenaPole, spolecnaPole, rozdelPole, jeMotovlod, zpravaKontroly, nazevChyby, POLE_MOTOVLOD, RE_GEN,
 } from '../scripts/panel_robot.mjs';
 
 let ok = 0;
@@ -396,6 +396,14 @@ over('zpráva: nová chyba', zpravaKontroly({ prehled: true, chyby: [FRWAT], pre
 over('zpráva: trvající chyba', zpravaKontroly({ prehled: true, chyby: [FRWAT], preskoceno: [] }, { nove: 0, trvaji: 1 }), 'Na panelu svítí červeně: FRWAT – LOW. Hlášená už dřív – upozornění znovu nechodí.');
 over('zpráva: zkouška', zpravaKontroly({ prehled: true, chyby: [FRWAT], preskoceno: [] }, { zkouska: true }), 'Na panelu svítí červeně: FRWAT – LOW. Zkouška – upozornění se neposílá.');
 over('zpráva: zmizelo', zpravaKontroly(ok0, { vyreseno: 1 }), 'Panel bez chyb. Zmizelo z panelu: 1. MOTOVLOD přeskočeno (kotel nemáte).');
+// fotka ke kontrole (7. 12.): přehled pokaždé, s chybou zvýrazněný, bez přehledu nic
+{
+  const zv = async (png, chyby) => `${png}+${chyby.length}`;
+  over('fotka kontroly: bez chyby holý přehled', await fotkaKontroly({ prehled: true, png: 'P', chyby: [] }, zv), 'P');
+  over('fotka kontroly: s chybou zvýrazněná', await fotkaKontroly({ prehled: true, png: 'P', chyby: [FRWAT] }, zv), 'P+1');
+  over('fotka kontroly: zvýraznění nevyšlo → přehled', await fotkaKontroly({ prehled: true, png: 'P', chyby: [FRWAT] }, async () => { throw new Error('x'); }), 'P');
+  over('fotka kontroly: bez přehledu nic', await fotkaKontroly({ prehled: false, png: 'P', chyby: [] }, zv), null);
+}
 over('zpráva: nepovedlo se', zpravaKontroly({ prehled: false, proc: 'Panel neodpovídá.' }), 'Kontrola nevyšla: Panel neodpovídá.');
 
 // Červená pole ze surových pixelů (jako snímek SYSTEMS – GEN 5. 12.: čára pod lištou, pole MOTOVLOD s tmavým písmem,

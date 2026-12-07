@@ -8,6 +8,7 @@ import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny,
 import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
 import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
 import { trendTeploty } from '../js/logika.js';
+import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../js/logika.js';
 import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
 
@@ -814,6 +815,19 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('vyřízená výzva už nic', vyzvaPosypu({ dnes: { sloty: { prichod: { stav: 'posypano' } }, ja_v_praci: true, prvni_prichod: prichod }, pravidlo: ano, ted: T }), null);
   over('odloženo do budoucna', odlozenoDo({ odlozeno_do: '2026-12-06T07:40:00Z' }, T)?.toISOString(), '2026-12-06T07:40:00.000Z');
   over('odklad vypršel', odlozenoDo({ odlozeno_do: '2026-12-06T07:00:00Z' }, T), null);
+}
+
+// ---------- Interval kontroly panelu (7. 12.) ----------
+{
+  over('interval kontroly slovy', [15, 30, 120, 7, '60'].map(textIntervalu),
+    ['každých 15 minut', 'každou půlhodinu', 'každé 2 hodiny', 'každou půlhodinu', 'každou hodinu']);
+  over('intervaly kontroly dělí den beze zbytku (mřížka od 0:07 sedí každý den)', INTERVALY_KONTROLY.every((n) => 1440 % n === 0), true);
+  const hm = (d) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+  over('další kontrola: 30 min, 11:38 → 12:07', hm(dalsiKontrola(30, new Date('2026-12-07T10:38:20Z'))), '12:07');
+  over('další kontrola: přesně v okénku → teď', hm(dalsiKontrola(30, new Date('2026-12-07T11:07:00Z'))), '12:07');
+  over('další kontrola: 15 min, 12:08 → 12:22', hm(dalsiKontrola(15, new Date('2026-12-07T11:08:00Z'))), '12:22');
+  over('další kontrola: přes půlnoc', hm(dalsiKontrola(120, new Date('2026-12-07T22:30:00Z'))), '00:07');
+  over('další kontrola: letní čas', hm(dalsiKontrola(60, new Date('2026-07-07T09:59:00Z'))), '12:07');
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

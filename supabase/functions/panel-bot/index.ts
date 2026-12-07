@@ -22,9 +22,12 @@
 //   akce=diagnostika obrazek (1–3)       → co robot viděl, když něco nevyšlo (u běhu v appce, jen správce)
 //   akce=kontrola    vysledek, obrazek?  → kontrola chyb na přehledu SYSTEMS – GEN (Michal 5. 12. večer): co na panelu
 //                                           svítí červeně ({"prehled": true, "chyby": [{x, y, w, h, nazev, text}], …});
-//                                           obrázek (se zvýrazněnými chybami) jen když něco svítí – do složky panel/,
-//                                           kterou vidí celý tým. Chyby si pohlídá a upozornění rozešle databáze
-//                                           (robot_kontrola), MOTOVLOD přeskočí i ona.
+//                                           fotka přehledu pokaždé (Michal 7. 12.: galerie) – se zvýrazněnými chybami do
+//                                           panel/chyby/ (vidí celý tým u chyby), bez chyby do spravce/panel/system/.
+//                                           Chyby si pohlídá a upozornění rozešle databáze (robot_kontrola), MOTOVLOD
+//                                           přeskočí i ona.
+// Po každém obrázku od robota úklid galerie (db/035, robot_galerie_uklid): Systém a Motohodiny po 40 posledních
+// fotkách, „co robot viděl“ u 10 posledních běhů; obrázky Ekonomiky (schránka a Počítadla) se nemažou nikdy.
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -95,8 +98,7 @@ const vPraze = (d: Date) => new Intl.DateTimeFormat('sv-SE', {
 const SLOZKA_ROBOTA: Record<string, string> = {
   snimek: 'spravce/panel/snimek', diagnostika: 'spravce/panel/robot', motohodiny: 'motohodiny', kontrola: 'panel/chyby',
 };
-const DRZET_SNIMKU = 10;   // obrázky robota ve složce správce: jen u posledních 10 běhů (a vždy poslední snímek), starší se smažou
-const DRZET_KONTROL = 48;  // obrázky chyb z kontrol: posledních 48 kontrol (den po půlhodinách) a ty u chyb v appce
+const DRZET_GALERIE = 40;  // Systém a Motohodiny: posledních 40 fotek (Michal 7. 12.), starší smaže úklid galerie
 
 async function smazObrazky(cesty: string[]) {
   if (!cesty.length) return;
@@ -106,8 +108,14 @@ async function smazObrazky(cesty: string[]) {
   }).catch(() => {});
 }
 
+// Úklid galerie: databáze vybere, co je navíc (a odebere na to odkazy), tady se to smaže z úložiště.
+async function uklidGalerie() {
+  const pryc = await rest('rpc/robot_galerie_uklid', 'POST', { p_drzet: DRZET_GALERIE });
+  if (Array.isArray(pryc) && pryc.length) await smazObrazky(pryc.filter((c) => typeof c === 'string'));
+}
+
 async function prijmiOdRobota(akce: string, form: FormData) {
-  const slozka = SLOZKA_ROBOTA[akce];
+  let slozka = SLOZKA_ROBOTA[akce];
   if (!slozka) return chyba('Neznámá akce robota.');
   const beh = String(form.get('beh') || '').trim();
   if (!UUID.test(beh)) return chyba('Chybí číslo běhu robota (pole „beh“).');
@@ -130,6 +138,9 @@ async function prijmiOdRobota(akce: string, form: FormData) {
     if (text.length > 20000) return chyba('Výsledek kontroly je moc dlouhý.');
     try { kontrola = JSON.parse(text); } catch { kontrola = null; }
     if (!kontrola || typeof kontrola !== 'object' || Array.isArray(kontrola)) return chyba('Chybí výsledek kontroly (pole „vysledek“ jako JSON).');
+    // bez chyby je fotka přehledu jen do galerie správce; s chybou ji vidí celý tým u chyby v appce
+    const chyby = (kontrola as { chyby?: unknown }).chyby;
+    if (!(Array.isArray(chyby) && chyby.length)) slozka = 'spravce/panel/system';
   }
   const obrazky: [Uint8Array, [string, string]][] = [];
   for (let i = 0; i < soubory.length; i += 1) {
@@ -151,43 +162,19 @@ async function prijmiOdRobota(akce: string, form: FormData) {
       cesty.push(cesta);
     }
     await rest('bot_klic?id=eq.panel', 'PATCH', { naposledy: ted.toISOString() });
+    let v: Record<string, unknown> = {};
     if (akce === 'motohodiny') {
-      const v = await rest('rpc/robot_motohodiny', 'POST', { p_beh: beh, p_hodnoty: hodnoty, p_fotka: cesty[0] });
-      return odpoved({ ok: true, ...v, obrazky: cesty });
+      v = await rest('rpc/robot_motohodiny', 'POST', { p_beh: beh, p_hodnoty: hodnoty, p_fotka: cesty[0] });
+    } else if (akce === 'kontrola') {
+      v = await rest('rpc/robot_kontrola', 'POST', { p_beh: beh, p_vysledek: kontrola, p_fotka: cesty[0] || null });
+    } else {
+      await rest(`robot_beh?id=eq.${beh}`, 'PATCH', { obrazky: cesty, zmeneno: ted.toISOString() });
     }
-    if (akce === 'kontrola') {
-      const v = await rest('rpc/robot_kontrola', 'POST', { p_beh: beh, p_vysledek: kontrola, p_fotka: cesty[0] || null });
-      await uklidKontrol().catch(() => {});
-      return odpoved({ ok: true, ...v, obrazky: cesty });
-    }
-    await rest(`robot_beh?id=eq.${beh}`, 'PATCH', { obrazky: cesty, zmeneno: ted.toISOString() });
+    await uklidGalerie().catch(() => {});
+    return odpoved({ ok: true, ...v, obrazky: cesty });
   } catch (e) {
     await smazObrazky(cesty);
     throw e;
-  }
-  // úklid: obrázky robota ve složce správce jen u posledních běhů (motohodiny zůstávají u odečtu, poslední snímek
-  // přehledu taky – ať ho nevytlačí obrázky z nepovedených kontrol)
-  const behy = await rest('robot_beh?select=id,prikaz,obrazky&order=spusteno.desc&limit=200').catch(() => []);
-  const sObrazky = (behy as { id: string; prikaz: string; obrazky: string[] }[]).filter((x) => (x.obrazky || []).some((c) => c.startsWith('spravce/panel/')));
-  const posledniSnimek = sObrazky.find((x) => x.prikaz === 'snimek')?.id;
-  for (const x of sObrazky.slice(DRZET_SNIMKU).filter((y) => y.id !== posledniSnimek)) {
-    await smazObrazky(x.obrazky.filter((c) => c.startsWith('spravce/panel/')));
-    await rest(`robot_beh?id=eq.${x.id}`, 'PATCH', { obrazky: x.obrazky.filter((c) => !c.startsWith('spravce/panel/')) }).catch(() => {});
-  }
-  return odpoved({ ok: true, obrazky: cesty });
-}
-
-// Obrázky chyb z kontrol: jen u posledních kontrol a u chyb, které appka ukazuje (panel_chyba.fotka).
-async function uklidKontrol() {
-  const stare = await rest(`robot_beh?select=id,obrazky&prikaz=eq.kontrola&order=spusteno.desc&offset=${DRZET_KONTROL}&limit=200`);
-  const pryc = (stare as { id: string; obrazky: string[] }[]).filter((x) => (x.obrazky || []).some((c) => c.startsWith('panel/')));
-  if (!pryc.length) return;
-  const drzet = new Set((await rest('panel_chyba?select=fotka&fotka=not.is.null&limit=1000') as { fotka: string }[]).map((x) => x.fotka));
-  for (const x of pryc) {
-    const smazat = x.obrazky.filter((c) => c.startsWith('panel/') && !drzet.has(c));
-    if (!smazat.length) continue;
-    await smazObrazky(smazat);
-    await rest(`robot_beh?id=eq.${x.id}`, 'PATCH', { obrazky: x.obrazky.filter((c) => !smazat.includes(c)) });
   }
 }
 

@@ -1015,6 +1015,29 @@ export function odlozenoDo(vyzva, ted = new Date()) {
   return t && t > ted ? t : null;
 }
 
+// ---------- Kontrola panelu robotem (Michal 7. 12.: „potřeboval bych nastavování, po jakém intervalu“) ----------
+// Stejná mřížka jako v databázi (db/035 robot_kontrola_plan): od 0:07 každých N minut, pražský čas.
+export const INTERVALY_KONTROLY = [10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];
+const SLOVY_INTERVAL = {
+  30: 'každou půlhodinu', 60: 'každou hodinu', 90: 'každou hodinu a půl', 120: 'každé 2 hodiny', 180: 'každé 3 hodiny',
+  240: 'každé 4 hodiny', 360: 'každých 6 hodin',
+};
+/** „každých 15 minut“, „každou půlhodinu“, „každé 2 hodiny“ (neznámá hodnota = výchozích 30 minut jako v databázi). */
+export function textIntervalu(min) {
+  const m = INTERVALY_KONTROLY.includes(Number(min)) ? Number(min) : 30;
+  return SLOVY_INTERVAL[m] || `každých ${m} minut`;
+}
+/** Kdy podle mřížky přijde další kontrola (Date), nejdřív teď. Kontrola začne, jen když nikdo není v práci. */
+export function dalsiKontrola(interval, ted = new Date()) {
+  const n = INTERVALY_KONTROLY.includes(Number(interval)) ? Number(interval) : 30;
+  const [hod, min] = hodinyVPrazeKontrola.format(ted).split(':').map(Number);
+  const nyni = hod * 60 + min;
+  const dalsi = 7 + Math.ceil((nyni - 7) / n) * n;   // minuta dne (může přetéct přes půlnoc)
+  const zaklad = new Date(ted.getTime() - (ted.getSeconds() * 1000 + ted.getMilliseconds()));
+  return new Date(zaklad.getTime() + (dalsi - nyni) * 60000);
+}
+const hodinyVPrazeKontrola = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
 // ---------- Noční klid (Michal 30. 11.: hlášky nesmí v noci vyskakovat nahlas) ----------
 const hodinyVPraze = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** Je teď noční klid? klid = { od: '20:00', do: '07:00' } (přes půlnoc i v rámci dne); stejné od a do = klid vypnutý. */

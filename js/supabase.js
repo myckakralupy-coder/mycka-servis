@@ -151,6 +151,18 @@ export function klient(url, klic) {
       const d = await vysledek(res);
       return `${url}/storage/v1${d.signedURL}`;
     },
+    /** Víc podepsaných odkazů jedním dotazem (galerie): { cesta: url }. */
+    async podepsaneUrl(bucket, cesty, sekund = 3600) {
+      if (!cesty?.length) return {};
+      const t = await token();
+      const res = await fetchSit(`${url}/storage/v1/object/sign/${bucket}`, {
+        method: 'POST',
+        headers: { apikey: klic, Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expiresIn: sekund, paths: cesty }),
+      });
+      const d = await vysledek(res);
+      return Object.fromEntries((Array.isArray(d) ? d : []).filter((x) => x?.signedURL && x.path).map((x) => [x.path, `${url}/storage/v1${x.signedURL}`]));
+    },
     async funkce(nazev, telo) {
       const t = await token();
       // Bez přihlášení (žádost o přístup) jde veřejný klíč – funkce si sama hlídá, co smí kdo.
