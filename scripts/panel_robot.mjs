@@ -94,7 +94,11 @@ export const OBLASTI = {
   cela: { left: 0, top: 0, width: 1280, height: 800 },          // celá obrazovka (hledání tlačítka SERVICE v menu)
 };
 const BOXY = ['box1', 'box2', 'box3', 'box4', 'box5'];
-export const PRIKAZY = ['ekonomika', 'motohodiny', 'snimek', 'kontrola'];
+export const PRIKAZY = ['ekonomika', 'motohodiny', 'snimek', 'kontrola', 'hlidac'];
+// Hlídač (db/038): zůstane přihlášený v M2Web a dělá běhy, které mu dá databáze; jak dlouho nejvýš (GitHub dovolí 6 h).
+export const HLIDAC_MAX_MS = (5 * 60 + 45) * 60 * 1000;
+export const HLIDAC_BEH_MAX_MS = 8 * 60 * 1000;   // jeden běh v hlídači (když se zasekne, hlídač ho ukončí a jede dál)
+export const HLIDAC_SPOJENI_MS = 60 * 60 * 1000;  // obrazovku panelu drží otevřenou, pro jistotu se jednou za hodinu připojí znovu
 /** Záložka GEN v liště SYSTEMS („- GEN“, Tesseract občas „-GEN“). */
 export const RE_GEN = /(^|[^A-Z])GEN([^A-Z]|$)/i;
 /**
@@ -972,15 +976,18 @@ export async function ocr() {
   };
 }
 
-async function pripojPanel(u, log) {
+/** Prohlížeč pro robota (bez oken). */
+async function spustProhlizec() {
   const { chromium } = await import('playwright');
-  const prohlizec = await chromium.launch({ headless: true });
-  try {
-    const kontext = await prohlizec.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-GB', timezoneId: 'Europe/Prague' });
-    const stranka = await kontext.newPage();
-    stranka.setDefaultTimeout(45000);
+  return chromium.launch({ headless: true });
+}
+const novyKontext = (prohlizec) => prohlizec.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-GB', timezoneId: 'Europe/Prague' });
 
-    // 1. přihlášení: Talk2M M2Web
+/** 1. přihlášení: Talk2M M2Web (do kontextu prohlížeče – přihlášení si pamatuje, dokud ho M2Web nezruší). */
+async function prihlasM2Web(kontext, u, log) {
+  const stranka = await kontext.newPage();
+  stranka.setDefaultTimeout(45000);
+  try {
     await stranka.goto(M2WEB, { waitUntil: 'domcontentloaded' });
     await stranka.fill('#account', u.ucet);
     await stranka.fill('#username', u.jmeno);
@@ -995,13 +1002,36 @@ async function pripojPanel(u, log) {
         : 'Přihlášení do M2Web nevyšlo – zkontroluj účet, jméno a heslo v tajném údaji PANEL_ROBOT.');
     }
     log('M2Web: přihlášeno ✓');
+    return stranka;   // zůstane otevřená – M2Web na ní drží přihlášení
+  } catch (e) {
+    await stranka.close().catch(() => {});
+    throw e;
+  }
+}
 
-    // 2. zařízení → Touchpanel (odkaz na vzdálenou obrazovku)
+/**
+ * 2.–3. vzdálená obrazovka panelu v nové záložce (heslo VNC). Vrací { panel, zavri } – zavri zavře jen záložku
+ * s obrazovkou (panel je pak zase volný pro lidi), přihlášení do M2Web zůstane. Když M2Web mezitím odhlásil, vrací null.
+ */
+async function otevriPanel(kontext, u, ctecka, log) {
+  const stranka = await kontext.newPage();
+  stranka.setDefaultTimeout(45000);
+  // Živost spojení (hlídač drží obrazovku otevřenou): kdy naposledy z panelu něco přišlo, a jestli se spojení zavřelo.
+  let posledniProvoz = Date.now();
+  let spojeniZavrene = false;
+  const provoz = () => { posledniProvoz = Date.now(); };
+  stranka.on('websocket', (ws) => { ws.on('framereceived', provoz); ws.on('close', () => { spojeniZavrene = true; }); });
+  stranka.on('requestfinished', provoz);
+  try {
+    // 2. zařízení → Touchpanel (odkaz na vzdálenou obrazovku); když M2Web mezitím odhlásil, je tu zase přihlašovací stránka
     await stranka.goto(`${M2WEB}ui/m2web/device/${encodeURIComponent(ZARIZENI)}`, { waitUntil: 'domcontentloaded' });
     const odkaz = stranka.locator('a[href*="/vnc/"]').first();
-    await odkaz.waitFor({ state: 'attached', timeout: 60000 }).catch(() => {
-      throw new ChybaRobota(`V M2Web jsem u zařízení ${ZARIZENI} nenašel Touchpanel (je zařízení online?).`);
-    });
+    const naskocilo = await Promise.race([
+      odkaz.waitFor({ state: 'attached', timeout: 60000 }).then(() => 'odkaz', () => null),
+      stranka.locator('#account').waitFor({ state: 'visible', timeout: 60000 }).then(() => 'prihlaseni', () => null),
+    ]);
+    if (naskocilo === 'prihlaseni') { await stranka.close().catch(() => {}); return null; }   // M2Web odhlásil
+    if (naskocilo !== 'odkaz') throw new ChybaRobota(`V M2Web jsem u zařízení ${ZARIZENI} nenašel Touchpanel (je zařízení online?).`);
     await stranka.goto(await odkaz.getAttribute('href'), { waitUntil: 'domcontentloaded' });
 
     // 3. druhé přihlášení: heslo VNC (barvy nechá, jak je M2Web nabízí – na tom je čtení ověřené)
@@ -1018,7 +1048,6 @@ async function pripojPanel(u, log) {
     log('Vzdálená obrazovka panelu: připojeno ✓');
     await stranka.waitForTimeout(3000);   // ať se spojení s panelem usadí, než robot poprvé klepne
 
-    const ctecka = await ocr();
     // Plátno Guacamole s obrazovkou panelu: přesné pixely (bez kurzoru, ten má vlastní malé plátno)
     const snimek = async () => {
       const url = await stranka.evaluate(([w, h]) => {
@@ -1045,8 +1074,30 @@ async function pripojPanel(u, log) {
       await cekej(350);
     };
     const panel = vytvorPanel({ snimek, klepni, cekej, ctecka, log });
-    return { panel, zavri: async () => { await ctecka.konec().catch(() => {}); await prohlizec.close(); } };
+    // ziva(): obrazovka je pořád připojená – záložka otevřená, spojení nezavřené, z panelu přišlo něco za poslední
+    // 1,5 minuty a plátno obrazovky tam je. Jinak by robot mohl fotit zamrzlý obraz – hlídač se pak připojí znovu.
+    const ziva = async () => !stranka.isClosed() && !spojeniZavrene && Date.now() - posledniProvoz < 90000
+      && await stranka.evaluate(([w, h]) => [...document.querySelectorAll('canvas')].some((c) => c.width === w && c.height === h), [SIRKA, VYSKA]).catch(() => false);
+    return { panel, ziva, zavri: () => stranka.close().catch(() => {}) };
   } catch (e) {
+    await stranka.close().catch(() => {});
+    throw e;
+  }
+}
+
+/** Jeden samostatný běh: přihlásit, otevřít panel; zavri zavře všechno (prohlížeč i čtení). */
+async function pripojPanel(u, log) {
+  const prohlizec = await spustProhlizec();
+  let ctecka = null;
+  try {
+    const kontext = await novyKontext(prohlizec);
+    await prihlasM2Web(kontext, u, log);
+    ctecka = await ocr();
+    const p = await otevriPanel(kontext, u, ctecka, log);
+    if (!p) throw new ChybaRobota('M2Web hned po přihlášení odhlásil – zkus to za chvíli.');
+    return { panel: p.panel, zavri: async () => { await p.zavri(); await ctecka.konec().catch(() => {}); await prohlizec.close(); } };
+  } catch (e) {
+    await ctecka?.konec().catch(() => {});
     await prohlizec.close();
     throw e;
   }
@@ -1192,6 +1243,7 @@ async function posliRobotovi(akce, obrazky, pole = {}) {
 export function priprava(env = process.env, ted = new Date()) {
   const prikaz = env.PANEL_ROBOT_PRIKAZ || 'ekonomika';
   if (!PRIKAZY.includes(prikaz)) return `Robot neumí příkaz „${String(prikaz).slice(0, 30)}“.`;
+  if (prikaz === 'hlidac' && !UUID.test(env.PANEL_ROBOT_BEH || '')) return 'Hlídače spouští databáze (plánovaná kontrola), ne ručně.';
   if (prikaz === 'ekonomika' && (env.PANEL_ROBOT_DUVOD || 'rucne') === 'konec_mesice' && !jePosledniDen(ted)) {
     return 'GitHub robota spustil až po půlnoci – zápis konce měsíce nevyšel. Udělej ho tlačítkem v Počítadlech (počítadlo Rok to dorovná).';
   }
@@ -1216,9 +1268,9 @@ export function zpravaPoCteni(vysledky) {
 }
 
 /** Snímek přehledu panelu do appky: připojit, SYSTEMS – GEN, vyfotit, poslat. */
-async function prikazSnimek(u) {
-  await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');
-  const { panel, zavri } = await pripojPanel(u, console.log);
+async function prikazSnimek(u, pripoj = () => pripojPanel(u, console.log)) {
+  await hlas('bezi', 'Připojuji se k panelu (M2Web)…');
+  const { panel, zavri } = await pripoj();
   let s;
   try {
     await hlas('bezi', 'Panel je otevřený – přepínám na přehled SYSTEMS – GEN…');
@@ -1250,9 +1302,9 @@ export async function fotkaKontroly(v, zvyrazni) {
  * Kontrola chyb: připojit, SYSTEMS – GEN, najít červená pole a poslat je databázi i s fotkou přehledu (do galerie
  * panelu). Upozornění (appka, telefony, e-maily) rozešle databáze se serverem webu, jen u nové chyby. Do výpisu jdou jen počty.
  */
-async function prikazKontrola(u) {
-  await hlas('bezi', 'Kontrola panelu: přihlašuji se (M2Web)…');
-  const { panel, zavri } = await pripojPanel(u, console.log);
+async function prikazKontrola(u, pripoj = () => pripojPanel(u, console.log)) {
+  await hlas('bezi', 'Kontrola panelu: připojuji se (M2Web)…');
+  const { panel, zavri } = await pripoj();
   let v;
   let obrazek = null;
   try {
@@ -1271,9 +1323,9 @@ async function prikazKontrola(u) {
 }
 
 /** Motohodiny: SERVICE → OPH, přečíst, poslat (zapíše databáze), panel zpátky na SYSTEMS. */
-async function prikazMotohodiny(u) {
-  await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');
-  const { panel, zavri } = await pripojPanel(u, console.log);
+async function prikazMotohodiny(u, pripoj = () => pripojPanel(u, console.log)) {
+  await hlas('bezi', 'Připojuji se k panelu (M2Web)…');
+  const { panel, zavri } = await pripoj();
   let v;
   try {
     await hlas('bezi', 'Panel je otevřený – jdu do SERVICE → OPH…');
@@ -1293,20 +1345,15 @@ async function prikazMotohodiny(u) {
   await hlas((d.ulozeno || []).length ? 'hotovo' : 'chyba', zprava.slice(0, 600));
 }
 
-async function hlavni() {
-  const chyba = priprava();
-  if (chyba) throw new ChybaRobota(chyba);
-  const prikaz = process.env.PANEL_ROBOT_PRIKAZ || 'ekonomika';
-  const u = udajeRobota(process.env.PANEL_ROBOT, { pin: prikaz === 'ekonomika' });
-  // GitHub tajné údaje skrývá, víceřádkové ale až po řádcích – pro jistotu každou hodnotu zvlášť
-  if (process.env.GITHUB_ACTIONS) for (const v of Object.values(u)) console.log(`::add-mask::${v}`);
-  if (prikaz === 'snimek') { console.log('Robot panelu: snímek přehledu SYSTEMS – GEN.'); return prikazSnimek(u); }
-  if (prikaz === 'kontrola') { console.log('Robot panelu: kontrola chyb na přehledu SYSTEMS – GEN.'); return prikazKontrola(u); }
-  if (prikaz === 'motohodiny') { console.log('Robot panelu: motohodiny (SERVICE → OPH).'); return prikazMotohodiny(u); }
-  const duvod = process.env.PANEL_ROBOT_DUVOD || 'rucne';
+/** Ekonomika: menu → ECONOMICS (PIN) → TOTAL, vyfotit dvě záložky, poslat do schránky, přečíst a zapsat. */
+async function prikazEkonomika(u, duvod, pripoj = () => pripojPanel(u, console.log)) {
+  if (!u.pin && duvod !== 'zkouska') throw new ChybaRobota('Robot nemá PIN Ekonomiky: v tajném údaji PANEL_ROBOT chybí pin=….');
+  if (duvod === 'konec_mesice' && !jePosledniDen()) {
+    throw new ChybaRobota('Zápis konce měsíce se dostal na řadu až po půlnoci – udělej ho tlačítkem v Počítadlech (počítadlo Rok to dorovná).');
+  }
   console.log(`Robot tržeb: ${{ konec_mesice: 'konec měsíce', zkouska: 'zkouška cesty do menu a zpět na SYSTEMS (bez Ekonomiky)' }[duvod] || 'spuštěno ručně'}.`);
-  await hlas('bezi', 'Přihlašuji se k panelu (M2Web)…');
-  const { panel, zavri } = await pripojPanel(u, console.log);
+  await hlas('bezi', 'Připojuji se k panelu (M2Web)…');
+  const { panel, zavri } = await pripoj();
   if (duvod === 'zkouska') {
     try {
       await zkusCestu(panel, { log: console.log });
@@ -1335,6 +1382,148 @@ async function hlavni() {
   await hlas('hotovo', vysledek.varovani ? `${zprava} ${vysledek.varovani}` : zprava);
 }
 
+const NAZVY_PRIKAZU = { ekonomika: 'Ekonomika (tržby)', motohodiny: 'motohodiny (SERVICE → OPH)', snimek: 'snímek přehledu SYSTEMS – GEN',
+  kontrola: 'kontrola chyb na přehledu SYSTEMS – GEN' };
+
+function udelejPrikaz(u, prikaz, duvod, pripoj) {
+  if (prikaz === 'snimek') return prikazSnimek(u, pripoj);
+  if (prikaz === 'kontrola') return prikazKontrola(u, pripoj);
+  if (prikaz === 'motohodiny') return prikazMotohodiny(u, pripoj);
+  if (prikaz === 'ekonomika') return prikazEkonomika(u, duvod || 'rucne', pripoj);
+  return Promise.reject(new ChybaRobota(`Robot neumí příkaz „${String(prikaz).slice(0, 30)}“.`));
+}
+
+/** Volání databáze s klíčem bota (hlídač, db/038). */
+async function rpcBota(nazev, telo = {}) {
+  const { url, klic } = konfigurace();
+  const r = await fetch(`${url}/rest/v1/rpc/${nazev}`, {
+    method: 'POST',
+    headers: { apikey: klic, Authorization: `Bearer ${klic}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_klic: klicBota(), ...telo }),
+  });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(d?.message || `HTTP ${r.status}`);
+  return d;
+}
+const spi = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Jeden běh v hlídači: jako samostatný běh (stejné příkazy, stejná hlášení do appky), jen se nepřihlašuje znovu –
+ * otevře obrazovku panelu v přihlášeném M2Web a po běhu ji zavře. Zaseknutý běh po 8 minutách ukončí a jede dál.
+ */
+export async function behVHlidaci(d, { u, pripoj, hlidac, udelej = udelejPrikaz, hlasit = hlas, maxMs = HLIDAC_BEH_MAX_MS, log = console.log }) {
+  process.env.PANEL_ROBOT_BEH = d.id;
+  process.env.PANEL_ROBOT_PRIKAZ = d.prikaz;
+  process.env.PANEL_ROBOT_DUVOD = d.duvod || 'rucne';
+  log(`Hlídač: ${NAZVY_PRIKAZU[d.prikaz] || d.prikaz}.`);
+  const otevrene = [];
+  const pripojSledovane = async () => { const p = await pripoj(); otevrene.push(p.zavri); return p; };
+  let casovac;
+  try {
+    const prace = udelej(u, d.prikaz, d.duvod, pripojSledovane);
+    prace.catch(() => {});   // když běh dobíhá po vypršení času, jeho chyba už nikoho nezajímá
+    await Promise.race([prace, new Promise((_, ne) => {
+      casovac = setTimeout(() => ne(new ChybaRobota('Běh trval moc dlouho – hlídač ho ukončil. Podívej se na panel, jestli nezůstal v Ekonomice nebo SERVICE.')), maxMs);
+    })]);
+    return true;
+  } catch (e) {
+    const zprava = e instanceof ChybaRobota ? e.message : `Robot spadl: ${e.message}`;
+    log(`::warning::${zprava}`);
+    await hlasit('chyba', zprava.slice(0, 600));
+    return false;
+  } finally {
+    clearTimeout(casovac);
+    for (const zavri of otevrene) await zavri();   // obrazovka panelu je zase volná pro lidi
+    process.env.PANEL_ROBOT_BEH = hlidac;
+    process.env.PANEL_ROBOT_PRIKAZ = 'hlidac';
+  }
+}
+
+/**
+ * Hlídač (Michal 7. 12.: „robot by mohl zůstávat přihlášený kvůli zjednodušení a přihlašovat se jen, když bude
+ * odhlášený“ – „myslím na panel a focení systému“): do M2Web se přihlásí jednou, pak se každých ~20 s ptá databáze, co
+ * dělat (db/038, robot_hlidac_dalsi). Vzdálenou obrazovku panelu drží otevřenou („může být úplně přihlášený a jen
+ * fotit“) a na každý běh jen fotí; když spojení spadne nebo zamrzne, nebo ho M2Web odhlásí, připojí se znovu.
+ * Končí, když mu to databáze řekne (někdo je v práci, kontrola vypnutá, 5 h 40 min), nejpozději po 5 h 45 min.
+ */
+async function prikazHlidac(u) {
+  const hlidac = process.env.PANEL_ROBOT_BEH;
+  const zacatek = Date.now();
+  const log = console.log;
+  const prohlizec = await spustProhlizec();
+  let kontext = null;
+  let ctecka = null;
+  let proc = 'Hlídač skončil.';
+  const prihlas = async () => {
+    if (kontext) await kontext.close().catch(() => {});
+    kontext = await novyKontext(prohlizec);
+    await prihlasM2Web(kontext, u, log);
+  };
+  // Michal 7. 12.: „může být úplně přihlášený a jen fotit“ – obrazovka panelu zůstává otevřená mezi běhy; znovu se
+  // připojí, jen když spojení spadlo (nebo zamrzlo), a pro jistotu jednou za hodinu.
+  let spojeni = null;   // { p, od }
+  const odpoj = async () => { if (spojeni) await spojeni.p.zavri(); spojeni = null; };
+  const pripoj = async () => {
+    if (spojeni && Date.now() - spojeni.od < HLIDAC_SPOJENI_MS && await spojeni.p.ziva()) return { panel: spojeni.p.panel, zavri: async () => {} };
+    if (spojeni) log('Obrazovka panelu: připojuji se znovu.');
+    await odpoj();
+    let p = await otevriPanel(kontext, u, ctecka, log);
+    if (!p) {
+      log('M2Web odhlásil – přihlašuji se znovu.');
+      await prihlas();
+      p = await otevriPanel(kontext, u, ctecka, log);
+    }
+    if (!p) throw new ChybaRobota('M2Web hned po přihlášení odhlásil – zkus to za chvíli.');
+    spojeni = { p, od: Date.now() };
+    return { panel: p.panel, zavri: async () => {} };
+  };
+  try {
+    await prihlas();
+    ctecka = await ocr();
+    log('Hlídač: přihlášený v M2Web, čekám na běhy z appky.');
+    let chybSite = 0;
+    let behu = 0;
+    while (Date.now() - zacatek < HLIDAC_MAX_MS) {
+      let d;
+      try {
+        d = await rpcBota('robot_hlidac_dalsi', { p_hlidac: hlidac });
+        chybSite = 0;
+      } catch (e) {
+        if (++chybSite >= 10) { proc = `Hlídač ztratil spojení s appkou (${e.message}).`; break; }
+        await spi(15000);
+        continue;
+      }
+      if (d?.akce === 'konec') { proc = d.proc || proc; break; }
+      if (d?.akce !== 'beh') { await spi(Math.min(60, Math.max(5, Number(d?.s) || 20)) * 1000); continue; }
+      // po chybě obrazovku zavřít – další běh začne s čistým spojením
+      if (!await behVHlidaci(d, { u, pripoj, hlidac })) await odpoj();
+      behu += 1;
+    }
+    if (Date.now() - zacatek >= HLIDAC_MAX_MS) proc = 'Čas na GitHubu vypršel – další kontrola spustí nového hlídače.';
+    log(`Hlídač končí po ${behu} bězích: ${proc}`);
+  } catch (e) {
+    proc = (e instanceof ChybaRobota ? e.message : `Hlídač spadl: ${e.message}`).slice(0, 300);
+    throw e;
+  } finally {
+    await odpoj();
+    await rpcBota('robot_hlidac_konec', { p_hlidac: hlidac, p_zprava: proc }).catch((x) => log(`Konec hlídače se do appky nezapsal (${x.message}).`));
+    await ctecka?.konec().catch(() => {});
+    await prohlizec.close().catch(() => {});
+  }
+}
+
+async function hlavni() {
+  const chyba = priprava();
+  if (chyba) throw new ChybaRobota(chyba);
+  const prikaz = process.env.PANEL_ROBOT_PRIKAZ || 'ekonomika';
+  const u = udajeRobota(process.env.PANEL_ROBOT, { pin: prikaz === 'ekonomika' });
+  // GitHub tajné údaje skrývá, víceřádkové ale až po řádcích – pro jistotu každou hodnotu zvlášť
+  if (process.env.GITHUB_ACTIONS) for (const v of Object.values(u)) console.log(`::add-mask::${v}`);
+  if (prikaz === 'hlidac') { console.log('Robot panelu: hlídač – zůstane přihlášený a dělá běhy z appky.'); return prikazHlidac(u); }
+  console.log(`Robot panelu: ${NAZVY_PRIKAZU[prikaz] || prikaz}.`);
+  return udelejPrikaz(u, prikaz, process.env.PANEL_ROBOT_DUVOD || 'rucne');
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const konec = async (e) => {
     const zprava = e instanceof ChybaRobota ? e.message : `Robot spadl: ${e.message}`;
@@ -1342,12 +1531,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     await hlas('chyba', zprava.slice(0, 600));
     process.exit(1);
   };
+  const jeHlidac = process.env.PANEL_ROBOT_PRIKAZ === 'hlidac';
   if (process.argv.includes('--priprava')) {
     const chyba = priprava();
     if (chyba) await konec(new ChybaRobota(chyba));
-    else await hlas('bezi', 'Robot startuje na GitHubu…');
+    else if (!jeHlidac) await hlas('bezi', 'Robot startuje na GitHubu…');
   } else if (process.argv.includes('--spadl')) {
-    if (!existsSync(ZNACKA)) await hlas('chyba', 'Robot spadl – podrobnosti jsou na GitHubu (odkaz).');
+    if (jeHlidac) await rpcBota('robot_hlidac_konec', { p_hlidac: process.env.PANEL_ROBOT_BEH, p_zprava: 'Hlídač spadl – podrobnosti jsou na GitHubu.' }).catch(() => {});
+    else if (!existsSync(ZNACKA)) await hlas('chyba', 'Robot spadl – podrobnosti jsou na GitHubu (odkaz).');
   } else {
     hlavni().catch(konec);
   }

@@ -166,7 +166,7 @@ export function obrazovkaPanelu(ctx) {
       h('div', { class: 'tlacitka' }, tlacitko('snimek', '📺 Zobrazit přehled teď')),
       posledniSnimek && (bezi(posledniSnimek) || posledniSnimek.stav === 'chyba') ? stavBehu(posledniSnimek) : null,
       h('p', { class: 'tlumene' }, 'Robot se přihlásí přes M2Web, dá panel na SYSTEMS – záložku GEN (přehled funkčnosti: čerpadla, tlaky, teploty, '
-        + 'hlášky) a vyfotí ho. Zmáčkne jen BACK, SYSTEMS a GEN; když už tam panel je, nic. Trvá to asi 2 minuty. '
+        + 'hlášky) a vyfotí ho. Zmáčkne jen BACK, SYSTEMS a GEN; když už tam panel je, nic. Když je robot přihlášený (hlídač), trvá to pár vteřin, jinak asi 2 minuty. '
         + 'Novou fotku přinese i každá pravidelná kontrola – starší jsou v galerii níž.'));
 
     // 🚨 Kontrola chyb: v nastaveném intervalu, když nikdo není v práci (db/031, interval db/035)
@@ -191,6 +191,7 @@ export function obrazovkaPanelu(ctx) {
           : 'Vypnuto – panel se kontroluje jen tlačítkem.')),
       prepKontroly),
       h('label', { class: 'panel-interval-radek' }, h('span', null, 'Jak často'), volbaIntervalu),
+      kontrolaZapnuta ? radekHlidace(s?.hlidac) : null,
       chybyPanelu.length ? h('div', { class: 'panel-chyby-seznam' },
         h('ul', { class: 'seznam' }, chybyPanelu.map((c) => h('li', null,
           h('div', { class: 'nazev' }, `🔴 ${nazevChyby(c)}`),
@@ -377,4 +378,18 @@ function kartaGalerie(ctx) {
   karta.addEventListener('toggle', () => { if (karta.open && !nacteno) nacti(); });
   vykresliZalozky();
   return karta;
+}
+
+/**
+ * Hlídač (db/038, Michal 7. 12.: „robot by mohl zůstávat přihlášený“): je robot přihlášený a čeká na kontroly? Ukazuje se
+ * u kontroly chyb – když hlídač běží, kontrola i tlačítka jdou do pár vteřin, jinak se robot nejdřív spustí (pár minut).
+ */
+function radekHlidace(hl) {
+  if (!hl || hl.zapnuty === false) return null;
+  if (hl.zivy) {
+    return h('p', { class: 'tlumene panel-hlidac' }, `🟢 Robot je přihlášený v M2Web od ${kdyBeh(hl.spusteno)}`
+      + `${hl.behu ? ` (běhů: ${hl.behu})` : ''} – drží obrazovku panelu otevřenou, kontroly a tlačítka jdou do pár vteřin.`);
+  }
+  return h('p', { class: 'tlumene panel-hlidac' }, `⚪ Robot teď není přihlášený${hl.zprava ? ` (${hl.zprava.replace(/\.$/, '')})` : ''}`
+    + ' – přihlásí se sám s další kontrolou, až nikdo nebude v práci.');
 }

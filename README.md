@@ -44,7 +44,9 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   každému, kdo položku vidí, jednou; komu už vyskočila, drží `prichod_videli` a zapisuje jen `zapisnik_prichod_videno`;
   umí ji i AI konektor `zapisnik_pridat`),
   `037_ai_chat.sql` (💬 chat s AI v appce: klíč Gemini ve Vault `ai_gemini_nastav`/`ai_gemini_stav`, nástroje jménem
-  přihlášeného správce `ai_chat`, společný rozdělovač nástrojů `ai_proved`, záznam chatu v `ai_zaznam.osoba_id`)
+  přihlášeného správce `ai_chat`, společný rozdělovač nástrojů `ai_proved`, záznam chatu v `ai_zaznam.osoba_id`),
+  `038_robot_hlidac.sql` (hlídač: robot zůstává přihlášený v M2Web a dělá běhy z databáze `robot_hlidac_dalsi`,
+  `robot_spust` dává běhy živému hlídači, interval kontroly i 5 minut)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -175,6 +177,18 @@ a jedna událost pro server webu za kontrolu: oznámení do telefonů celému t�
 na osobní adresu každého člena týmu. Chyba, která svítí dál, se znovu nehlásí; když zmizí, zmizí i z appky (vrátí-li
 se do 2 hodin, znovu se nehlásí). Do veřejného výpisu na GitHubu jdou jen počty. „📣 Vyzkoušet upozornění všem“
 pošle celému týmu zkoušku (označenou ZKOUŠKA, nejvýš jednou za 10 minut).
+
+**🟢 Hlídač – robot zůstává přihlášený** (`db/038`, Michal 7. 12.: „robot by mohl zůstávat přihlášený kvůli
+zjednodušení a přihlašovat se jen, když bude odhlášený“ – „myslím na panel a focení systému“ – „kdyby zůstával
+přihlášený, udělej ještě po 5 minutách do výběru“): plánovaná kontrola spustí jeden běh robota s příkazem `hlidac`,
+který se do M2Web přihlásí jednou a pak se každých ~20 s ptá databáze, co dělat (`robot_hlidac_dalsi`). Každý běh
+(kontrola, snímek, motohodiny, Ekonomika – i tlačítka z appky) udělá hned: vzdálenou obrazovku panelu drží otevřenou
+a jen fotí (Michal: „může být úplně přihlášený a jen fotit“). Když spojení spadne nebo zamrzne (z panelu 1,5 minuty nic
+nepřišlo), když ho M2Web odhlásí, nebo jednou za hodinu, připojí se znovu. Skončí sám, když je někdo v práci, kontrola je vypnutá, nebo po
+5 h 40 min (GitHub dovolí 6 h) – další kontrola spustí nového; zaseknutý běh po 8 minutách ukončí. Když hlídač neběží,
+všechno jde jako dřív samostatným během. Interval kontroly jde nově i na 5 minut. Vypnout hlídače: `nastaveni.robot_hlidac
+= false`. Instalace prohlížeče a čtení se pamatuje mezi běhy (`actions/cache`), systémové knihovny se stahují jen když
+chybí – samostatný běh tak trvá místo ~4 minut asi minutu.
 
 **🖼️ Galerie panelu** (`db/035`, Michal 7. 12.: „galerii chci mít sdruženou pro všechna čtení panelu oddělené záložkami
 systém (uchovat posledních 40 obrázků, zbytek mazat), motohodiny (taky 40 obr.) a … ekonomiky, tu nemazat“): v Servis →

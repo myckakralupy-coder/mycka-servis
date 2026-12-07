@@ -7,6 +7,7 @@ import {
   BODY, ZKONTROLUJ, udajeRobota, jePosledniDen, priprava, zpravaPoCteni, druhObrazovky, projdiPanel, zkusCestu, ChybaRobota,
   projdiServis, snimekPanelu, motohodinyZRadku, zpravaMotohodin, PRIKAZY,
   kontrolaPanelu, fotkaKontroly, cervenaPole, spolecnaPole, rozdelPole, jeMotovlod, zpravaKontroly, nazevChyby, POLE_MOTOVLOD, RE_GEN,
+  behVHlidaci, HLIDAC_MAX_MS,
 } from '../scripts/panel_robot.mjs';
 
 let ok = 0;
@@ -464,6 +465,50 @@ over('SERVICE (nápis SER v liště)', druhObrazovky({ ekonomika: '', systemy: '
 const povolene = new Set(['ekonomika', 'systemy', 'servis', 'oph', 'gen', 'zpet', 'total', 'cash', 'karta', ...'0123456789']);
 over('ve všech průchodech kliká jen na povolená místa (BACK jen tam, kde je)', vsechnyKliky.flat().filter((k) => !povolene.has(k)), []);
 over('ve výpisu nejsou žádné texty z panelu, jen názvy kroků', r.log.every((t) => !/png:|\d{3,}/.test(t)), true);
+
+// ---------- Hlídač (Michal 7. 12.: robot zůstává přihlášený, db/038) ----------
+{
+  const H = '11111111-2222-4333-8444-555555555555';
+  const B = '99999999-8888-4777-8666-555555555555';
+  process.env.PANEL_BOT_KLIC = 'mkb_' + 'a'.repeat(64);
+  over('hlídač je mezi příkazy', PRIKAZY.includes('hlidac'), true);
+  over('hlídač skončí před limitem GitHubu (6 h)', HLIDAC_MAX_MS < 6 * 3600 * 1000 && HLIDAC_MAX_MS > 5 * 3600 * 1000, true);
+  over('příprava: hlídač s číslem od databáze, bez PINu', priprava({ PANEL_ROBOT: 'ucet=a\njmeno=b\nheslo=c\nvnc=d', PANEL_ROBOT_PRIKAZ: 'hlidac', PANEL_ROBOT_BEH: H }), null);
+  over('příprava: hlídač ručně bez čísla ne', Boolean(priprava({ PANEL_ROBOT: UDAJE, PANEL_ROBOT_PRIKAZ: 'hlidac' })?.includes('databáze')), true);
+
+  // běh v hlídači: obrazovka panelu se po běhu vždycky zavře, číslo běhu se vrátí hlídači
+  const zaznam = [];
+  const pripoj = async () => { zaznam.push('otevřeno'); return { panel: {}, zavri: async () => { zaznam.push('zavřeno'); } }; };
+  const hlasit = async (stav, zprava) => { zaznam.push(`${stav}:${process.env.PANEL_ROBOT_BEH}:${zprava}`); };
+  let behVidel = null;
+  let r = await behVHlidaci({ id: B, prikaz: 'kontrola', duvod: 'kontrola' }, {
+    u: {}, pripoj, hlidac: H, hlasit, log: () => {},
+    udelej: async (u, prikaz, duvod, p) => { behVidel = [prikaz, duvod, process.env.PANEL_ROBOT_BEH]; await p(); },
+  });
+  over('hlídač: běh dostane svoje číslo a příkaz', [r, behVidel], [true, ['kontrola', 'kontrola', B]]);
+  over('hlídač: obrazovka panelu se po běhu zavře, číslo zpátky hlídače', [zaznam, process.env.PANEL_ROBOT_BEH, process.env.PANEL_ROBOT_PRIKAZ],
+    [['otevřeno', 'zavřeno'], H, 'hlidac']);
+  zaznam.length = 0;
+  r = await behVHlidaci({ id: B, prikaz: 'snimek' }, {
+    u: {}, pripoj, hlidac: H, hlasit, log: () => {},
+    udelej: async (u, prikaz, duvod, p) => { await p(); throw new ChybaRobota('Obrazovka panelu zmizela.'); },
+  });
+  over('hlídač: chyba běhu se nahlásí u běhu, hlídač jede dál', [r, zaznam], [false, ['otevřeno', `chyba:${B}:Obrazovka panelu zmizela.`, 'zavřeno']]);
+  zaznam.length = 0;
+  r = await behVHlidaci({ id: B, prikaz: 'motohodiny' }, {
+    u: {}, pripoj, hlidac: H, hlasit, log: () => {}, maxMs: 50,
+    udelej: async (u, prikaz, duvod, p) => { await p(); await new Promise((ok2) => setTimeout(ok2, 300)); throw new Error('pozdě'); },
+  });
+  await new Promise((ok2) => setTimeout(ok2, 350));   // dobíhající běh nesmí shodit proces
+  over('hlídač: zaseknutý běh ukončí po čase a obrazovku zavře', [r, zaznam.length, zaznam[1]?.startsWith(`chyba:${B}:Běh trval moc dlouho`), zaznam[2]],
+    [false, 3, true, 'zavřeno']);
+  zaznam.length = 0;
+  r = await behVHlidaci({ id: B, prikaz: 'kontrola' }, {
+    u: {}, hlidac: H, hlasit, log: () => {}, pripoj: async () => { throw new ChybaRobota('M2Web hned po přihlášení odhlásil – zkus to za chvíli.'); },
+    udelej: async (u, prikaz, duvod, p) => { await p(); },
+  });
+  over('hlídač: nepřipojí se → chyba u běhu, nic otevřeného', [r, zaznam], [false, [`chyba:${B}:M2Web hned po přihlášení odhlásil – zkus to za chvíli.`]]);
+}
 
 console.log(`Testy robota tržeb: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

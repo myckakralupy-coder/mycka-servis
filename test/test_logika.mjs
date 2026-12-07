@@ -865,6 +865,8 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('další kontrola: 15 min, 12:08 → 12:22', hm(dalsiKontrola(15, new Date('2026-12-07T11:08:00Z'))), '12:22');
   over('další kontrola: přes půlnoc', hm(dalsiKontrola(120, new Date('2026-12-07T22:30:00Z'))), '00:07');
   over('další kontrola: letní čas', hm(dalsiKontrola(60, new Date('2026-07-07T09:59:00Z'))), '12:07');
+  over('další kontrola: 5 min (hlídač), 12:08 → 12:12', hm(dalsiKontrola(5, new Date('2026-12-07T11:08:30Z'))), '12:12');
+  over('interval 5 minut slovy', textIntervalu(5), 'každých 5 minut');
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

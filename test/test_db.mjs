@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -2458,6 +2458,116 @@ ok++;
   await db.query('select public.ai_gemini_nastav(null)');
   over((await db.query("select count(*)::int n from vault.secrets where name = 'gemini_klic'")).rows[0].n === 0, 'chat: odpojit smaže klíč');
   await db.exec("delete from public.ai_zaznam; delete from public.ai_pristup; delete from public.zapisnik where text like 'Objednat sůl%'; delete from public.ukol where nazev like 'Box 4 – kape%';");
+}
+
+// ---------- Robot panelu jako hlídač, který zůstává přihlášený (038) ----------
+{
+  await db.exec(sql('db/038_robot_hlidac.sql'));   // po znovu puštěných migracích výš (035 vrací staré funkce)
+  await db.exec(sql('db/038_robot_hlidac.sql'));   // jde pustit znovu
+  const nastav = (klic, hodnota) => db.query('insert into public.nastaveni (klic, hodnota) values ($1, $2::jsonb) on conflict (klic) do update set hodnota = excluded.hodnota', [klic, hodnota]);
+  const github = async () => (await db.query("select * from net.odeslane where url like 'https://api.github.com/%' order by id")).rows;
+  const beh = async (id) => (await db.query('select * from public.robot_beh where id = $1', [id])).rows[0];
+  const hlidac = async (id) => (await db.query('select * from public.robot_hlidac where id = $1', [id])).rows[0];
+  const spust = async (duvod, prikaz) => (await db.query('select public.robot_spust($1, null, now(), $2) v', [duvod, prikaz])).rows[0].v;
+  await db.exec("delete from public.robot_beh; delete from public.robot_hlidac; update public.dochazka set odchod = prichod + interval '1 hour' where odchod is null;");
+  await nastav('robot_kontrola', 'true');
+  await nastav('robot_kontrola_interval', '5');
+  over((await db.query('select public.robot_kontrola_interval() v')).rows[0].v === 5, 'hlídač: interval kontroly i 5 minut');
+  const kb = (await jako(S, 'select public.novy_klic_bota() k')).rows[0].k;
+  const dalsi = async (id, klic = kb) => jako(null, 'select public.robot_hlidac_dalsi($1, $2) v', [klic, id]);
+
+  // plánovaná kontrola spustí hlídače; běh jen zapíše pro něj
+  let pred = (await github()).length;
+  const k1 = await spust('kontrola', 'kontrola');
+  let b = await beh(k1);
+  const hid = b?.hlidac;
+  let g = (await github()).slice(pred);
+  let h = await hlidac(hid);
+  over(hid && b.stav === 'ceka' && b.pozadavek === null && g.length === 1 && g[0].body.inputs.prikaz === 'hlidac' && g[0].body.inputs.beh === hid
+    && h.stav === 'ceka' && h.pozadavek === Number(g[0].id), 'hlídač: plánovaná kontrola ho spustí, běh čeká na něj', JSON.stringify([b, g, h]).slice(0, 500));
+  // ruční snímek jde rovnou hlídači (GitHub se nevolá)
+  pred = (await github()).length;
+  const s1 = await spust('rucne', 'snimek');
+  over((await beh(s1)).hlidac === hid && (await github()).length === pred, 'hlídač: snímek z appky jde přihlášenému hlídači');
+
+  // hlídač se ptá: nejdřív nejstarší běh, pak další, pak čekat
+  over((await dalsi(hid, 'mkb_' + '0'.repeat(64))).chyba?.includes('Špatný klíč'), 'hlídač: bez klíče bota nic');
+  let r = await dalsi(hid);
+  over(r.rows?.[0]?.v?.akce === 'beh' && r.rows[0].v.id === k1 && r.rows[0].v.prikaz === 'kontrola' && (await beh(k1)).stav === 'bezi',
+    'hlídač: dostane kontrolu', JSON.stringify(r));
+  h = await hlidac(hid);
+  over(h.stav === 'bezi' && h.signal && h.behu === 1, 'hlídač: ozval se, běží', JSON.stringify(h));
+  r = await dalsi(hid);
+  over(r.rows?.[0]?.v?.akce === 'beh' && r.rows[0].v.id === s1 && r.rows[0].v.prikaz === 'snimek', 'hlídač: pak snímek', JSON.stringify(r));
+  r = await dalsi(hid);
+  over(r.rows?.[0]?.v?.akce === 'cekej' && r.rows[0].v.s === 20, 'hlídač: nic nečeká → počkat', JSON.stringify(r));
+  over((await db.query('select public.robot_hlidac_zivy() v')).rows[0].v === hid, 'hlídač: je živý');
+  // výsledek kontroly hlásí běh jako dřív
+  await jako(null, 'select public.robot_stav($1, $2, $3, $4)', [kb, k1, 'hotovo', 'Panel bez chyb.']);
+  over((await beh(k1)).stav === 'hotovo', 'hlídač: běh hlásí hotovo jako dřív');
+
+  // stav pro appku
+  r = await jako(S, 'select public.stav_robota() v');
+  over(r.rows?.[0]?.v?.hlidac?.id === hid && r.rows[0].v.hlidac.zivy === true && r.rows[0].v.hlidac.behu === 2, 'hlídač: appka vidí, že robot je přihlášený', JSON.stringify(r.rows?.[0]?.v?.hlidac));
+  over((await jako(A, 'select * from public.robot_hlidac')).rows?.length === 0, 'hlídač: zaměstnanec ho nevidí');
+  over((await jako(S, "select public.robot_hlidac_spust()")).chyba && (await jako(null, "select public.robot_github(gen_random_uuid(), 'x', 'y')")).chyba,
+    'hlídač: spustit z appky přímo nejde');
+
+  // někdo přišel do práce → hlídač skončí; další příkaz jde samostatně
+  const dId = (await db.query("insert into public.dochazka (osoba_id, den, prichod) values ($1, public.dnes(), now() - interval '5 minutes') returning id", [A])).rows[0].id;
+  r = await dalsi(hid);
+  over(r.rows?.[0]?.v?.akce === 'konec' && r.rows[0].v.proc.includes('v práci') && (await hlidac(hid)).konec, 'hlídač: někdo je v práci → konec', JSON.stringify(r));
+  over((await db.query('select public.robot_hlidac_zivy() v')).rows[0].v === null, 'hlídač: už není živý');
+  pred = (await github()).length;
+  const s2 = await spust('rucne', 'snimek');
+  g = (await github()).slice(pred);
+  over((await beh(s2)).hlidac === null && g.length === 1 && g[0].body.inputs.prikaz === 'snimek' && g[0].body.inputs.beh === s2, 'hlídač: bez hlídače snímek samostatně jako dřív', JSON.stringify(g));
+  await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+  await db.query('delete from public.dochazka where id = $1', [dId]);
+
+  // hlídač skončí, když mu něco zůstalo → pošle se GitHubu samostatně
+  const k2 = await spust('kontrola', 'kontrola');
+  const hid2 = (await beh(k2)).hlidac;
+  over(hid2 && hid2 !== hid, 'hlídač: další kontrola spustí nového');
+  await dalsi(hid2);   // vezme si kontrolu
+  const s3 = await spust('rucne', 'snimek');
+  pred = (await github()).length;
+  await jako(null, 'select public.robot_hlidac_konec($1, $2, $3)', [kb, hid2, 'Hlídač spadl.']);
+  b = await beh(s3);
+  g = (await github()).slice(pred);
+  over(b.hlidac === null && b.stav === 'ceka' && b.pozadavek === Number(g[0]?.id) && g[0]?.body.inputs.prikaz === 'snimek' && (await hlidac(hid2)).zprava === 'Hlídač spadl.',
+    'hlídač: co mu zůstalo, jde samostatně', JSON.stringify([b, g]).slice(0, 400));
+  await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+
+  // odmlčený hlídač: dorovnání ho uzavře; po 5 h 40 min skončí sám
+  const k3 = await spust('kontrola', 'kontrola');
+  const hid3 = (await beh(k3)).hlidac;
+  await dalsi(hid3);
+  // dělá dlouhý běh (hlásí se) → pořád živý, i když se sám 4 minuty neozval
+  await db.query("update public.robot_hlidac set signal = now() - interval '4 minutes' where id = $1", [hid3]);
+  over((await db.query('select public.robot_hlidac_zivy() v')).rows[0].v === hid3, 'hlídač: při dlouhém běhu pořád živý (nový běh nejde samostatně)');
+  await db.query("update public.robot_beh set zmeneno = now() - interval '11 minutes' where id = $1", [k3]);
+  over((await db.query('select public.robot_hlidac_zivy() v')).rows[0].v === null, 'hlídač: běh se dlouho nehlásí a hlídač mlčí → není živý');
+  await db.query("update public.robot_hlidac set signal = now() - interval '6 minutes' where id = $1", [hid3]);
+  await jako(S, 'select public.stav_robota()');
+  over((await hlidac(hid3)).konec && (await hlidac(hid3)).zprava.includes('ozývat'), 'hlídač: odmlčený se uzavře');
+  await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+  const k4 = await spust('kontrola', 'kontrola');
+  const hid4 = (await beh(k4)).hlidac;
+  await dalsi(hid4);
+  await db.query("update public.robot_hlidac set spusteno = now() - interval '5 hours 41 minutes' where id = $1", [hid4]);
+  r = await dalsi(hid4);
+  over(r.rows?.[0]?.v?.akce === 'konec' && r.rows[0].v.proc.includes('vypršel'), 'hlídač: po 5 h 40 min skončí', JSON.stringify(r));
+  await db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+
+  // vypnutý hlídač = všechno jako dřív
+  await nastav('robot_hlidac', 'false');
+  pred = (await github()).length;
+  const k5 = await spust('kontrola', 'kontrola');
+  g = (await github()).slice(pred);
+  over((await beh(k5)).hlidac === null && g.length === 1 && g[0].body.inputs.prikaz === 'kontrola', 'hlídač vypnutý: kontrola samostatně jako dřív', JSON.stringify(g));
+  await nastav('robot_hlidac', 'true');
+  await db.exec("delete from public.robot_beh; delete from public.robot_hlidac; delete from public.nastaveni where klic in ('robot_hlidac', 'robot_kontrola', 'robot_kontrola_interval');");
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

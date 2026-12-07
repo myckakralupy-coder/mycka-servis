@@ -1017,7 +1017,7 @@ export function odlozenoDo(vyzva, ted = new Date()) {
 
 // ---------- Kontrola panelu robotem (Michal 7. 12.: „potřeboval bych nastavování, po jakém intervalu“) ----------
 // Stejná mřížka jako v databázi (db/035 robot_kontrola_plan): od 0:07 každých N minut, pražský čas.
-export const INTERVALY_KONTROLY = [10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];
+export const INTERVALY_KONTROLY = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];   // 5 min s hlídačem (db/038)
 const SLOVY_INTERVAL = {
   30: 'každou půlhodinu', 60: 'každou hodinu', 90: 'každou hodinu a půl', 120: 'každé 2 hodiny', 180: 'každé 3 hodiny',
   240: 'každé 4 hodiny', 360: 'každých 6 hodin',
