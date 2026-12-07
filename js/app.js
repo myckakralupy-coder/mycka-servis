@@ -23,6 +23,7 @@ const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby)
   .finally(() => zkontrolujPripominky(ctx, volby));
 import { obrazovkaVice } from './obrazovky/vice.js';
 import { obrazovkaNavody } from './obrazovky/navody.js';
+import { obrazovkaUpravNavod } from './obrazovky/navod-editor.js';
 import { obrazovkaKontakty } from './obrazovky/kontakty.js';
 import { obrazovkaRim } from './obrazovky/rim.js';
 import { obrazovkaSklad } from './obrazovky/sklad.js';
@@ -52,6 +53,8 @@ const TRASY = [
   [/^\/upozorneni$/, obrazovkaUpozorneni],
   [/^\/zapisnik$/, obrazovkaZapisnik],
   [/^\/chat$/, obrazovkaChat],
+  [/^\/navody\/novy$/, (ctx) => obrazovkaUpravNavod(ctx, null)],
+  [/^\/navody\/([\w-]+)\/upravit$/, obrazovkaUpravNavod],
   [/^\/navody(?:\/([\w-]+))?$/, obrazovkaNavody],
   [/^\/kontakty$/, obrazovkaKontakty],
   [/^\/rim$/, obrazovkaRim],

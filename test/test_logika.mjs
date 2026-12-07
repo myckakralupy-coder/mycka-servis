@@ -869,5 +869,47 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('interval 5 minut slovy', textIntervalu(5), 'každých 5 minut');
 }
 
+// ---------- Úprava návodů ----------
+{
+  const { idNavodu, konceptNavodu, navodZKonceptu, fotkyKeSmazani, idFotekNavodu } = await import('../js/logika.js');
+  let n = 0;
+  const nahoda = () => ['aaaa', 'aaaa', 'bbbb'][n++] || 'zzzz';
+  over('id návodu z názvu bez diakritiky, obsazené přeskočí', idNavodu('Výměna těsnění – box 3!', ['vymena_tesneni_box_3_aaaa'], nahoda), 'vymena_tesneni_box_3_bbbb');
+  over('id návodu z prázdného názvu', idNavodu('  ', [], () => 'x1y2'), 'navod_x1y2');
+  const ulozeny = {
+    id: 'kloub', nazev: 'Oprava kloubu', kategorie: 'pistole', aktivni: true, poradi: 1,
+    obsah: { uvod: 'Kape kloub.', naradi: ['klíč 22', 'kleště'], varovani: ['Vypni box'], dil_skladem: 'dil1', fotka: 'k2',
+      kroky: [{ text: 'Odpoj hadici.', fotky: [{ id: 'k1', popis: 'Kloub', w: 965, h: 542 }] }, { text: 'Vyměň těsnění.', varovani: true, fotky: [{ id: 'k2', popis: null, w: 10, h: 20 }] }],
+      odkazy: [{ text: 'Výrobce', url: 'https://example.com/x' }] },
+  };
+  const k = konceptNavodu(ulozeny);
+  over('koncept z návodu', [k.nazev, k.naradi, k.varovani, k.kroky.length, k.kroky[1].varovani, k.fotka, k.aktivni], ['Oprava kloubu', 'klíč 22\nkleště', 'Vypni box', 2, true, 'k2', true]);
+  const serad = (x) => (Array.isArray(x) ? x.map(serad) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((q) => [q, serad(x[q])])) : x);
+  over('beze změny zpátky stejný obsah', serad(navodZKonceptu(k, ulozeny).navod.obsah), serad(ulozeny.obsah));
+  over('nový prázdný koncept', konceptNavodu(), { nazev: '', kategorie: 'ostatni', uvod: '', naradi: '', dily: '', varovani: '', kroky: [], odkazy: [], fotka: null, aktivni: true });
+  // úpravy: smazat druhý krok, přidat prázdný krok a krok s fotkou, nářadí s prázdnými řádky, odkaz bez textu
+  k.kroky.splice(1, 1);
+  k.kroky.push({ text: '  ', fotky: [] }, { text: '', varovani: false, fotky: [{ id: 'nova1', popis: ' Nové ', w: 1280, h: 720, data: 'AAAA' }] });
+  k.naradi = 'klíč 22\n\n  šroubovák  \n';
+  k.odkazy = [{ text: '', url: 'https://www.ehrle.de/navod.pdf' }, { text: 'Prázdný', url: '' }];
+  const v = navodZKonceptu(k, ulozeny).navod;
+  over('prázdný krok pryč, fotka bez dat a s popisem', v.obsah.kroky, [{ text: 'Odpoj hadici.', fotky: [{ id: 'k1', popis: 'Kloub', w: 965, h: 542 }] },
+    { text: '', fotky: [{ id: 'nova1', popis: 'Nové', w: 1280, h: 720 }] }]);
+  over('seznam po řádcích', v.obsah.naradi, ['klíč 22', 'šroubovák']);
+  over('odkaz bez textu dostane doménu, prázdný pryč', v.obsah.odkazy, [{ text: 'www.ehrle.de', url: 'https://www.ehrle.de/navod.pdf' }]);
+  over('titulní fotka smazaná → první', v.obsah.fotka, 'k1');
+  over('díl na skladě zůstane', v.obsah.dil_skladem, 'dil1');
+  over('fotky ke smazání: jen nepoužívané', fotkyKeSmazani(ulozeny, { obsah: v.obsah }, [{ id: 'jiny', obsah: { kroky: [{ fotky: [{ id: 'k1' }] }] } }]), ['k2']);
+  over('smazaný návod: fotky jiných zůstanou', fotkyKeSmazani(ulozeny, null, [{ id: 'jiny', obsah: { kroky: [{ fotky: [{ id: 'k2' }] }] } }]), ['k1']);
+  over('id fotek i ze srovnání', idFotekNavodu({ obsah: { srovnani: [{ foto: { id: 's1' } }], kroky: [{ fotky: [{ id: 'p1' }] }] } }), ['s1', 'p1']);
+  over('bez názvu chyba', navodZKonceptu({ ...konceptNavodu(), uvod: 'x' }).chyba, 'Napiš název návodu.');
+  over('bez obsahu chyba', navodZKonceptu({ ...konceptNavodu(), nazev: 'X' }).chyba, 'Napiš aspoň úvod nebo jeden krok.');
+  over('špatný odkaz chyba', navodZKonceptu({ ...konceptNavodu(), nazev: 'X', uvod: 'y', odkazy: [{ text: 'a', url: 'javascript:alert(1)' }] }).chyba,
+    'Odkaz „javascript:alert(1)“ musí začínat http:// nebo https://.');
+  const kalk = { id: 'rim', nazev: 'RIM', kategorie: 'pena', obsah: { kalkulacka: 'rim', uvod: 'Ředění' } };
+  over('kalkulačka zůstane i bez kroků', navodZKonceptu({ ...konceptNavodu(kalk), uvod: '' }, kalk).navod.obsah, { kalkulacka: 'rim' });
+  over('skrytý návod', navodZKonceptu({ ...konceptNavodu(ulozeny), aktivni: false }, ulozeny).navod.aktivni, false);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

@@ -2837,3 +2837,82 @@ export function castiChatu(text) {
   }
   return bloky.map(({ typ, radky }) => ({ typ, radky }));
 }
+
+// ---------- Úprava návodů (Michal 7. 12. 2026: „návody udělej editovací a ať můžu přidávat nové“) ----------
+// Koncept = to, co se v editoru upravuje: { nazev, kategorie, uvod, naradi, dily, varovani (text po řádcích),
+// kroky: [{ text, varovani, fotky: [{ id, popis, w, h, data? }] }], odkazy: [{ text, url }], fotka, aktivni }.
+// Ostatní části obsahu (srovnání fotek, kalkulačka, kanystry, díl na skladě) editor nemění a zůstanou.
+const radky = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean);
+
+/** Id nového návodu z názvu: bez diakritiky, malými, podtržítka, s krátkým náhodným koncem (nekoliduje). */
+export function idNavodu(nazev, existujici = [], nahoda = () => Math.random().toString(36).slice(2, 6)) {
+  const zaklad = bezDiakritiky(nazev).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'navod';
+  const obsazeno = new Set(existujici);
+  for (let i = 0; i < 20; i++) {
+    const id = `${zaklad}_${nahoda()}`;
+    if (!obsazeno.has(id) && id !== 'novy') return id;
+  }
+  return `${zaklad}_${Date.now().toString(36)}`;
+}
+
+/** Uložený návod → koncept pro editor. */
+export function konceptNavodu(n = null) {
+  const o = n?.obsah || {};
+  return {
+    nazev: n?.nazev || '',
+    kategorie: n?.kategorie || 'ostatni',
+    uvod: o.uvod || '',
+    naradi: (o.naradi || []).join('\n'),
+    dily: (o.dily || []).join('\n'),
+    varovani: (o.varovani || []).join('\n'),
+    kroky: (o.kroky || []).map((k) => ({ text: k.text || '', varovani: !!k.varovani, fotky: (k.fotky || []).map((f) => ({ ...f })) })),
+    odkazy: (o.odkazy || []).map((x) => ({ text: x.text || '', url: x.url || '' })),
+    fotka: o.fotka || null,
+    aktivni: n ? n.aktivni !== false : true,
+  };
+}
+
+/**
+ * Koncept → { navod: { nazev, kategorie, aktivni, obsah }, chyba }. Prázdné kroky a odkazy vypadnou, seznamy po
+ * řádcích, odkaz jen http(s). Titulní fotka musí být mezi fotkami (jinak první). Ostatní části obsahu zůstanou.
+ */
+export function navodZKonceptu(k, puvodni = null) {
+  const nazev = String(k.nazev || '').trim().slice(0, 120);
+  if (!nazev) return { chyba: 'Napiš název návodu.' };
+  const kroky = (k.kroky || [])
+    .map((x) => ({ text: String(x.text || '').trim(), varovani: !!x.varovani, fotky: (x.fotky || []).filter((f) => f?.id) }))
+    .filter((x) => x.text || x.fotky.length)
+    .map((x) => ({
+      text: x.text,
+      ...(x.varovani ? { varovani: true } : {}),
+      ...(x.fotky.length ? { fotky: x.fotky.map((f) => ({ id: f.id, popis: String(f.popis || '').trim() || null, ...(f.w ? { w: f.w, h: f.h } : {}) })) } : {}),
+    }));
+  const odkazy = (k.odkazy || []).map((x) => ({ text: String(x.text || '').trim(), url: String(x.url || '').trim() }))
+    .filter((x) => x.url);
+  const spatny = odkazy.find((x) => !/^https?:\/\/\S+$/i.test(x.url));
+  if (spatny) return { chyba: `Odkaz „${spatny.url}“ musí začínat http:// nebo https://.` };
+  const stary = { ...(puvodni?.obsah || {}) };
+  for (const klic of ['uvod', 'naradi', 'dily', 'varovani', 'kroky', 'odkazy', 'fotka']) delete stary[klic];
+  const obsah = { ...stary };
+  if (String(k.uvod || '').trim()) obsah.uvod = String(k.uvod).trim();
+  if (radky(k.naradi).length) obsah.naradi = radky(k.naradi);
+  if (radky(k.dily).length) obsah.dily = radky(k.dily);
+  if (radky(k.varovani).length) obsah.varovani = radky(k.varovani);
+  if (kroky.length) obsah.kroky = kroky;
+  if (odkazy.length) obsah.odkazy = odkazy.map((x) => ({ text: x.text || x.url.replace(/^https?:\/\//i, '').split('/')[0], url: x.url }));
+  const vsechnyFotky = [...(obsah.srovnani || []).map((s) => s.foto?.id), ...kroky.flatMap((x) => (x.fotky || []).map((f) => f.id))].filter(Boolean);
+  const fotka = vsechnyFotky.includes(k.fotka) ? k.fotka : vsechnyFotky[0];
+  if (fotka) obsah.fotka = fotka;
+  if (!obsah.uvod && !kroky.length && !obsah.kalkulacka && !obsah.srovnani) return { chyba: 'Napiš aspoň úvod nebo jeden krok.' };
+  return { navod: { nazev, kategorie: k.kategorie || 'ostatni', aktivni: k.aktivni !== false, obsah } };
+}
+
+/** Id všech fotek návodu (srovnání i kroky). */
+export const idFotekNavodu = (n) => [...(n?.obsah?.srovnani || []).map((s) => s.foto?.id),
+  ...(n?.obsah?.kroky || []).flatMap((k) => (k.fotky || []).map((f) => f.id))].filter(Boolean);
+
+/** Fotky, které po uložení (nebo smazání) návodu nikdo nepoužívá – smazat z databáze. */
+export function fotkyKeSmazani(stary, novy, ostatni = []) {
+  const zustane = new Set([...idFotekNavodu(novy), ...ostatni.filter((n) => n.id !== stary?.id).flatMap(idFotekNavodu)]);
+  return [...new Set(idFotekNavodu(stary))].filter((id) => !zustane.has(id));
+}

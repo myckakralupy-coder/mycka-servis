@@ -1,4 +1,5 @@
 // Návody: postupy po krocích s fotkami (z Notionu). Fotky se otevřou přes celou obrazovku, listuje se tažením.
+// Správce je upravuje a přidává nové (navod-editor.js) a vidí i skryté.
 import { h, prazdne } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { KATEGORIE_NAVODU } from '../vychozi.js';
@@ -15,7 +16,7 @@ export function fotkyNavodu(n) {
 }
 
 export async function obrazovkaNavody(ctx, id) {
-  const navody = await ctx.data.navody();
+  const navody = ctx.spravce ? await ctx.data.navodyVsechny().catch(() => ctx.data.navody()) : await ctx.data.navody();
   const navod = id && navody.find((n) => n.id === id);
   return navod ? detail(ctx, navod) : seznam(ctx, navody);
 }
@@ -40,11 +41,11 @@ function seznam(ctx, navody) {
       const pocetKroku = (n.obsah?.kroky || []).length;
       const pocetFotek = fotkyNavodu(n).length;
       const titulni = n.obsah?.fotka ? fotkyNavodu(n).find((f) => f.id === n.obsah.fotka) || { id: n.obsah.fotka } : fotkyNavodu(n)[0];
-      return h('a', { class: 'navod-karta', href: n.obsah?.kalkulacka === 'rim' ? '#/rim' : `#/navody/${n.id}` },
+      return h('a', { class: `navod-karta${n.aktivni === false ? ' skryty' : ''}`, href: n.obsah?.kalkulacka === 'rim' ? '#/rim' : `#/navody/${n.id}` },
         titulni ? foto(ctx, titulni, 'navod-nahled') : h('span', { class: 'navod-nahled ikona-misto', 'aria-hidden': 'true' }, n.obsah?.kalkulacka ? '🧪' : ikona),
         h('span', { class: 'navod-text' },
           h('b', null, n.nazev),
-          h('span', { class: 'vedlejsi' }, [`${ikona} ${nazevKat}`,
+          h('span', { class: 'vedlejsi' }, [n.aktivni === false ? '🙈 skrytý' : null, `${ikona} ${nazevKat}`,
             n.obsah?.kalkulacka ? 'kalkulačka' : pocetKroku ? `${pocetKroku} ${kroku(pocetKroku)}` : null,
             pocetFotek ? `${pocetFotek} ${fotek(pocetFotek)}` : null].filter(Boolean).join(' · '))));
     }) : [prazdne('🔎', 'Nic takového tu není.')]));
@@ -63,6 +64,7 @@ function seznam(ctx, navody) {
     hlavicka(ctx, 'Návody', { zpet: '/vice', pod: 'Postupy po krocích s fotkami' }),
     obrazovka(
       pruhUkazky(ctx),
+      ctx.spravce ? h('div', { class: 'navod-upravit' }, h('a', { class: 'tl plne', href: '#/navody/novy' }, '➕ Nový návod')) : null,
       navody.length ? h('input', {
         class: 'vstup hledat', type: 'search', placeholder: '🔎 Hledat v návodech…', 'aria-label': 'Hledat v návodech',
         oninput: (e) => { hledat = e.target.value; vykresli(); },
@@ -93,6 +95,7 @@ function detail(ctx, n) {
   return h('div', null,
     hlavicka(ctx, n.nazev, { zpet: '/navody' }),
     obrazovka(
+      n.aktivni === false ? h('p', { class: 'tlumene' }, '🙈 Skrytý návod – vidíš ho jen ty. Zapneš ho v úpravě.') : null,
       o.srovnani ? h('div', { class: 'srovnani' }, o.srovnani.map((s) => h('figure', { class: s.spatne ? 'spatne' : 'dobre' },
         h('button', { class: 'foto-tl', type: 'button', onclick: () => otevri(s.foto), 'aria-label': `Zvětšit: ${s.foto.popis || ''}` }, foto(ctx, s.foto)),
         h('figcaption', null, h('span', { class: 'znacka', 'aria-hidden': 'true' }, s.spatne ? '✗' : '✓'), s.foto.popis)))) : null,
@@ -116,7 +119,8 @@ function detail(ctx, n) {
           k.fotky?.length ? dlazdiceFotek(k.fotky) : null)))) : null,
       o.odkazy?.length ? h('section', { class: 'karta' },
         h('h2', null, '🔗 Odkazy'),
-        h('div', { class: 'odkazy' }, o.odkazy.map((x) => h('a', { class: 'tl svetle plne', href: x.url, target: '_blank', rel: 'noopener' }, `${x.text} ↗`)))) : null));
+        h('div', { class: 'odkazy' }, o.odkazy.map((x) => h('a', { class: 'tl svetle plne', href: x.url, target: '_blank', rel: 'noopener' }, `${x.text} ↗`)))) : null,
+      ctx.spravce ? h('div', { class: 'navod-upravit' }, h('a', { class: 'tl svetle', href: `#/navody/${n.id}/upravit` }, '✏️ Upravit návod')) : null));
 }
 
 /** Ředění barevné pěny jako obrázek: z 1 kanystru 2, ze 2 pak 4. */

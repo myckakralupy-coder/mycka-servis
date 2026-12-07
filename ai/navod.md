@@ -95,6 +95,7 @@ vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hl
 | Nákup a sklad | **Více → 🛒 Nákup a sklad** (`#/sklad`): **+ Přidat, co chybí**; díly na skladě (`#/sklad/dily`): **+ Nový díl**, **+ Přibylo** |
 | Kalendář (směny, akce, servis) | **Více → 📅 Kalendář** (`#/kalendar`): **+ Přidat do kalendáře**, **🔧 Naplánovat servis** |
 | Návody s fotkami | **Více → 📖 Návody** (`#/navody`) |
+| Nový návod, úprava návodu (jen správce) | **Více → 📖 Návody → ➕ Nový návod** (`#/navody/novy`); v návodu dole **✏️ Upravit návod** – název, kategorie, úvod, nářadí, díly, upozornění, kroky s fotkami (⭐ titulní), odkazy, skrýt nebo smazat |
 | Komu volat | **Více → 📇 Kontakty** (`#/kontakty`), nahoře 🚨 Při havárii |
 | Ředění RIMu (nemrznoucí směs) | **Více → 🧪 Ředění RIMu** (`#/rim`) – kalkulačka |
 | Upozornění do telefonu | **Více → 🔔 Upozornění** (`#/upozorneni`) |

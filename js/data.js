@@ -47,7 +47,8 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'odlozitUkon', 'zrusitOdklad',
   'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu', 'intervalKontroly',
-  'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit'];
+  'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit',
+  'ulozNavod', 'smazNavod', 'ulozFotkuNavodu', 'smazFotkyNavodu'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -843,6 +844,12 @@ function supabaseData({ url, klic }) {
   d.zmenNakup = (id, zmeny) => zapis('zmenNakup', { id, zmeny });
   d.smazNakup = (id) => zapis('smazNakup', { id });
   d.navody = () => cti('navody', () => sb.select('navod', 'select=*&aktivni=is.true&order=poradi'));
+  // Úprava návodů (jen správce, jen se signálem): i skryté, uložit, fotky (JPEG v base64), smazat.
+  d.navodyVsechny = () => sb.select('navod', 'select=*&order=poradi');
+  d.ulozNavod = (n) => sb.insert('navod', n, { upsert: true, naKonfliktu: 'id' });
+  d.ulozFotkuNavodu = (id, data) => sb.insert('navod_foto', { id, data }, { upsert: true, naKonfliktu: 'id' });
+  d.smazFotkyNavodu = (ids) => (ids.length ? sb.delete('navod_foto', `id=in.(${ids.map((x) => `"${encodeURIComponent(x)}"`).join(',')})`) : null);
+  d.smazNavod = (id) => sb.delete('navod', `id=eq.${encodeURIComponent(id)}`);
   d.fotkaNavodu = (id) => fotkaZDatabaze(id, async () => {
     const [r] = await sb.select('navod_foto', `select=data&id=eq.${encodeURIComponent(id)}`);
     return r?.data;
@@ -1912,6 +1919,7 @@ function ukazkaData(config) {
 
   // ---------- Posyp ----------
   const jenSpravce = () => { if (d.ja?.role !== 'spravce') chyba('Tohle může jen správce.'); };
+  const fotkyUkazky = new Map();   // fotky nových návodů v ukázce (jen v paměti, base64)
   // Číst peníze smí i nahlížející s oblastí tržby (jako pravidla v databázi), zapisovat jen správce.
   const cteTrzby = () => { if (!smiOblast(d.ja, 'trzby')) chyba('Tohle může jen správce.'); };
   d.posypy = async (od) => st.posypy.filter((p) => p.kdy >= od).sort((a, b) => (a.kdy < b.kdy ? 1 : -1));
@@ -2106,7 +2114,12 @@ function ukazkaData(config) {
     return [n];
   };
   d.smazNakup = async (id) => { jenSpravce(); st.nakup = st.nakup.filter((x) => x.id !== id); ulozit(); };
-  d.navody = async () => [...st.navody].sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
+  d.navody = async () => st.navody.filter((n) => n.aktivni !== false).sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
+  d.navodyVsechny = async () => [...st.navody].sort((a, b) => (a.poradi || 0) - (b.poradi || 0));
+  d.ulozNavod = async (n) => { jenSpravce(); st.navody = [...st.navody.filter((x) => x.id !== n.id), structuredClone(n)]; ulozit(); return [n]; };
+  d.ulozFotkuNavodu = async (id, data) => { jenSpravce(); fotkyUkazky.set(id, data); };
+  d.smazFotkyNavodu = async (ids) => { jenSpravce(); ids.forEach((id) => fotkyUkazky.delete(id)); };
+  d.smazNavod = async (id) => { jenSpravce(); st.navody = st.navody.filter((n) => n.id !== id); ulozit(); };
   // Kalendář: směny plánuje správce; akci přidá každý, mění ji ten, kdo ji založil, a správce (jako v databázi).
   d.smeny = async (od, do_) => st.smeny.filter((s) => s.den >= od && s.den <= do_)
     .sort((a, b) => (a.den + a.zacatek < b.den + b.zacatek ? -1 : 1));
@@ -2271,7 +2284,7 @@ function ukazkaData(config) {
     return [novy];
   };
   d.smazPanelOdecet = async (id) => { jenSpravce(); st.panelOdecty = st.panelOdecty.filter((x) => x.id !== id); ulozit(); };
-  d.fotkaNavodu = async (id) => `navody/${id}.jpg`;
+  d.fotkaNavodu = async (id) => (fotkyUkazky.has(id) ? `data:image/jpeg;base64,${fotkyUkazky.get(id)}` : `navody/${id}.jpg`);
   // Ukázka: 15 minut „sněží“, aby šlo vyzkoušet upozornění na posyp.
   d.ukazkaSnezeni = () => { st.snehDo = Date.now() + 15 * 60000; ulozit(); };
   return d;

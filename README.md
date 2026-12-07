@@ -4,6 +4,10 @@ Webová aplikace na plochu telefonu (PWA) pro obsluhu myčky Ehrle v Kralupech n
 Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a nákup, návody, kontakty,
 ředění RIMu a pro správce tržby. Data jsou v Supabase, v tomhle kódu nejsou.
 
+Návody upravuje a přidává správce přímo v appce (Více → Návody → ➕ Nový návod, v návodu ✏️ Upravit;
+`js/obrazovky/navod-editor.js`): kroky s fotkami (zmenšené na 1280 px, JPEG v `navod_foto`), nářadí, díly, upozornění,
+odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapisovat do `navod`/`navod_foto` smí jen správce (RLS).
+
 - `index.html`, `js/`, `styl.css` – appka bez sestavování (čisté ES moduly).
 - `config.js` – adresa Supabase a veřejný klíč. Prázdné = ukázkový režim (vše jen v telefonu).
 - `db/` – databáze: `001_schema.sql` (tabulky, pravidla přístupu, výpočty), `002_data.sql`

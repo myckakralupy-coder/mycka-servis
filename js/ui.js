@@ -176,11 +176,20 @@ export function fotky({ popis = 'Přidat fotku', galerie = false, poPridani = nu
 
 async function zmensi(soubor, max = 1600) {
   try {
-    const url = URL.createObjectURL(soubor);
+    return (await zmensiObrazek(soubor, max)).blob;
+  } catch {
+    return soubor;
+  }
+}
+
+/** Fotka zmenšená na nejvýš max px (delší strana) jako JPEG → { blob, w, h }. Chyba, když to není obrázek. */
+export async function zmensiObrazek(soubor, max = 1600, kvalita = 0.8) {
+  const url = URL.createObjectURL(soubor);
+  try {
     const img = await new Promise((ok, chyba) => {
       const i = new Image();
       i.onload = () => ok(i);
-      i.onerror = chyba;
+      i.onerror = () => chyba(new Error('Tohle není fotka.'));
       i.src = url;
     });
     const pomer = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
@@ -188,11 +197,11 @@ async function zmensi(soubor, max = 1600) {
     c.width = Math.round(img.naturalWidth * pomer);
     c.height = Math.round(img.naturalHeight * pomer);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', kvalita));
+    if (!blob) throw new Error('Fotku se nepodařilo zmenšit.');
+    return { blob, w: c.width, h: c.height };
+  } finally {
     URL.revokeObjectURL(url);
-    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.8));
-    return blob || soubor;
-  } catch {
-    return soubor;
   }
 }
 

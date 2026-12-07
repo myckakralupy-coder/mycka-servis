@@ -653,6 +653,28 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .srovnani .dobre { box-shadow: inset 0 0 0 2px var(--zelena), var(--stin); }
 .srovnani .dobre .znacka { background: var(--zelena); }
 .kroky { list-style: none; margin: 0 0 10px; padding: 0; counter-reset: krok; }
+/* ✏️ Úprava návodu (jen správce) */
+.navod-upravit { display: flex; gap: 8px; margin: 4px 0 12px; }
+.navod-upravit .tl { flex: 1; }
+.navod-karta.skryty { opacity: .6; }
+.editor-krok { border: 1.5px solid var(--cara); border-radius: 14px; padding: 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+.editor-krok.varovani { border-color: var(--cervena); background: var(--cervena-bg); }
+.editor-krok-hlava { display: flex; align-items: center; gap: 6px; }
+.editor-krok-hlava .krok-cislo { width: 30px; height: 30px; font-size: .95rem; }
+.editor-pozor { display: inline-flex; align-items: center; gap: 4px; font-size: .92rem; font-weight: 600; margin-left: 4px; }
+.editor-mezera { flex: 1; }
+.tl.tl-ikona { min-width: 40px; min-height: 40px; padding: 0 8px; font-size: 1.05rem; }
+.editor-fotky { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.editor-foto { margin: 0; position: relative; display: flex; flex-direction: column; gap: 4px; }
+.editor-foto img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 10px; background: #e9ecf0; display: block; }
+.editor-foto.titulni img { outline: 3px solid var(--zelena); outline-offset: -3px; }
+.editor-foto-tl { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; }
+.editor-foto-tl .tl-ikona { min-width: 34px; min-height: 34px; background: rgba(255, 255, 255, .92); }
+.editor-foto .vstup { font-size: .88rem; padding: 6px 8px; min-height: 36px; }
+.editor-odkaz { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; margin-bottom: 8px; align-items: center; }
+@media (max-width: 480px) { .editor-odkaz { grid-template-columns: 1fr auto; } .editor-odkaz .vstup[type=url] { grid-column: 1; } }
+.editor-dole { display: flex; gap: 8px; justify-content: space-between; margin: 14px 0 24px; flex-wrap: wrap; }
+.tl.editor-smazat { color: var(--cervena); }
 .krok { display: flex; gap: 12px; padding: 14px; margin-bottom: 10px; background: var(--karta); border-radius: var(--r); box-shadow: var(--stin); }
 .krok-cislo {
   width: 34px; height: 34px; border-radius: 50%; background: var(--antracit); color: #fff; display: grid; place-items: center;
