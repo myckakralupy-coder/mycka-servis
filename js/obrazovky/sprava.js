@@ -85,6 +85,7 @@ async function lide(ctx) {
           o.role === 'nahled' ? h('div', { class: 'vedlejsi' }, `Vidí: ${(o.oblasti || []).map(nazevOblasti).join(', ') || 'nic'}`) : null),
         h('div', { class: 'stitky', style: { justifyContent: 'flex-end' } },
           !o.aktivni ? h('span', { class: 'stitek' }, 'neaktivní') : null,
+          o.ai_chat === false && (o.role === 'zamestnanec' || o.role === 'brigada') ? h('span', { class: 'stitek', title: 'Chat s AI vypnutý' }, '💬 vypnutý') : null,
           skoncilPristup(o) ? h('span', { class: 'stitek cerveny' }, 'přístup skončil')
             : o.platnost_do && o.role !== 'spravce' ? h('span', { class: 'stitek' }, `do ${datumPristupu(o.platnost_do)}`) : null,
           o.role === 'spravce' ? h('span', { class: 'stitek modry' }, 'správce')
@@ -304,7 +305,14 @@ async function upravit(ctx, o, sazbaRadek) {
       h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
         'Týdně = týden končí výplatním dnem z Nastavení. Měsíčně = kalendářní měsíc.')));
   poleVyplaty.hidden = o.role === 'nahled';
-  prava.poZmeneRole((r) => { poleVyplaty.hidden = r === 'nahled'; });
+  // 💬 Chat s AI (Michal 7. 12.: „ať jim tu AI můžu vypínat a zapínat“) – jen zaměstnanec a brigádník; správce ho má
+  // vždycky, nahlížející nikdy. Výchozí zapnutý (db/039).
+  const chatAi = h('input', { type: 'checkbox', role: 'switch', checked: o.ai_chat !== false });
+  const poleChatu = h('label', { class: 'prepinac pole' },
+    h('span', null, h('b', null, '💬 Chat s AI'), h('br'), h('span', { class: 'tlumene' }, 'Poradí, co je potřeba udělat, a zapíše jen to, co smí')), chatAi);
+  const ukazChat = (r) => { poleChatu.hidden = r !== 'zamestnanec' && r !== 'brigada'; };
+  ukazChat(o.role);
+  prava.poZmeneRole((r) => { poleVyplaty.hidden = r === 'nahled'; ukazChat(r); });
   const chyba = h('div', { class: 'chyba-text', role: 'alert' });
   let zmeny = null;
   let oKolik = 'tyden';
@@ -324,6 +332,7 @@ async function upravit(ctx, o, sazbaRadek) {
       h('div', { class: 'pole' }, h('label', null, 'Jméno'), jmeno),
       prava.uzel,
       poleVyplaty,
+      poleChatu,
       h('label', { class: 'prepinac pole' }, h('span', null, h('b', null, 'Aktivní'), h('br'), h('span', { class: 'tlumene' }, 'Neaktivní se nepřihlásí')), aktivni),
       chyba,
       h('button', {
@@ -342,7 +351,7 @@ async function upravit(ctx, o, sazbaRadek) {
       }
       await ctx.data.upravOsobu(o.id, {
         jmeno: jmeno.value.trim() || o.jmeno, role: zmeny.role, aktivni: aktivni.checked, opravneni: zmeny.opravneni,
-        oblasti: zmeny.oblasti, platnost_do: zmeny.platnost_do,
+        oblasti: zmeny.oblasti, platnost_do: zmeny.platnost_do, ai_chat: chatAi.checked,
       });
       const s = sazba.value.replace(/\D/g, '');
       const v = vyplata.hodnoty()[0];

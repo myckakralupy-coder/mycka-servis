@@ -1,5 +1,5 @@
 // Pomocníci chatu s AI (bez sítě, ať jdou otestovat: test/test_ai_chat.mjs). Používá je index.ts.
-import { NASTROJE, type Nastroj } from './nastroje.ts';
+import { NASTROJE, nastrojeProRoli, type Nastroj } from './nastroje.ts';
 
 export type Zprava = { role: 'ja' | 'ai'; text: string };
 type Cast = Record<string, unknown>;
@@ -56,7 +56,8 @@ export function schemaProGemini(s: unknown): Record<string, unknown> | undefined
   return v;
 }
 
-export function deklaraceNastroju(nastroje: Nastroj[] = NASTROJE) {
+export function deklaraceNastroju(nastroje: Nastroj[] | string = NASTROJE) {
+  if (typeof nastroje === 'string') nastroje = nastrojeProRoli(nastroje);
   return nastroje.map((n) => {
     const parametry = schemaProGemini(n.inputSchema);
     return { name: n.name, description: `${n.title}: ${n.description}`, ...(parametry ? { parameters: parametry } : {}) };
@@ -103,12 +104,32 @@ export function vysledekProGemini(v: { ok?: boolean; vysledek?: unknown; chyba?:
 
 const DNY = ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
 
-/** Pokyny pro Gemini: kdo píše, kdy, pravidla a celý návod k appce. */
-export function pokyny({ jmeno, ted = new Date(), navod = '' }: { jmeno: string; ted?: Date; navod?: string }): string {
+/** Za kolik ms je půlnoc v Kalifornii – tehdy Google obnovuje denní limity zdarma. */
+export function doPulnociLimitu(ted = new Date()): number {
+  const c = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(ted).filter((x) => x.type !== 'literal').map((x) => [x.type, Number(x.value)]));
+  const uplynulo = ((c.hour % 24) * 3600 + c.minute * 60 + c.second) * 1000;
+  return Math.max(60_000, 24 * 3600_000 - uplynulo);
+}
+
+const ROLE = { spravce: 'správce myčky', zamestnanec: 'zaměstnanec myčky', brigada: 'brigádník na myčce' } as Record<string, string>;
+
+/** Pokyny pro Gemini: kdo píše (a s jakými právy), kdy, pravidla a celý návod k appce. */
+export function pokyny({ jmeno, role = 'spravce', ted = new Date(), navod = '' }: { jmeno: string; role?: string; ted?: Date; navod?: string }): string {
   const praha = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', ...o }).format(ted);
   const den = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(ted);
   const denTydne = DNY[new Date(`${den}T12:00:00Z`).getUTCDay()];
-  return `Jsi asistent přímo v servisní appce samoobslužné myčky aut Myčka Kralupy (Kralupy nad Vltavou). Píše ti ${jmeno} – správce myčky – v chatu v appce.
+  const spravce = role === 'spravce';
+  const radit = spravce ? '' : `
+- Píše ti ${role === 'brigada' ? 'brigádník' : 'zaměstnanec'}, ne správce. Hlavně mu raď, co má teď dělat a jak: co je dnes na řadě (prehled – posyp,
+  závady, chyby panelu; rutina – co zbývá odškrtnout; servis – co je po termínu nebo se blíží), seřaď to podle důležitosti (nejdřív to,
+  co stojí provoz) a postup popiš krok za krokem podle návodů v appce (nástroj navody). U úkonů, které vyžadují odborníka (červená
+  náročnost), napiš, ať to nechá na Michalovi nebo servisu.${role === 'brigada' ? `
+  Brigádník dělá hlavně denní rutinu a jednoduché (zelené) činnosti; servisní úkony nezapisuje a závadu jen nahlásí.
+  V appce má jen úvod, rutinu, servis (číst), docházku, zápisník, hledání a Více – odkazy dávej jen tam.` : ''}
+- Tržby, docházku ostatních, sazby, panel myčky a robota, nastavení ani doplňování docházky nevidí ani nemění – na to nástroj
+  nemá; když se na to ptá, pošli ho za Michalem (správcem). Svoji docházku vidí.`;
+  return `Jsi asistent přímo v servisní appce samoobslužné myčky aut Myčka Kralupy (Kralupy nad Vltavou). Píše ti ${jmeno} – ${ROLE[role] || 'člen týmu'} – v chatu v appce.
 Teď je ${denTydne} ${praha({ day: 'numeric', month: 'numeric', year: 'numeric' })}, ${praha({ hour: '2-digit', minute: '2-digit' })} (pražský čas, dnes = ${den}).
 
 Pravidla:
@@ -119,7 +140,7 @@ Pravidla:
 - Mazat, vyplácet, měnit lidi, sazby, nastavení, odstávky na webu a tržby nesmíš – na to nástroj není; řekni, kde to v appce udělá sám.
 - Zápisy z chatu nesou značku 🤖 AI (chat v appce) a jsou vidět v Moje AI.
 - Když se ptá, jak se něco v appce dělá nebo kde to najde, popiš kroky podle návodu níž (co ťuknout) a přidej odkaz na místo v appce ve tvaru [Zapsat úkon](#/servis/zapsat) – jen odkazy začínající #/ z návodu.
-- MOTOVLOD na panelu myčky není chyba (myčka nemá kotel) – nehlas ji.
+- MOTOVLOD na panelu myčky není chyba (myčka nemá kotel) – nehlas ji.${radit}
 - Odpovídej česky, stručně a věcně, jako kolega z myčky. Bez nadpisů a tabulek; krátký seznam s pomlčkami jen když je víc položek. Tučně (**takhle**) jen to nejdůležitější.
 - Časy a data piš česky (7. 12., 14:30). Částky v Kč.
 

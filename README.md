@@ -46,15 +46,19 @@ Denní rutina, servis s motohodinami, závady, docházka, kalendář, sklad a n�
   `037_ai_chat.sql` (💬 chat s AI v appce: klíč Gemini ve Vault `ai_gemini_nastav`/`ai_gemini_stav`, nástroje jménem
   přihlášeného správce `ai_chat`, společný rozdělovač nástrojů `ai_proved`, záznam chatu v `ai_zaznam.osoba_id`),
   `038_robot_hlidac.sql` (hlídač: robot zůstává přihlášený v M2Web a dělá běhy z databáze `robot_hlidac_dalsi`,
-  `robot_spust` dává běhy živému hlídači, interval kontroly i 5 minut)
+  `robot_spust` dává běhy živému hlídači, interval kontroly i 5 minut),
+  `039_ai_chat_vsichni.sql` (💬 chat pro zaměstnance a brigádníky: `ai_chat_nastroje` = co kdo smí, `ai_chat` hlídá
+  role a svoji docházku, `ai_chat_zprava` počítá zprávy – nejvýš 30 za den, správce bez limitu; `osoba.ai_chat` =
+  správce chat člověku zapíná a vypíná)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `supabase/functions/ai` – konektor pro AI (MCP přes HTTP): Grok a Claude do něj vloží odkaz `…/functions/v1/ai/<klíč>`
   ze Správy → 🤖 AI; nástroje provede databáze (`db/034`). Nasadit s vypnutým ověřením JWT (klíč ověřuje databáze).
-- `supabase/functions/ai-chat` – 💬 chat s AI přímo v appce (tlačítko 💬 vpravo dole na každé stránce, nebo Více → Chat s AI; jen správce): Gemini zdarma (klíč vloží
+- `supabase/functions/ai-chat` – 💬 chat s AI přímo v appce (tlačítko 💬 vpravo dole na každé stránce, nebo Více → Chat s AI; správce, zaměstnanci a brigádníci se zapnutým chatem, každý jen se svými nástroji podle `NASTROJE_ROLE` = `db/039`): Gemini zdarma (klíč vloží
   správce v Moje AI, funkce ho ověří a uloží do Vault), sama vybere nejlepší model, který klíč zdarma smí, s nejvyšším
-  myšlením a při limitu zkusí další; pokyny = pravidla + celý `ai/navod.md`; nástroje (`nastroje.ts`) jsou stejné jako
+  myšlením; při minutovém limitu počká, kolik Google řekne, a zkusí stejný model, při denním limitu model přeskočí do
+  půlnoci v Kalifornii (tehdy se limity obnovují) a vezme další; pokyny = pravidla + celý `ai/navod.md`; nástroje (`nastroje.ts`) jsou stejné jako
   konektor `ai` a provádí je databáze (`db/037`). Nasadit s vypnutým ověřením JWT (přihlášení ověřuje sama). Testy:
   `test/test_ai_chat.mjs` (s Deno i celá funkce bez sítě).
 - `supabase/functions/zaloha` – noční záloha celé databáze a fotek na Google Disk a na server webu (viz Záloha a obnova).

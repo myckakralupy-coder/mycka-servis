@@ -75,7 +75,7 @@ const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad'
 // Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
 const NAV_PC = [
   ['/hledat', '🔎 Hledat', () => true],
-  ['/chat', '💬 Chat s AI', () => ctx.spravce],
+  ['/chat', '💬 Chat s AI', () => ctx.smiChat],
   ['/zapisnik', '📝 Zápisník', () => !ctx.nahled],
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
@@ -97,6 +97,11 @@ const ctx = {
   get nahled() { return data.ja?.role === 'nahled'; },
   // Brigáda: úvod, docházka, rutina, zelené činnosti v servisu jen číst a nahlásit závadu.
   get brigada() { return data.ja?.role === 'brigada'; },
+  // 💬 Chat s AI: správce vždy, zaměstnanec a brigádník, když jim ho správce nevypnul (Správa → Lidé, db/039).
+  get smiChat() {
+    const r = data.ja?.role;
+    return r === 'spravce' || ((r === 'zamestnanec' || r === 'brigada') && data.ja?.ai_chat !== false);
+  },
   smi(oblast) { return smiOblast(data.ja, oblast); },
   dnes: dnesISO(),
   prejdi(cesta) { location.hash = `#${cesta}`; },
@@ -217,15 +222,15 @@ async function vykresli() {
     const oblast = OBLAST_CESTY.find(([zac]) => c.startsWith(zac));
     if (oblast && !(oblast[1] && ctx.smi(oblast[1]))) c = '/';
   }
-  // Brigádník: úvod, rutina, servis (bez zapisování úkonů), docházka a Více.
-  if (ctx.brigada && !/^\/(rutina(\/historie)?|servis(\/(?!zapsat)\w+)?|dochazka(\/[\w-]+)?|vice|hledat|zapisnik)?$/.test(c)) c = '/';
+  // Brigádník: úvod, rutina, servis (bez zapisování úkonů), docházka, zápisník, chat s AI a Více.
+  if (ctx.brigada && !/^\/(rutina(\/historie)?|servis(\/(?!zapsat)\w+)?|dochazka(\/[\w-]+)?|vice|hledat|zapisnik|chat)?$/.test(c)) c = '/';
   const trasa = TRASY.find(([re]) => re.test(c)) || TRASY[0];
   const shoda = c.match(trasa[0]) || [];
   try {
     if (!ctx.zaklad) await nactiZaklad();
     const obsah = await trasa[1](ctx, shoda[1]);
     if (moje !== vykreslovani) return;
-    const chat = tlacitkoChatu(ctx, c);   // 💬 chat s AI z každé stránky (jen správce)
+    const chat = tlacitkoChatu(ctx, c);   // 💬 chat s AI z každé stránky (kdo ho má zapnutý)
     koren.classList.toggle('s-chatem', !!chat);
     koren.replaceChildren(offlinePruh() || '', pruhNahledu() || '', obsah, navigace(), chat || '');
     zkontrolujHlaseni(ctx);

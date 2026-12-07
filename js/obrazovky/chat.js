@@ -1,15 +1,31 @@
 // 💬 Chat s AI přímo v appce (Michal 7. 12. 2026: „Potřebuju mít v servisní aplikaci chat s AI, abych mohl zadávat
 // úkony atd.“ – „dej Gemini na maximální myšlení, co je zdarma, a naplň ji vědomostmi o aplikaci“).
 // AI běží ve funkci ai-chat (Gemini zdarma, nejvyšší myšlení, celý návod k appce); nástroje jsou stejné jako konektor
-// pro Grok a Clauda a zapisují jménem správce se značkou 🤖 AI (chat v appce). Zatím jen správce.
+// pro Grok a Clauda a zapisují jménem toho, kdo píše, se značkou 🤖 AI (chat v appce).
+// Pro všechny (Michal 7. 12.: „Implementuj tu AI pro všechny. Mohlo by jim to radit, co mají dělat“): zaměstnanec
+// a brigádník mají jen svoje nástroje a práva (db/039), nejvýš 30 zpráv denně; správce jim chat zapíná a vypíná
+// (Správa → Lidé – „ať jim tu AI můžu vypínat a zapínat“).
 // Rozhovor si pamatuje telefon (localStorage, posledních 60 zpráv); AI posílá posledních 30.
 import { h, toast, potvrd } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { castiChatu, formatCas } from '../logika.js';
 
 const MAX_ZPRAV = 60;
-const NAVRHY = ['Co je dnes potřeba udělat?', 'Zapiš výměnu oleje na boxu 2', 'Které servisní úkony jsou na řadě?',
-  'Jak se zapisují motohodiny?', 'Dej na nákup 2 pytle soli', 'Svítí na panelu nějaká chyba?'];
+const NAVRHY = {
+  spravce: ['Co je dnes potřeba udělat?', 'Zapiš výměnu oleje na boxu 2', 'Které servisní úkony jsou na řadě?',
+    'Jak se zapisují motohodiny?', 'Dej na nákup 2 pytle soli', 'Svítí na panelu nějaká chyba?'],
+  zamestnanec: ['Co mám dnes udělat?', 'Které servisní úkony jsou na řadě?', 'Jak se mění olej v čerpadle?',
+    'Zapiš výměnu oleje na boxu 2', 'Dej na nákup 2 pytle soli', 'Co zbývá z rutiny?'],
+  brigada: ['Co mám dnes udělat?', 'Co zbývá z rutiny?', 'Jak se dělá denní úklid boxů?',
+    'Zapiš posyp parkoviště', 'Nahlas závadu: nejde kartový terminál v boxu 3'],
+};
+const UVOD = {
+  spravce: ' Zapíšu úkon, motohodiny, závadu, zápisník, nákup nebo docházku, poradím, co je na řadě, a řeknu, kde co v appce najdeš.',
+  zamestnanec: ' Poradím, co je dnes potřeba udělat a jak (krok za krokem podle návodů), zapíšu úkon, motohodiny, závadu, '
+    + 'zápisník nebo nákup a řeknu, kde co v appce najdeš.',
+  brigada: ' Poradím, co je dnes potřeba udělat a jak (krok za krokem podle návodů), odškrtnu rutinu, zapíšu posyp, '
+    + 'nahlásím závadu a řeknu, kde co v appce najdeš.',
+};
 
 let stav = null;            // { osoba, zpravy: [{ role: 'ja' | 'ai' | 'chyba', text, akce?, model?, kdy }], bezi, koncept, pise }
 let prekresli = null;       // poslední vykreslená obrazovka chatu se tím obnoví
@@ -61,6 +77,7 @@ async function poslat(ctx, text) {
   try {
     const historie = stav.zpravy.filter((z) => z.role === 'ja' || z.role === 'ai').slice(-30).map(({ role, text: x }) => ({ role, text: x }));
     const v = await ctx.data.aiChat(historie);
+    stav.zbyva = typeof v?.zbyva === 'number' ? v.zbyva : null;
     stav.zpravy.push({ role: 'ai', text: v?.text || 'AI neodpověděla.', akce: v?.akce || [], model: v?.model || '', kdy: new Date().toISOString() });
   } catch (e) {
     stav.zpravy.push({ role: 'chyba', text: e?.message || 'Chat teď nejde.', kdy: new Date().toISOString() });
@@ -73,12 +90,19 @@ async function poslat(ctx, text) {
 }
 
 export async function obrazovkaChat(ctx) {
-  if (!ctx.spravce) { ctx.prejdi('/'); return h('div'); }
+  if (!ctx.smiChat) { ctx.prejdi('/'); return h('div'); }
   nactiStav(ctx);
+  const role = NAVRHY[ctx.ja?.role] ? ctx.ja.role : 'spravce';
   let pripojeno = true;
-  try { pripojeno = (await ctx.data.aiChatStav())?.pripojeno !== false; } catch { pripojeno = true; }
+  let smim = true;   // správce mohl chat mezitím vypnout (ctx.ja může být starší)
+  try {
+    const st = await ctx.data.aiChatStav();
+    pripojeno = st?.pripojeno !== false;
+    smim = st?.smim !== false;
+  } catch { pripojeno = true; }
 
   const seznam = h('div', { class: 'chat-zpravy', 'aria-live': 'polite' });
+  const zbyva = h('div', { class: 'chat-cas', 'aria-live': 'polite' });
   const pole = h('textarea', {
     class: 'vstup chat-vstup', rows: 1, maxlength: 8000, enterkeyhint: 'send', 'aria-label': 'Zpráva pro AI',
     placeholder: 'Napiš, co zapsat nebo na co se zeptat…',
@@ -103,11 +127,13 @@ export async function obrazovkaChat(ctx) {
     const zpravy = stav.zpravy;
     seznam.replaceChildren(...(zpravy.length ? zpravy.map((z) => bublina(ctx, z)) : [
       h('div', { class: 'chat-uvod' },
-        h('p', null, h('b', null, 'Ahoj, jsem AI v appce.'), ' Zapíšu úkon, motohodiny, závadu, zápisník, nákup nebo docházku, poradím, '
-          + 'co je na řadě, a řeknu, kde co v appce najdeš. Data beru jen z appky.'),
-        h('div', { class: 'chat-navrhy' }, NAVRHY.map((t) => h('button', { type: 'button', class: 'stitek', onclick: () => poslat(ctx, t) }, t))))]),
+        h('p', null, h('b', null, `Ahoj${ctx.spravce ? '' : `, ${(ctx.ja?.jmeno || '').split(' ')[0]}`}, jsem AI v appce.`), UVOD[role], ' Data beru jen z appky.'),
+        h('div', { class: 'chat-navrhy' }, NAVRHY[role].map((t) => h('button', { type: 'button', class: 'stitek', onclick: () => poslat(ctx, t) }, t))))]),
     stav.bezi ? h('div', { class: 'chat-zprava ai premysli' }, h('div', { class: 'chat-text' }, 'AI přemýšlí', h('span', { class: 'tecky' }, '…'))) : '');
-    odeslat.disabled = stav.bezi;
+    odeslat.disabled = stav.bezi || !smim;
+    zbyva.textContent = !ctx.spravce && typeof stav.zbyva === 'number' && stav.zbyva <= 10
+      ? (stav.zbyva > 0 ? `Dnes ještě ${stav.zbyva} ${stav.zbyva === 1 ? 'zpráva' : stav.zbyva < 5 ? 'zprávy' : 'zpráv'} pro AI.` : 'Na dnešek už AI víc zpráv nevezme – zítra zase.')
+      : '';
     requestAnimationFrame(() => { seznam.lastElementChild?.scrollIntoView({ block: 'end', behavior: 'smooth' }); });
   };
   prekresli = () => { if (seznam.isConnected) vykresliZpravy(); };
@@ -129,22 +155,30 @@ export async function obrazovkaChat(ctx) {
     hlavicka(ctx, '💬 Chat s AI', { zpet: history.length > 1 ? true : '/', pod: 'Gemini · zapisuje tvým jménem' }),
     obrazovka(
       pruhUkazky(ctx),
-      pripojeno ? null : h('section', { class: 'karta' },
-        h('h2', null, '🔌 Chat ještě není připojený'),
-        h('p', { class: 'popis' }, 'Stačí jednou vložit klíč Gemini zdarma – v Moje AI je návod, zabere to dvě minuty.'),
-        h('a', { class: 'tl plne', href: '#/sprava/ai' }, 'Připojit v Moje AI')),
-      h('section', { class: 'chat' }, seznam, formular,
+      !smim ? h('section', { class: 'karta' },
+        h('h2', null, '💬 Chat ti správce vypnul'),
+        h('p', { class: 'popis' }, 'Když ho chceš zpátky, řekni Michalovi.'))
+        : pripojeno ? null : ctx.spravce ? h('section', { class: 'karta' },
+          h('h2', null, '🔌 Chat ještě není připojený'),
+          h('p', { class: 'popis' }, 'Stačí jednou vložit klíč Gemini zdarma – v Moje AI je návod, zabere to dvě minuty.'),
+          h('a', { class: 'tl plne', href: '#/sprava/ai' }, 'Připojit v Moje AI'))
+          : h('section', { class: 'karta' },
+            h('h2', null, '🔌 Chat ještě není připojený'),
+            h('p', { class: 'popis' }, 'Připojit ho musí Michal – řekni mu.')),
+      h('section', { class: 'chat' }, seznam, formular, zbyva,
         h('div', { class: 'chat-pata' },
-          h('span', { class: 'popis' }, 'Zápisy mají značku 🤖 AI a jsou vidět v Moje AI.'),
+          h('span', { class: 'popis' }, ctx.spravce ? 'Zápisy mají značku 🤖 AI a jsou vidět v Moje AI.'
+            : 'AI zapisuje tvým jménem se značkou 🤖 AI. Správce vidí, co se v chatu zapsalo, ne celý rozhovor.'),
           novy))));
 }
 
 /**
  * Spouštění chatu z každé stránky (Michal 7. 12.: „udělej mi spouštění na homepage … nebo by mohlo být na každé stránce
- * spíš“): plovoucí tlačítko 💬 vpravo dole, jen správce, ne na samotném chatu. Když AI zrovna přemýšlí, tečka pulzuje.
+ * spíš“): plovoucí tlačítko 💬 vpravo dole pro každého, kdo má chat zapnutý, ne na samotném chatu. Když AI zrovna
+ * přemýšlí, tečka pulzuje.
  */
 export function tlacitkoChatu(ctx, cesta) {
-  if (!ctx.spravce || ctx.nahled || cesta === '/chat') return null;
+  if (!ctx.smiChat || cesta === '/chat') return null;
   if (stav?.osoba && stav.osoba !== ctx.ja?.id) stav = null;
   return h('a', { class: `chat-fab${stav?.bezi ? ' bezi' : ''}`, href: '#/chat', 'aria-label': 'Chat s AI', title: 'Chat s AI' }, '💬');
 }

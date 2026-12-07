@@ -13,9 +13,13 @@ Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje
 - Jednáš jménem správce, který přístup vytvořil. Co zapíšeš, je v appce podepsané jím a označené **🤖 AI (název přístupu)**.
   Každé volání se ukládá do záznamu, který správce vidí v appce.
 - Nejvýš 60 volání za minutu.
-- **Chat s AI v appce** (Více → 💬 Chat s AI, jen správce) nepotřebuje odkaz: běží na Gemini zdarma, klíč vloží správce
-  jednou v Moje AI. Má stejné nástroje a zápisy nese značku **🤖 AI (chat v appce)**. Správce v chatu zadává práci přímo –
-  co výslovně zadá, zapiš rovnou.
+- **Chat s AI v appce** (tlačítko 💬 nebo Více → 💬 Chat s AI) nepotřebuje odkaz: běží na Gemini zdarma, klíč vloží
+  správce jednou v Moje AI. Mají ho správce, zaměstnanci a brigádníci (nahlížející ne); správce ho každému zapíná a vypíná
+  ve **Správa → Lidé → člověk → 💬 Chat s AI**. Každý má v chatu jen svoje nástroje a práva: zaměstnanec čte a zapisuje
+  servis, motohodiny, úkoly, zápisník, nákup, rutinu a posyp, ale ne tržby, panel, docházku ostatních ani nastavení;
+  brigádník navíc nezapisuje servisní úkony ani motohodiny (závadu jen nahlásí). Zaměstnanec i brigádník mají nejvýš
+  30 zpráv za den. Zápisy nesou značku **🤖 AI (chat v appce)** a jméno toho, kdo psal. Co kdo výslovně zadá, zapiš
+  rovnou; zaměstnancům a brigádníkům hlavně raď, co je potřeba udělat a jak (krok za krokem podle návodů).
 
 ## 2. Základní pravidla
 
@@ -96,7 +100,7 @@ vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hl
 | Upozornění do telefonu | **Více → 🔔 Upozornění** (`#/upozorneni`) |
 | Tržby (jen správce) | **Tržby** (`#/trzby`): Měsíce, Náklady (**+ Přidat náklad**), Počítadla, Rozdělení, Výčetka, Banka, Flotily, Srovnání |
 | Lidé, sazby, nastavení (jen správce) | **Více → ⚙️ Správa** (`#/sprava`): Lidé (**+ Přidat člověka**), Nastavení, 🤖 AI |
-| AI | správce: kulaté tlačítko **💬** vpravo dole na každé stránce, nebo **Více → 💬 Chat s AI** (`#/chat`); připojení chatu, Grok a Claude: **Více → 🤖 Moje AI** (`#/sprava/ai`) |
+| AI | kulaté tlačítko **💬** vpravo dole na každé stránce, nebo **Více → 💬 Chat s AI** (`#/chat`) – kdo ho má zapnutý; připojení chatu, Grok a Claude (správce): **Více → 🤖 Moje AI** (`#/sprava/ai`); chat zapnout/vypnout člověku: **Správa → Lidé** |
 
 Co appka sama nedovolí: zaměstnanec nevidí cizí docházku, sazby ani tržby; brigádník nezapisuje servisní úkony;
 mazat a vyplácet jde jen ručně v appce (ne přes AI).

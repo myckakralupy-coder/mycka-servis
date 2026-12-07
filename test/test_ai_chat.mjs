@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { seradModely, mysleni, schemaProGemini, deklaraceNastroju, rozhovor, textOdpovedi, vysledekProGemini, pokyny, jeZapis }
+import { seradModely, mysleni, schemaProGemini, deklaraceNastroju, rozhovor, textOdpovedi, vysledekProGemini, pokyny, jeZapis, doPulnociLimitu }
   from '../supabase/functions/ai-chat/pomocnici.ts';
-import { NASTROJE } from '../supabase/functions/ai-chat/nastroje.ts';
+import { NASTROJE, NASTROJE_ROLE } from '../supabase/functions/ai-chat/nastroje.ts';
 
 const koren = join(dirname(fileURLToPath(import.meta.url)), '..');
 let ok = 0;
@@ -49,6 +49,22 @@ over('databáze umí všechny nástroje', [...sqlProved.matchAll(/when '([a-z_]+
 const popisy = (text) => Object.fromEntries([...text.matchAll(/\{ name: '([a-z_]+)', title: '([^']*)', description: '((?:[^'\\]|\\.)*)'/g)].map((m) => [m[1], `${m[2]}|${m[3]}`]));
 const pk = popisy(konektor);
 over('stejné popisy nástrojů jako konektor', NASTROJE.filter((n) => pk[n.name] !== `${n.title}|${n.description}`).map((n) => n.name), []);
+
+// co kdo smí: chat (nastroje.ts) = databáze (db/039, ai_chat_nastroje)
+const sql039 = readFileSync(join(koren, 'db/039_ai_chat_vsichni.sql'), 'utf8');
+const sqlRole = (role) => (new RegExp(`when '${role}' then array\\[([^\\]]*)\\]`).exec(sql039)?.[1] || '').match(/'([a-z_]+)'/g)?.map((x) => x.slice(1, -1)) || [];
+over('zaměstnanec: stejné nástroje v chatu i v databázi', [...NASTROJE_ROLE.zamestnanec].sort(), sqlRole('zamestnanec').sort());
+over('brigádník: stejné nástroje v chatu i v databázi', [...NASTROJE_ROLE.brigada].sort(), sqlRole('brigada').sort());
+over('nástroje rolí existují', [...NASTROJE_ROLE.zamestnanec, ...NASTROJE_ROLE.brigada].filter((n) => !NASTROJE.some((x) => x.name === n)), []);
+over('deklarace podle role', [deklaraceNastroju('spravce').length, deklaraceNastroju('zamestnanec').length, deklaraceNastroju('brigada').length, deklaraceNastroju('nahled').length], [25, 20, 12, 0]);
+const pz = pokyny({ jmeno: 'Ráďa', role: 'zamestnanec', navod: '' });
+const pb = pokyny({ jmeno: 'Péťa', role: 'brigada', navod: '' });
+over('pokyny pro zaměstnance a brigádníka', [pz.includes('Ráďa – zaměstnanec myčky'), pz.includes('raď, co má teď dělat'), pz.includes('Brigádník dělá'),
+  pb.includes('Péťa – brigádník na myčce'), pb.includes('Brigádník dělá'), p0().includes('raď, co má teď dělat')], [true, true, false, true, true, false]);
+function p0() { return pokyny({ jmeno: 'Michal', navod: '' }); }
+// denní limity Google se obnovují o půlnoci v Kalifornii (PST = UTC−8 v prosinci)
+over('do půlnoci v Kalifornii', [doPulnociLimitu(new Date('2026-12-07T08:00:00Z')), doPulnociLimitu(new Date('2026-12-07T07:00:00Z')), doPulnociLimitu(new Date('2026-12-07T20:00:00Z')), doPulnociLimitu(new Date('2026-12-08T07:59:50Z'))],
+  [24 * 3600_000, 3600_000, 12 * 3600_000, 60_000]);
 
 // ---------- rozhovor ----------
 over('jen text, role se střídají, začíná a končí člověkem', rozhovor([

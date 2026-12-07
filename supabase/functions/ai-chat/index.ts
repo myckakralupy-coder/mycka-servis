@@ -2,7 +2,9 @@
 // chat s AI, abych mohl zadávat úkony atd.“ – „dej Gemini na maximální myšlení, co je zdarma, a naplň ji vědomostmi
 // o aplikaci, ať ví, co kde je a jak se dělá“).
 //
-// Jen správce (přihlášení appky v hlavičce Authorization):
+// Kdo chodí do práce – správce, zaměstnanec, brigádník (Michal 7. 12.: „AI pro všechny, mohlo by jim to radit, co mají
+// dělat“), každý jen se svými nástroji (nastroje.ts → NASTROJE_ROLE, hlídá i databáze db/039); ostatní nejvýš 30 zpráv
+// za den, ať jeden nevyčerpá Gemini zdarma všem. Klíč vkládá a odpojuje jen správce. Přihlášení appky v hlavičce Authorization:
 // POST { akce: 'chat', zpravy: [{ role: 'ja' | 'ai', text }] } → { text, akce: [{ nastroj, nazev, zapis, ok, chyba? }], model }
 // POST { akce: 'klic', klic }   → ověří klíč u Gemini a uloží ho do Supabase Vault (db/037) → { ok, modely }
 // POST { akce: 'odpojit' }      → smaže klíč
@@ -13,7 +15,7 @@
 // (nastroje.ts) a provádí je databáze jménem přihlášeného správce (public.ai_chat, db/037).
 // verify_jwt vypnuté – přihlášení ověřuje funkce sama (jako fio).
 
-import { deklaraceNastroju, jeZapis, mysleni, nazevNastroje, pokyny, rozhovor, seradModely, textOdpovedi, vysledekProGemini } from './pomocnici.ts';
+import { deklaraceNastroju, doPulnociLimitu, jeZapis, mysleni, nazevNastroje, pokyny, rozhovor, seradModely, textOdpovedi, vysledekProGemini } from './pomocnici.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -44,21 +46,27 @@ async function rest(cesta: string, metoda = 'GET', telo?: unknown) {
 }
 const rpc = (nazev: string, args: Record<string, unknown> = {}) => rest(`rpc/${nazev}`, 'POST', args);
 
-/** Kdo volá: aktivní správce (přihlášení appky). */
-async function kdo(req: Request): Promise<{ id: string; jmeno: string } | { chyba: string; status: number }> {
+type Ja = { id: string; jmeno: string; role: string };
+/** Kdo volá: aktivní správce, zaměstnanec nebo brigádník s platným přístupem (přihlášení appky). */
+async function kdo(req: Request): Promise<Ja | { chyba: string; status: number }> {
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || !token.includes('.')) return { chyba: 'Přihlas se znovu.', status: 401 };
   const ja = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: SERVICE, Authorization: `Bearer ${token}` } })
     .then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (!ja?.id) return { chyba: 'Přihlášení vypršelo, přihlas se znovu.', status: 401 };
-  const [osoba] = await rest(`osoba?select=id,jmeno,role,aktivni&id=eq.${ja.id}`);
-  if (!osoba?.aktivni || osoba.role !== 'spravce') return { chyba: 'Chat s AI zatím má jen správce.', status: 403 };
-  return { id: osoba.id, jmeno: osoba.jmeno || 'správce' };
+  const [osoba] = await rest(`osoba?select=id,jmeno,role,aktivni,platnost_do&id=eq.${ja.id}`);
+  const platny = osoba?.role === 'spravce' || !osoba?.platnost_do || new Date(osoba.platnost_do) > new Date();
+  if (!osoba?.aktivni || !['spravce', 'zamestnanec', 'brigada'].includes(osoba.role) || !platny) {
+    return { chyba: 'Chat s AI má jen tým myčky.', status: 403 };
+  }
+  return { id: osoba.id, jmeno: osoba.jmeno || 'kolega', role: osoba.role };
 }
 
 // ---------- Gemini ----------
 class ChybaGemini extends Error {
-  constructor(zprava: string, public status = 502, public preskocit = false, public naDlouho = false) { super(zprava); }
+  /** preskocit = zkusit jiný model; naDlouho = model teď nejde vůbec (jen placený) nebo do půlnoci (denní limit);
+   *  cekat = za kolik sekund to Google dovolí znovu (minutový limit); naDen = vyčerpaný denní limit. */
+  constructor(zprava: string, public status = 502, public preskocit = false, public naDlouho = false, public cekat = 0, public naDen = false) { super(zprava); }
 }
 
 async function gemini(klic: string, cesta: string, telo?: unknown) {
@@ -77,8 +85,15 @@ async function gemini(klic: string, cesta: string, telo?: unknown) {
   }
   // 401/403 bez řeči o klíči = model pro tenhle klíč není (třeba jen placený) – zkusit další model
   if (r.status === 401 || r.status === 403) throw new ChybaGemini(`Gemini: ${zprava}`, 403, true, true);
-  // 429: limit zdarma; „limit: 0“ = model zdarma vůbec nejde (jen placený) → přeskočit na dlouho
-  if (r.status === 429) throw new ChybaGemini('Gemini zdarma má teď vyčerpaný limit – zkus to za chvíli.', 429, true, /limit: 0\b/.test(zprava));
+  // 429: limit zdarma. „limit: 0“ = model zdarma vůbec nejde (jen placený); …PerDay… = denní limit (do půlnoci v Kalifornii);
+  // jinak minutový limit – Google řekne, za kolik vteřin to jde znovu.
+  if (r.status === 429) {
+    const vse = `${zprava} ${JSON.stringify((d?.error as Record<string, unknown>)?.details || '')}`;
+    const naDen = /PerDay/i.test(vse);
+    const cekat = Number((/"retryDelay":"(\d+(?:\.\d+)?)s"/.exec(vse) || /retry in (\d+(?:\.\d+)?)\s*s/i.exec(vse) || [])[1]) || 0;
+    throw new ChybaGemini(naDen ? 'Gemini zdarma má na dnešek vyčerpané dotazy – zítra zase (nebo to zkus za chvíli, jiný model).'
+      : 'Gemini zdarma má teď moc dotazů za minutu – zkus to za chvíli.', 429, true, naDen || /limit: 0\b/.test(vse), cekat, naDen);
+  }
   if (r.status === 404) throw new ChybaGemini(`Model Gemini není k dispozici: ${zprava}`, 404, true, true);
   if (r.status === 400 && /thinking/i.test(zprava)) throw new ChybaGemini(`Gemini: ${zprava}`, 400, false, false);
   if (r.status >= 500) throw new ChybaGemini('Gemini teď nejede – zkus to za chvíli.', 503, true, false);
@@ -118,12 +133,13 @@ async function navod(): Promise<string> {
 type Akce = { nastroj: string; nazev: string; zapis: boolean; ok: boolean; chyba?: string };
 
 /** Jedna zpráva: Gemini ↔ nástroje, dokud Gemini neodpoví textem. */
-async function chat(klic: string, ja: { id: string; jmeno: string }, zpravy: unknown) {
+async function chat(klic: string, ja: Ja, zpravy: unknown) {
   const contents: Record<string, unknown>[] = rozhovor(zpravy);
   if (!contents.length) throw new ChybaGemini('Napiš, co potřebuješ.', 400);
   const zacatek = Date.now();
-  const system = pokyny({ jmeno: ja.jmeno, navod: await navod() });
-  const tools = [{ functionDeclarations: deklaraceNastroju() }];
+  const system = pokyny({ jmeno: ja.jmeno, role: ja.role, navod: await navod() });
+  const tools = [{ functionDeclarations: deklaraceNastroju(ja.role) }];
+  let cekani = 0;   // kolikrát se čekalo na minutový limit
   const akce: Akce[] = [];
   const seznam = await modely(klic);
   let posledniChyba: ChybaGemini | null = null;
@@ -149,6 +165,15 @@ async function chat(klic: string, ja: { id: string; jmeno: string }, zpravy: unk
         } catch (e) {
           if (e instanceof ChybaGemini && e.status === 400 && /thinking/i.test(e.message) && !bezMysleni.has(model)) {
             bezMysleni.add(model);   // model myšlení nastavit nedovolí – bez něj
+            kolo--;
+            continue;
+          }
+          // minutový limit: když Google řekne, za kolik to jde, a stihne se to, počkat a zkusit stejný model znovu
+          // (hlavně uprostřed práce s nástroji – jiný model by začínal znovu)
+          if (e instanceof ChybaGemini && e.status === 429 && !e.naDlouho && e.cekat > 0 && e.cekat <= 45 && cekani < 3
+              && Date.now() - zacatek + e.cekat * 1000 < CASOVY_LIMIT_MS - 15_000) {
+            cekani += 1;
+            await new Promise((r) => setTimeout(r, e.cekat * 1000 + 500));
             kolo--;
             continue;
           }
@@ -187,7 +212,7 @@ async function chat(klic: string, ja: { id: string; jmeno: string }, zpravy: unk
     } catch (e) {
       if (!(e instanceof ChybaGemini) || !e.preskocit) throw e;
       posledniChyba = e;
-      nejdeDo.set(model, Date.now() + (e.naDlouho ? 6 * 3600_000 : 10 * 60_000));
+      nejdeDo.set(model, Date.now() + (e.naDen ? doPulnociLimitu() : e.naDlouho ? 6 * 3600_000 : e.cekat > 0 ? Math.min(e.cekat, 120) * 1000 : 60_000));
       console.error(`ai-chat: model ${model} přeskočen: ${e.message}`);
       if (akce.length) {
         // něco už se zapsalo – jiný model by to mohl udělat znovu; radši skončit
@@ -207,6 +232,7 @@ Deno.serve(async (req) => {
     const ja = await kdo(req);
     if ('chyba' in ja) return chyba(ja.chyba, ja.status);
 
+    if ((telo.akce === 'klic' || telo.akce === 'odpojit') && ja.role !== 'spravce') return chyba('Klíč chatu mění jen správce.', 403);
     if (telo.akce === 'klic') {
       const klic = String(telo.klic ?? '').trim();
       if (!/^[!-~]{20,200}$/.test(klic)) return chyba('Tohle nevypadá jako klíč Gemini – zkopíruj ho celý.');
@@ -223,8 +249,10 @@ Deno.serve(async (req) => {
     }
     if (telo.akce === 'chat') {
       const klic = await rpc('ai_gemini_klic');
-      if (!klic) return chyba('Chat ještě není připojený – vlož klíč Gemini v Moje AI.', 409);
-      return odpoved(await chat(String(klic), ja, telo.zpravy));
+      if (!klic) return chyba(ja.role === 'spravce' ? 'Chat ještě není připojený – vlož klíč Gemini v Moje AI.' : 'Chat ještě není připojený – řekni Michalovi.', 409);
+      const smi = await rpc('ai_chat_zprava', { p_osoba: ja.id });
+      if (!smi?.ok) return chyba(smi?.chyba || 'Chat teď nejde.', 429);
+      return odpoved({ ...(await chat(String(klic), ja, telo.zpravy)), zbyva: smi.zbyva ?? null });
     }
     return chyba('Neznámá akce.');
   } catch (e) {

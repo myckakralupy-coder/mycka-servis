@@ -29,7 +29,7 @@ export const NASTROJE: Nastroj[] = [
   { name: 'zmenit_ukol', title: 'Změnit závadu nebo úkol', description: 'Změní stav (otevreno, ceka_na_dily, hotovo) nebo připíše poznámku. Id vrátí ukoly.', inputSchema: objekt({ id: text('Id závady/úkolu'), stav: { type: 'string', enum: ['otevreno', 'ceka_na_dily', 'hotovo'] }, poznamka: text('Co se udělalo / proč') }, ['id']), annotations: zapis },
   { name: 'zapsat_servis', title: 'Zapsat servisní úkon', description: 'Zapíše provedený úkon: z plánu servisu (plan_id ze servis) nebo mimo plán (nazev). Motohodiny se dopočítají samy, když je nepošleš.', inputSchema: objekt({ plan_id: text('Id plánu ze servis'), nazev: text('Úkon mimo plán'), mista: MISTA, datum: den('Kdy, výchozí dnes'), mth: { type: 'number' }, naklady: { type: 'number', description: 'Kč' }, poznamka: text('Poznámka'), kdo: text('Kdo úkon udělal (jméno), výchozí správce') }), annotations: zapis },
   { name: 'zapsat_motohodiny', title: 'Zapsat motohodiny', description: 'Odečet motohodin (OPH) jednoho boxu. Databáze odmítne menší číslo než minule nebo víc než 24 mth za den.', inputSchema: objekt({ box: text('box1–box5'), mth: { type: 'number' }, datum: den('Výchozí dnes') }, ['box', 'mth']), annotations: zapis },
-  { name: 'zapisnik_pridat', title: 'Přidat do zápisníku', description: 'Zápis nebo úkol do zápisníku, s připomínkou (do telefonu) v daný čas, nebo při příchodu do práce (vyskočí v appce po ťuknutí PŘÍCHOD). Výchozí vidí všichni. První řádek textu je nadpis.', inputSchema: objekt({ text: text('Text (první řádek je nadpis)'), pripomenout: text('Kdy připomenout (2026-12-06T08:00, pražský čas)'), pri_prichodu: { type: 'boolean', description: 'Připomenout při příchodu do práce – každému, kdo to vidí, jednou (místo času, ne obojí)' }, jen_pro_me: { type: 'boolean', description: 'Uvidí jen správce' }, ukol: { type: 'boolean', description: 'Odškrtávací úkol (výchozí ano)' } }, ['text']), annotations: zapis },
+  { name: 'zapisnik_pridat', title: 'Přidat do zápisníku', description: 'Zápis nebo úkol do zápisníku, s připomínkou (do telefonu) v daný čas, nebo při příchodu do práce (vyskočí v appce po ťuknutí PŘÍCHOD). Výchozí vidí všichni. První řádek textu je nadpis.', inputSchema: objekt({ text: text('Text (první řádek je nadpis)'), pripomenout: text('Kdy připomenout (2026-12-06T08:00, pražský čas)'), pri_prichodu: { type: 'boolean', description: 'Připomenout při příchodu do práce – každému, kdo to vidí, jednou (místo času, ne obojí)' }, jen_pro_me: { type: 'boolean', description: 'Uvidí jen ten, kdo píše' }, ukol: { type: 'boolean', description: 'Odškrtávací úkol (výchozí ano)' } }, ['text']), annotations: zapis },
   { name: 'pridat_nakup', title: 'Přidat na nákupní seznam', description: 'Položka na nákupní seznam.', inputSchema: objekt({ co: text('Co koupit'), kolik: text('Kolik, třeba „2 ks“'), kategorie: { type: 'string', enum: ['dil', 'chemie', 'drogerie', 'ostatni'] }, urgentni: { type: 'boolean' }, poznamka: text('Poznámka') }, ['co']), annotations: zapis },
   { name: 'dochazka_pridat', title: 'Doplnit docházku', description: 'Doplní úsek docházky (příchod–odchod) člověku. Vždy s důvodem – zapíše se do záznamu změn.', inputSchema: objekt({ osoba: text('Jméno'), den: den('Den'), od: text('Příchod 08:00 (s dnem) nebo ISO'), do: text('Odchod 16:30 nebo ISO'), duvod: text('Proč se doplňuje') }, ['osoba', 'od', 'do', 'duvod']), annotations: zapis },
   { name: 'dochazka_upravit', title: 'Opravit docházku', description: 'Opraví příchod nebo odchod úseku (id z dochazka). Vyplacené úseky ne. Vždy s důvodem.', inputSchema: objekt({ id: text('Id úseku'), od: text('Nový příchod'), do: text('Nový odchod'), duvod: text('Proč') }, ['id', 'duvod']), annotations: zapis },
@@ -37,3 +37,18 @@ export const NASTROJE: Nastroj[] = [
   { name: 'posyp_zapsat', title: 'Zapsat posyp', description: 'Posypáno, není třeba sypat, nebo odhrnutý sníh. Posyp a „není třeba“ vyřídí dnešní výzvu k posypu.', inputSchema: objekt({ druh: { type: 'string', enum: ['posyp', 'nesypat', 'odhrnuti'], description: 'Výchozí posyp' } }), annotations: zapis },
   { name: 'robot', title: 'Pustit robota panelu', description: 'Robot se přihlásí k panelu myčky: snimek = vyfotí přehled, kontrola = zkontroluje červené chyby. Trvá pár minut, výsledek vrátí panel.', inputSchema: objekt({ prikaz: { type: 'string', enum: ['snimek', 'kontrola'] } }), annotations: { ...zapis, openWorldHint: true } },
 ];
+
+// Co kdo smí v chatu (Michal 7. 12.: „AI pro všechny“) – STEJNĚ jako databáze (db/039, ai_chat_nastroje), ta to hlídá
+// znovu. Správce všechno. Hlídá test/test_ai_chat.mjs.
+export const NASTROJE_ROLE: Record<string, string[] | null> = {
+  spravce: null,
+  zamestnanec: ['prehled', 'dochazka', 'ukoly', 'servis', 'motohodiny', 'rutina', 'zapisnik', 'nakupy', 'sklad',
+    'kontakty', 'navody', 'lide', 'zalozit_ukol', 'zmenit_ukol', 'zapsat_servis', 'zapsat_motohodiny', 'zapisnik_pridat',
+    'pridat_nakup', 'rutina_odskrtnout', 'posyp_zapsat'],
+  brigada: ['prehled', 'dochazka', 'ukoly', 'servis', 'rutina', 'zapisnik', 'kontakty', 'navody',
+    'zalozit_ukol', 'zapisnik_pridat', 'rutina_odskrtnout', 'posyp_zapsat'],
+};
+export const nastrojeProRoli = (role: string): Nastroj[] => {
+  const smi = role in NASTROJE_ROLE ? NASTROJE_ROLE[role] : [];
+  return smi === null ? NASTROJE : NASTROJE.filter((n) => smi.includes(n.name));
+};

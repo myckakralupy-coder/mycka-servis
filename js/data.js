@@ -585,7 +585,7 @@ function supabaseData({ url, klic }) {
     const r = sb.relace();
     if (!r) { d.ja = null; d.cekani = null; return null; }
     try {
-      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni,oblasti,platnost_do,upozorneni&id=eq.${r.user.id}`);
+      const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni,oblasti,platnost_do,upozorneni,ai_chat&id=eq.${r.user.id}`);
       d.zprava = null;
       d.cekani = null;
       if (ja?.aktivni && skoncilPristup(ja)) {
@@ -653,7 +653,7 @@ function supabaseData({ url, klic }) {
       sb.select('rutina_polozka', 'select=*&order=poradi'),
       sb.select('nastaveni', 'select=*'),
       // Zaměstnanec dostane jen jména (podpisy), e-maily ostatních databáze vydá jen správci.
-      d.ja?.role === 'spravce' ? sb.select('osoba', 'select=id,jmeno,role,aktivni,email,opravneni,oblasti,platnost_do&order=jmeno') : sb.rpc('lide'),
+      d.ja?.role === 'spravce' ? sb.select('osoba', 'select=id,jmeno,role,aktivni,email,opravneni,oblasti,platnost_do,ai_chat&order=jmeno') : sb.rpc('lide'),
     ]);
     return { mista, plany, rutina, nastaveni: Object.fromEntries(nastaveni.map((n) => [n.klic, n.hodnota])), osoby };
   });
