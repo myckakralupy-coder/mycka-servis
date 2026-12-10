@@ -79,7 +79,7 @@ const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad'
 const NAV_PC = [
   ['/hledat', '🔎 Hledat', () => true],
   ['/chat', '💬 Chat s AI', () => ctx.smiChat],
-  ['/zapisnik', '📝 Zápisník', () => !ctx.nahled],
+  ['/zapisnik', '📝 Zápisník / upomínky', () => !ctx.nahled],
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
   ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění', () => !ctx.nahled && !ctx.brigada],

@@ -53,7 +53,10 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `robot_spust` dává běhy živému hlídači, interval kontroly i 5 minut),
   `039_ai_chat_vsichni.sql` (💬 chat pro zaměstnance a brigádníky: `ai_chat_nastroje` = co kdo smí, `ai_chat` hlídá
   role a svoji docházku, `ai_chat_zprava` počítá zprávy – nejvýš 30 za den, správce bez limitu; `osoba.ai_chat` =
-  správce chat člověku zapíná a vypíná)
+  správce chat člověku zapíná a vypíná),
+  `040_zapisnik_odchod.sql` (zápisník: připomínka „🚪 Při odchodu z práce“ – po ťuknutí ODCHOD vyskočí v appce ještě
+  před zápisem odchodu každému, kdo položku vidí, jednou; komu už vyskočila, drží `odchod_videli` a zapisuje jen
+  `zapisnik_odchod_videno`)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -119,6 +122,13 @@ na mě.“): úkoly a poznámky, které ten člověk vidí, nejsou hotové a je�
 odškrtnout, „Připomenout i příště“ ho nechá na další příchod; ostatní se zapamatují v databázi (`db/036`), takže na
 jiném telefonu znovu nevyskočí. Bez signálu se vezme kopie v telefonu. V zápisníku je nadpis (první řádek) a podrobnosti
 pod ním ve dvou polích jednoho rámečku.
+
+Stejně funguje „🚪 Při odchodu z práce“ (Michal 10. 12.: „přidej upozornění při odchodu z práce“): po ťuknutí ODCHOD
+a potvrzení (a po posypu, když je potřeba) vyskočí okno „🚪 Než odejdeš“ ještě před zápisem odchodu. Úkol jde odškrtnout,
+„Připomenout i příště“ ho nechá na další odchod, „Odejít“ zapíše odchod a zbytek se zapamatuje v databázi (`db/040`);
+„Zpět – ještě neodcházím“ odchod nezapíše a okno vyskočí při dalším ťuknutí ODCHOD znovu. Okno odchod nikdy nezablokuje
+(bez signálu a bez kopie v telefonu se odchod zapíše bez něj). V menu se zápisník jmenuje „Zápisník / upomínky“ a rychlá
+volba připomínky je „Dnes v 15:00“ (dřív 18:00 – Michal 10. 12.: „v šest už tam nikdo nebývá“).
 
 ## Bot tržeb
 

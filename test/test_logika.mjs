@@ -11,7 +11,7 @@ import { trendTeploty } from '../js/logika.js';
 import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../js/logika.js';
 import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
-import { pripominkyPriPrichodu, rozdelZapis, slozZapis } from '../js/logika.js';
+import { pripominkyPriPrichodu, pripominkyPriOdchodu, rozdelZapis, slozZapis } from '../js/logika.js';
 import { castiChatu } from '../js/logika.js';
 
 let chyb = 0;
@@ -606,8 +606,12 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('připomínka v týdnu', textPripominky('2026-12-07T08:00:00Z', ted), 'po 7. 12. 9:00');
   over('připomínka jiný rok', textPripominky('2027-01-10T08:00:00Z', ted), '10. 1. 2027 9:00');
   over('rychlé volby', volbyPripominky(ted).map(([k, , t]) => `${k} ${textPripominky(t, ted)}`),
-    ['hodina dnes 13:40', 'vecer dnes 18:00', 'rano zítra 8:00', 'pondeli po 7. 12. 8:00']);
-  over('večer po půl šesté už ne, v neděli bez pondělí', volbyPripominky(new Date('2026-12-06T17:00:00Z')).map(([k]) => k), ['hodina', 'rano']);
+    ['hodina dnes 13:40', 'odpoledne dnes 15:00', 'rano zítra 8:00', 'pondeli po 7. 12. 8:00']);
+  // přednastavený čas 15:00 (Michal 10. 12.: „v šest už tam nikdo nebývá“) – dokud do něj zbývá aspoň půl hodiny
+  over('odpoledne ve 14:25 ještě jde', volbyPripominky(new Date('2026-12-03T13:25:00Z')).map(([k]) => k).includes('odpoledne'), true);
+  over('odpoledne po půl třetí už ne', volbyPripominky(new Date('2026-12-03T13:31:00Z')).map(([k]) => k).includes('odpoledne'), false);
+  over('večer v 18:00 už v nabídce není', volbyPripominky(ted).some(([, popis]) => popis.includes('18:00')), false);
+  over('v neděli večer bez odpoledne i bez pondělí', volbyPripominky(new Date('2026-12-06T17:00:00Z')).map(([k]) => k), ['hodina', 'rano']);
   const p = [
     { id: '1', osoba_id: 'a', ukol: true, hotovo: null, pripomenout: null, vytvoreno: '2026-12-03T08:00:00Z' },
     { id: '2', osoba_id: 'a', ukol: true, hotovo: null, pripomenout: '2026-12-03T15:00:00Z', vytvoreno: '2026-12-01T08:00:00Z' },
@@ -639,6 +643,15 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('při příchodu: moje i sdílené, bez hotových, už viděných a cizích soukromých', pripominkyPriPrichodu(q, 'a').map((z) => z.id), ['p2', 'p1', 'p6']);
   over('při příchodu: kolega vidí jen svoje nevyskočené', pripominkyPriPrichodu(q, 'b').map((z) => z.id), ['p5', 'p3']);
   over('při příchodu: bez seznamu nic', pripominkyPriPrichodu(null, 'a'), []);
+
+  // připomínky při odchodu z práce (Michal 10. 12.): stejně jako při příchodu, jen s vlastním „vyskočilo“
+  const o = q.map((z) => ({ ...z, pri_prichodu: false, pri_odchodu: z.pri_prichodu, odchod_videli: z.prichod_videli, prichod_videli: undefined }));
+  over('při odchodu: moje i sdílené, bez hotových, už viděných a cizích soukromých', pripominkyPriOdchodu(o, 'a').map((z) => z.id), ['p2', 'p1', 'p6']);
+  over('při odchodu: kolega vidí jen svoje nevyskočené', pripominkyPriOdchodu(o, 'b').map((z) => z.id), ['p5', 'p3']);
+  over('při odchodu: bez seznamu nic', pripominkyPriOdchodu(null, 'a'), []);
+  over('při odchodu: připomínka při příchodu se při odchodu neukáže', pripominkyPriOdchodu(q, 'a'), []);
+  over('při příchodu: připomínka při odchodu se při příchodu neukáže', pripominkyPriPrichodu(o, 'a'), []);
+  over('při odchodu: „vyskočilo při příchodu“ nevadí', pripominkyPriOdchodu([{ ...o[0], prichod_videli: ['a'] }], 'a').map((z) => z.id), ['p1']);
 
   // první řádek je nadpis (Michal 7. 12.)
   over('nadpis a podrobnosti', rozdelZapis('Objednat šampon\nOd Kärcheru,\n2 kanystry'), { nadpis: 'Objednat šampon', podrobnosti: 'Od Kärcheru,\n2 kanystry' });

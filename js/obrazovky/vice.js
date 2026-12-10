@@ -37,7 +37,7 @@ export async function obrazovkaVice(ctx) {
   // Poslední prvek: oblast (nahlížející vidí jen dlaždice svých oblastí).
   const dlazdice = [
     // Zápisník (3. 12.): úkoly a poznámky každého, vidí ho všichni kromě nahlížejících
-    ...(ctx.nahled ? [] : [['#/zapisnik', '📝', 'Zápisník',
+    ...(ctx.nahled ? [] : [['#/zapisnik', '📝', 'Zápisník / upomínky',
       otevreneUkoly.length ? `${otevreneUkoly.length} ${otevreneUkoly.length === 1 ? 'úkol' : otevreneUkoly.length < 5 ? 'úkoly' : 'úkolů'}`
         + (zmeskane ? ` · ${zmeskane} po čase` : '') : 'Úkoly a poznámky, s připomínkou', zmeskane ? 'cervena' : 'modra', null]]),
     ['#/kalendar', '📅', 'Kalendář', mojeDalsi ? `Tvoje směna: ${kdyDen(mojeDalsi.den, ctx.dnes)} ${formatRozsah(mojeDalsi.zacatek, mojeDalsi.konec)}`

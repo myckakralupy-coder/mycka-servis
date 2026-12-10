@@ -20,7 +20,7 @@ const STRANKY = [
   ['/servis/zavada', 'Nahlásit závadu', 'závada porucha úkol', (c) => c.smi('servis') && !c.nahled],
   ['/motohodiny', 'Motohodiny', 'odečet počítadla mth', (c) => c.smi('servis') && !c.brigada],
   ['/dochazka', 'Docházka', 'příchod odchod hodiny směna', (c) => !c.nahled],
-  ['/zapisnik', 'Zápisník', 'úkolníček úkoly poznámky připomínka připomenout poznamenat', (c) => !c.nahled],
+  ['/zapisnik', 'Zápisník / upomínky', 'zápisník úkolníček úkoly poznámky připomínka připomenout upomínka upomínky poznamenat příchod odchod', (c) => !c.nahled],
   ['/kalendar', 'Kalendář', 'směny akce plán servisu', (c) => c.smi('kalendar') && !c.brigada],
   ['/navody', 'Návody', 'jak na to postup fotky', (c) => c.smi('navody') && !c.brigada],
   ['/kontakty', 'Kontakty', 'telefon servis havárie', (c) => c.smi('navody') && !c.brigada],
@@ -138,7 +138,7 @@ async function nactiPolozky(ctx) {
     const [nadpis, ...zbytek] = String(z.text).split('\n');
     const cizi = z.osoba_id !== ctx.ja?.id;
     out.push({
-      skupina: 'Zápisník', nazev: nadpis, text: `${zbytek.join(' ')} ${z.ukol ? 'úkol' : 'poznámka'} ${cizi ? ctx.jmeno(z.osoba_id) : ''}`,
+      skupina: 'Zápisník / upomínky', nazev: nadpis, text: `${zbytek.join(' ')} ${z.ukol ? 'úkol' : 'poznámka'} ${cizi ? ctx.jmeno(z.osoba_id) : ''}`,
       popis: [zbytek.join(' ').trim(), cizi || z.viditelnost !== 'ja' ? `✍️ ${ctx.jmeno(z.osoba_id)}` : null].filter(Boolean).join(' · '),
       href: `#/zapisnik?polozka=${z.id}`, ikona: z.ukol ? (z.hotovo ? '✅' : '☐') : '📝', poradi: z.hotovo ? 1 : 0,
     });
@@ -146,7 +146,7 @@ async function nactiPolozky(ctx) {
   return out;
 }
 
-const PORADI_SKUPIN = ['Obrazovky', 'Zápisník', 'Boxy a vysavače', 'Závady a úkoly', 'Plány servisu', 'Denní rutina', 'Servisní kniha',
+const PORADI_SKUPIN = ['Obrazovky', 'Zápisník / upomínky', 'Boxy a vysavače', 'Závady a úkoly', 'Plány servisu', 'Denní rutina', 'Servisní kniha',
   'Návody', 'Kontakty', 'Sklad a nákup'];
 
 function radekVysledku(x, mistaVDotazu = []) {

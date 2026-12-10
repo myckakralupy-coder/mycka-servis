@@ -180,6 +180,31 @@ over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.include
   over('fronta prázdná', d.fronta.pocet(), 0);
 }
 
+// 8b3) Připomínka při odchodu bez signálu (Michal 10. 12.): stejně jako při příchodu, vlastní „vyskočilo“ (db/040).
+{
+  tabulky.zapisnik = [{ id: 'zo9', osoba_id: 'kolega', text: 'Zavřít okno v technické místnosti', ukol: true, viditelnost: 'vsichni', komu: [],
+    hotovo: null, pripomenout: null, pri_prichodu: false, prichod_videli: [], pri_odchodu: true, odchod_videli: [],
+    vytvoreno: '2026-12-10T08:00:00Z', upraveno: '2026-12-10T08:00:00Z' }];
+  signal = true;
+  await d.zapisnik();
+  signal = false;
+  const r = await d.zapisnikOdchodVideno(['zo9', 'zo9']);
+  over('při odchodu: „vyskočilo“ bez signálu čeká ve frontě', r, { vFronte: true });
+  const ted = (await d.zapisnik()).find((x) => x.id === 'zo9');
+  over('při odchodu: v telefonu hned vyskočilo mně, příchod nedotčený', [ted?.odchod_videli, ted?.prichod_videli], [[JA], []]);
+  const nova = await d.ulozZapisnik({ text: 'Zhasnout v kotelně', viditelnost: 'ja', pri_odchodu: true });
+  over('při odchodu: nový zápis je hned vidět', (await d.zapisnik()).filter((x) => x.pri_odchodu).map((x) => [x.text, x.odchod_videli]).sort(),
+    [['Zavřít okno v technické místnosti', [JA]], ['Zhasnout v kotelně', []]]);
+  over('při odchodu: nový zápis čeká ve frontě', nova, { vFronte: true });
+  signal = true;
+  prijato.length = 0;
+  await d.fronta.odesli();
+  over('při odchodu: po signálu „vyskočilo“ přes funkci, nový zápis do tabulky', prijato, ['POST /rest/v1/rpc/zapisnik_odchod_videno', 'POST /rest/v1/zapisnik']);
+  const ulozeny = tabulky.zapisnik.find((x) => x.text === 'Zhasnout v kotelně');
+  over('při odchodu: zápis nese připomínku při odchodu, ne při příchodu', [ulozeny?.pri_odchodu, ulozeny?.pri_prichodu], [true, false]);
+  over('při odchodu: fronta prázdná', d.fronta.pocet(), 0);
+}
+
 // 8c) Odklad úkonu bez signálu: hned se přičte k poslednímu úkonu, po signálu odejde do tabulky odklad.
 {
   signal = true;

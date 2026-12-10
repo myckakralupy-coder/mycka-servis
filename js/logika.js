@@ -2718,12 +2718,15 @@ export function textPripominky(ts, ted = new Date()) {
   return `${formatDatum(den, den.slice(0, 4) !== dnes.slice(0, 4))} ${cas}`;
 }
 
-/** Rychlé volby připomínky: [klíč, popis, čas ISO]. Večer jen dokud je do 18:00 aspoň půl hodiny; pondělí, když není zítra. */
+/**
+ * Rychlé volby připomínky: [klíč, popis, čas ISO]. Odpoledne v 15:00 (Michal 10. 12.: „v šest už tam nikdo nebývá“)
+ * jen dokud je do něj aspoň půl hodiny; pondělí, když není zítra.
+ */
 export function volbyPripominky(ted = new Date()) {
   const dnes = dnesISO(ted);
   const out = [['hodina', 'Za hodinu', new Date(+ted + 3600e3).toISOString()]];
-  const vecer = okamzikVPraze(dnes, '18:00');
-  if (new Date(vecer) - ted > 30 * 60e3) out.push(['vecer', 'Dnes v 18:00', vecer]);
+  const odpoledne = okamzikVPraze(dnes, '15:00');
+  if (new Date(odpoledne) - ted > 30 * 60e3) out.push(['odpoledne', 'Dnes v 15:00', odpoledne]);
   out.push(['rano', 'Zítra v 8:00', okamzikVPraze(pridejDny(dnes, 1), '08:00')]);
   const doPondeli = (8 - denVTydnu(dnes)) % 7 || 7;
   if (doPondeli > 1) out.push(['pondeli', 'V pondělí v 8:00', okamzikVPraze(pridejDny(dnes, doPondeli), '08:00')]);
@@ -2771,6 +2774,15 @@ export function zapisnikNaDnes(polozky, osobaId, ted = new Date()) {
  */
 export function pripominkyPriPrichodu(polozky, osobaId) {
   return (polozky || []).filter((z) => z.pri_prichodu && !z.hotovo && vidiZapis(z, osobaId) && !(z.prichod_videli || []).includes(osobaId))
+    .sort((a, b) => (a.vytvoreno < b.vytvoreno ? -1 : a.vytvoreno > b.vytvoreno ? 1 : 0));
+}
+
+/**
+ * Připomínky při odchodu z práce (Michal 10. 12.: „přidej upozornění při odchodu z práce“): jako při příchodu, jen
+ * s „🚪 Při odchodu z práce“ a vyskočí po ťuknutí ODCHOD (odchod_videli, db/040). Od nejstaršího.
+ */
+export function pripominkyPriOdchodu(polozky, osobaId) {
+  return (polozky || []).filter((z) => z.pri_odchodu && !z.hotovo && vidiZapis(z, osobaId) && !(z.odchod_videli || []).includes(osobaId))
     .sort((a, b) => (a.vytvoreno < b.vytvoreno ? -1 : a.vytvoreno > b.vytvoreno ? 1 : 0));
 }
 

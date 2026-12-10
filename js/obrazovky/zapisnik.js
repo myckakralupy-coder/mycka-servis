@@ -7,7 +7,7 @@ import { h, panel, potvrd, toast, prazdne, vyber, tlacitkoOdlozit } from '../ui.
 import { odloz, splatne, zrusOdklad } from '../odklady.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes,
-  pripominkyPriPrichodu, rozdelZapis, slozZapis, formatDatum, formatCas, okamzikVPraze, dnesISO, casPole } from '../logika.js';
+  pripominkyPriPrichodu, pripominkyPriOdchodu, rozdelZapis, slozZapis, formatDatum, formatCas, okamzikVPraze, dnesISO, casPole } from '../logika.js';
 
 const MAX_TEXT = 4000;
 const VIDITELNOST = [['ja', '🔒 Jen já'], ['vybrani', '👤 Vybraní'], ['vsichni', '👥 Všichni']];
@@ -41,10 +41,13 @@ function stitkyZapisu(ctx, z) {
   const ted = new Date();
   const zmeskana = z.pripomenout && !z.hotovo && new Date(z.pripomenout) <= ted;
   const vyskocilo = (z.prichod_videli || []).includes(ctx.ja?.id);
+  const vyskociloOdchod = (z.odchod_videli || []).includes(ctx.ja?.id);
   return h('span', { class: 'zapis-stitky' },
     z.pripomenout && !z.hotovo ? h('span', { class: `stitek ${zmeskana ? 'cerveny' : 'modry'}` }, `⏰ ${textPripominky(z.pripomenout, ted)}`) : null,
     z.pri_prichodu && !z.hotovo ? h('span', { class: `stitek${vyskocilo ? '' : ' modry'}`, title: 'Vyskočí po ťuknutí PŘÍCHOD' },
       vyskocilo ? '📍 při příchodu – už vyskočilo' : '📍 při příchodu') : null,
+    z.pri_odchodu && !z.hotovo ? h('span', { class: `stitek${vyskociloOdchod ? '' : ' modry'}`, title: 'Vyskočí po ťuknutí ODCHOD' },
+      vyskociloOdchod ? '🚪 při odchodu – už vyskočilo' : '🚪 při odchodu') : null,
     z.viditelnost !== 'ja' ? h('span', { class: 'stitek' }, `${z.viditelnost === 'vsichni' ? '👥' : '👤'} ${textViditelnosti(ctx, z)}`) : null,
     otisk(ctx, z),
     z.hotovo ? h('span', { class: 'stitek zeleny' }, `✓ ${ctx.jmeno(z.hotovo_kdo || z.osoba_id)} ${formatDatum(dnesISO(new Date(z.hotovo)))}`) : null,
@@ -95,6 +98,7 @@ function formularZapisu(ctx, z = null, { sbalene = false } = {}) {
     ukol: z ? z.ukol !== false : true,
     pripomenout: z?.pripomenout || null,
     priPrichodu: !!z?.pri_prichodu,
+    priOdchodu: !!z?.pri_odchodu,
     viditelnost: z?.viditelnost || 'ja',
     komu: [...(z?.komu || [])],
   };
@@ -135,19 +139,23 @@ function formularZapisu(ctx, z = null, { sbalene = false } = {}) {
   const typ = vyber([['ukol', '☐ Úkol'], ['poznamka', '📝 Poznámka']], { vybrane: [stav.ukol ? 'ukol' : 'poznamka'], jednaJedina: true });
   typ.uzel.addEventListener('change', () => { stav.ukol = typ.hodnoty()[0] !== 'poznamka'; });
 
-  // Připomínka: při příchodu do práce (Michal 7. 12.), rychlé volby, nebo vlastní den a čas (v Praze, ať telefon
-  // nastavený jinak nic nespletl).
+  // Připomínka: při příchodu do práce (Michal 7. 12.), při odchodu z práce (Michal 10. 12.), rychlé volby, nebo vlastní
+  // den a čas (v Praze, ať telefon nastavený jinak nic nespletl).
   const volby = volbyPripominky();
   const jinyCas = h('input', { class: 'vstup', type: 'datetime-local', 'aria-label': 'Den a čas připomínky' });
   const nastavJiny = (ts) => { jinyCas.value = ts ? `${dnesISO(new Date(ts))}T${casPole(ts)}` : ''; };
   nastavJiny(stav.pripomenout);
-  const pripominka = vyber([['', 'Bez připomínky'], ['prichod', '📍 Při příchodu do práce'], ...volby.map(([k, popis]) => [k, popis]),
-    ['jiny', 'Jiný čas…']], { vybrane: [stav.priPrichodu ? 'prichod' : stav.pripomenout ? 'jiny' : ''], jednaJedina: true });
+  const pripominka = vyber([['', 'Bez připomínky'], ['prichod', '📍 Při příchodu do práce'], ['odchod', '🚪 Při odchodu z práce'],
+    ...volby.map(([k, popis]) => [k, popis]), ['jiny', 'Jiný čas…']],
+  { vybrane: [stav.priPrichodu ? 'prichod' : stav.priOdchodu ? 'odchod' : stav.pripomenout ? 'jiny' : ''], jednaJedina: true });
   const pripominkaText = h('p', { class: 'napoveda' });
   const popisPripominky = () => {
     pripominkaText.textContent = stav.priPrichodu
       ? (stav.viditelnost === 'ja' ? 'Vyskočí ti, až si v appce ťukneš PŘÍCHOD.'
         : 'Vyskočí každému, kdo to vidí, až si v appce ťukne PŘÍCHOD – každému jednou.')
+      : stav.priOdchodu
+        ? (stav.viditelnost === 'ja' ? 'Vyskočí ti, až si v appce ťukneš ODCHOD – ještě než se odchod zapíše.'
+          : 'Vyskočí každému, kdo to vidí, až si v appce ťukne ODCHOD – každému jednou, ještě než se odchod zapíše.')
       : stav.pripomenout
         ? `Připomene se ${textPripominky(stav.pripomenout)}${new Date(stav.pripomenout) <= new Date() ? ' – ten čas už byl' : ''}.`
         : '';
@@ -156,11 +164,12 @@ function formularZapisu(ctx, z = null, { sbalene = false } = {}) {
     const k = pripominka.hodnoty()[0] || '';
     jinyCas.hidden = k !== 'jiny';
     stav.priPrichodu = k === 'prichod';
+    stav.priOdchodu = k === 'odchod';
     if (k === 'jiny') {
       const v = jinyCas.value;
       stav.pripomenout = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? okamzikVPraze(v.slice(0, 10), v.slice(11, 16)) : null;
     } else {
-      stav.pripomenout = k && k !== 'prichod' ? volby.find(([x]) => x === k)[2] : null;
+      stav.pripomenout = k && k !== 'prichod' && k !== 'odchod' ? volby.find(([x]) => x === k)[2] : null;
     }
     popisPripominky();
     souhrn();
@@ -197,7 +206,8 @@ function formularZapisu(ctx, z = null, { sbalene = false } = {}) {
   function souhrn() {
     const vid = stav.viditelnost === 'vsichni' ? '👥 všichni' : stav.viditelnost === 'vybrani' && stav.komu.length
       ? `👤 ${stav.komu.map((id) => ctx.jmeno(id)).join(', ')}` : '🔒 jen já';
-    const kdy = stav.priPrichodu ? '📍 při příchodu' : stav.pripomenout ? `⏰ ${textPripominky(stav.pripomenout)}` : '⏰ bez připomínky';
+    const kdy = stav.priPrichodu ? '📍 při příchodu' : stav.priOdchodu ? '🚪 při odchodu'
+      : stav.pripomenout ? `⏰ ${textPripominky(stav.pripomenout)}` : '⏰ bez připomínky';
     rozbalit.textContent = `${kdy} · ${vid} ${dalsi.hidden ? '▾' : '▴'}`;
   }
   rozbalit.addEventListener('click', () => {
@@ -219,7 +229,8 @@ function formularZapisu(ctx, z = null, { sbalene = false } = {}) {
     text,
     hodnota: () => ({
       id: z?.id, text: slozZapis(nadpis.value, podrobnosti.value), ukol: stav.ukol,
-      pripomenout: stav.priPrichodu ? null : stav.pripomenout, pri_prichodu: stav.priPrichodu,
+      pripomenout: stav.priPrichodu || stav.priOdchodu ? null : stav.pripomenout, pri_prichodu: stav.priPrichodu,
+      pri_odchodu: stav.priOdchodu,
       viditelnost: stav.viditelnost === 'vybrani' && !stav.komu.length ? 'ja' : stav.viditelnost, komu: stav.komu,
     }),
     // Po přidání zpátky na „bez připomínky“ a „jen já“ – ať další poznámka omylem neodejde všem.
@@ -258,9 +269,13 @@ async function otevriZapis(ctx, z, poZmene = () => ctx.obnov()) {
     const akce = await panel({
       titulek: z.ukol ? 'Úkol' : 'Poznámka',
       podtitulek: sdilena(z) ? textOtisku(ctx, z) : `Zapsáno ${formatDatum(dnesISO(new Date(z.vytvoreno)), true)}`,
-      obsah: (zavrit) => h('div', null, f.uzel, stitkyZapisu(ctx, { ...z, pripomenout: null, pri_prichodu: false, viditelnost: 'ja' }),
+      obsah: (zavrit) => h('div', null, f.uzel,
+        stitkyZapisu(ctx, { ...z, pripomenout: null, pri_prichodu: false, pri_odchodu: false, viditelnost: 'ja' }),
         z.pri_prichodu && (z.prichod_videli || []).length
           ? h('p', { class: 'napoveda' }, `📍 Při příchodu už vyskočilo: ${z.prichod_videli.map((id) => (id === ctx.ja?.id ? 'tobě' : ctx.jmeno(id))).join(', ')}.`)
+          : null,
+        z.pri_odchodu && (z.odchod_videli || []).length
+          ? h('p', { class: 'napoveda' }, `🚪 Při odchodu už vyskočilo: ${z.odchod_videli.map((id) => (id === ctx.ja?.id ? 'tobě' : ctx.jmeno(id))).join(', ')}.`)
           : null,
         h('div', { class: 'tlacitka', style: { marginTop: '14px' } },
           h('button', { class: 'tl svetle', style: { color: 'var(--cervena)' }, type: 'button', onclick: () => zavrit('smazat') }, 'Smazat'),
@@ -299,7 +314,7 @@ async function otevriZapis(ctx, z, poZmene = () => ctx.obnov()) {
   }
 }
 
-/** Obrazovka Zápisník: nahoře rychlé přidání, pod tím úkoly, poznámky a hotové. */
+/** Obrazovka Zápisník / upomínky (název Michal 10. 12.): nahoře rychlé přidání, pod tím úkoly, poznámky a hotové. */
 export async function obrazovkaZapisnik(ctx) {
   let polozky = await ctx.data.zapisnik();
   let filtr = 'vse';
@@ -361,7 +376,7 @@ export async function obrazovkaZapisnik(ctx) {
   }
 
   return h('div', null,
-    hlavicka(ctx, 'Zápisník', { zpet: '/vice', pod: 'Úkoly a poznámky, s připomínkou' }),
+    hlavicka(ctx, 'Zápisník / upomínky', { zpet: '/vice', pod: 'Úkoly a poznámky, s připomínkou' }),
     obrazovka(
       pruhUkazky(ctx),
       h('section', { class: 'karta zapis-novy' }, novy.uzel, h('div', { class: 'tlacitka' }, pridat)),
@@ -561,5 +576,83 @@ function polozkaPriPrichodu(ctx, z, priste, poZmene) {
     otisk(ctx, z),
     h('div', { class: 'tlacitka' }, hotovo, znovu),
     odlozit].filter(Boolean));
+  return li;
+}
+
+
+// ---------- Připomínky při odchodu (Michal 10. 12.: „přidej upozornění při odchodu z práce“) ----------
+// Po ťuknutí ODCHOD a potvrzení, ještě než se odchod zapíše (dochazka.js), vyskočí okno se vším, co má „🚪 Při odchodu
+// z práce“, vidím to, není hotové a ještě mi to při odchodu nevyskočilo. Komu už vyskočilo, drží databáze (db/040).
+// „Zpět – ještě neodcházím“ odchod nezapíše a položky nechá na příští ODCHOD; „Připomenout i příště“ nechá položku na
+// další odchod. Odchod to nikdy nezablokuje: bez signálu se vezme kopie v telefonu, bez ní nebo při chybě se odchod
+// zapíše bez okna.
+let predOdchodemBezi = false;
+
+/** Vrací true = zapsat odchod, false = ještě neodchází (Zpět). */
+export async function pripominkyPredOdchodem(ctx) {
+  if (predOdchodemBezi || !ctx.ja || ctx.nahled || !ctx.data.zapisnik || !ctx.data.zapisnikOdchodVideno) return true;
+  predOdchodemBezi = true;
+  try {
+    let k;
+    try { k = pripominkyPriOdchodu(await ctx.data.zapisnik(), ctx.ja.id); } catch { return true; }
+    if (!k.length) return true;
+    try { navigator.vibrate?.([200, 100, 200]); } catch { /* bez vibrací */ }
+    const priste = new Set();
+    let zmeneno = false;
+    const akce = await panel({
+      titulek: k.length === 1 ? '🚪 Než odejdeš' : `🚪 Než odejdeš (${k.length})`,
+      podtitulek: k.length === 1 ? 'Připomínka při odchodu z práce' : 'Připomínky při odchodu z práce',
+      obsah: (zavrit) => h('div', { class: 'prichod-okno' },
+        h('ul', { class: 'seznam' }, k.map((z) => polozkaPriOdchodu(ctx, z, priste, () => { zmeneno = true; }))),
+        h('div', { class: 'tlacitka' },
+          h('button', { class: 'tl velke', type: 'button', onclick: () => zavrit('odejit') }, 'Odejít')),
+        h('div', { class: 'tlacitka', style: { marginTop: '6px' } },
+          h('button', { class: 'tl text', type: 'button', onclick: () => zavrit(null) }, 'Zpět – ještě neodcházím'))),
+    });
+    if (akce !== 'odejit') {
+      if (zmeneno) ctx.obnov();
+      return false;
+    }
+    const videno = k.map((z) => z.id).filter((id) => !priste.has(id));
+    if (videno.length) {
+      try { await ctx.data.zapisnikOdchodVideno(videno); } catch { /* bez oprávnění nebo chyba – vyskočí příště znovu */ }
+    }
+    return true;
+  } catch {
+    return true;   // připomínky nesmí zablokovat odchod
+  } finally {
+    predOdchodemBezi = false;
+  }
+}
+
+/** Položka v okně při odchodu: nadpis, podrobnosti, kdo ji zadal; úkol jde rovnou odškrtnout, nebo nechat na příští odchod. */
+function polozkaPriOdchodu(ctx, z, priste, poZmene) {
+  const zbytek = zbytekTextu(z.text);
+  const li = h('li', { class: 'prichod-polozka' });
+  const znovu = h('button', { class: 'tl svetle', type: 'button', 'aria-pressed': 'false', onclick: () => {
+    const nechat = !priste.has(z.id);
+    if (nechat) priste.add(z.id); else priste.delete(z.id);
+    znovu.setAttribute('aria-pressed', String(nechat));
+    znovu.textContent = nechat ? '✓ Připomenu i příště' : 'Připomenout i příště';
+  } }, 'Připomenout i příště');
+  const hotovo = z.ukol ? h('button', { class: 'tl zelene', type: 'button', onclick: async () => {
+    hotovo.disabled = true;
+    try {
+      await ctx.data.zapisnikHotovo(z.id, true);
+      li.classList.add('hotovy');
+      hotovo.textContent = '✓ Hotovo';
+      znovu.hidden = true;
+      priste.delete(z.id);
+      poZmene();
+    } catch (e) {
+      hotovo.disabled = false;
+      toast(e.message || 'Nepodařilo se.', 'chyba');
+    }
+  } }, '✓ Hotovo') : null;
+  li.append(...[
+    h('b', null, prvniRadek(z.text)),
+    zbytek ? h('p', { class: 'zapis-cely' }, zbytek) : null,
+    otisk(ctx, z),
+    h('div', { class: 'tlacitka' }, hotovo, znovu)].filter(Boolean));
   return li;
 }
