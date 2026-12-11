@@ -1,7 +1,9 @@
 // Denní rutina: ✓ = v pořádku, ! = problém (rovnou založí závadu do servisu).
 import { h, ikona, panel, toast, vyber, fotky } from '../ui.js';
 import {
-  polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ, zimaUzDnes, nestihnuteZDne,
+  polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ, zimaUzDnes,
+  dnyRutiny, nedelaneDny, vPraciPoDnech, hrisniciPolozek, hrisniciRutiny, nejvetsiHrisnici,
+  NEDELANO_NEJVIC, NEDELANO_VYKRICNIK, HRISNIK_DNI,
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
@@ -12,31 +14,78 @@ const MALA_SEKCE = 3; // sekce s nejvýš tolika položkami se nesbalují
 const V_RADE = new Set(['olej', 'snek']);
 const pocetPolozek = (n) => `${n} ${n === 1 ? 'položka' : n >= 2 && n <= 4 ? 'položky' : 'položek'}`;
 const nestihlo = (n) => (n === 1 ? 'nestihla' : n >= 2 && n <= 4 ? 'nestihly' : 'nestihlo');
+const nedela = (n) => (n >= 2 && n <= 4 ? 'nedělají' : 'nedělá');
+const textDni = (n) => `${n} ${n === 1 ? 'den' : n >= 2 && n <= 4 ? 'dny' : 'dní'}`;
+const vynechanychUkonu = (n) => `${n} ${n === 1 ? 'vynechaný úkon' : n >= 2 && n <= 4 ? 'vynechané úkony' : 'vynechaných úkonů'}`;
 
 /**
- * Co se v rutině předchozího dne nestihlo (Michal 2. 12.): klíče „polozka|misto“. Když předchozí den rutinu nikdo
- * ani neotevřel, vrací { nikdo: true } (a nic neoznačuje – jen pruh nahoře). Před prvním dnem appky nic.
+ * Předchozí dny rutiny (Michal 2. 12. a 11. 12.): co se včera nestihlo, kolik dní po sobě se položky nedělaly a kdo
+ * je vynechal. Naráz se stáhne posledních 30 dní (jen kdo co odklikl a seznamy dnů), správci i docházka všech, aby
+ * šlo říct, kdo byl v práci. Včera rutinu nikdo neotevřel → nikdo: true (položky se za včerejšek neoznačí, jen pruh
+ * nahoře). Před prvním dnem appky nic. Když se data nenačtou, nic se neoznačí.
  */
-async function nestihnuteVcera(ctx, vcera) {
-  const [zapisy, zaznam, prvni] = await Promise.all([
-    ctx.data.rutina(vcera).catch(() => []), ctx.data.rutinaDen(vcera).catch(() => null), ctx.data.rutinaPrvniDen().catch(() => null),
-  ]);
-  if (!prvni || vcera < prvni) return { klice: new Set(), nikdo: false };
-  if (!zaznam?.polozky?.length && !zapisy.length) return { klice: new Set(), nikdo: true };
-  const vychozi = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: vcera, zimniProvoz: zimaUzDnes({ polozky: ctx.zaklad.rutina, zapisy }) })
-    .map((p) => p.klic);
-  return { klice: new Set(nestihnuteZDne({ denZaznam: zaznam, zapisy, vychozi })), nikdo: false };
+async function predchoziDny(ctx, den) {
+  const vcera = pridejDny(den, -1);
+  const od = pridejDny(den, -NEDELANO_NEJVIC);
+  try {
+    const [zapisy, dny, prvni, dochazka] = await Promise.all([
+      ctx.data.rutinaOdkliky(od, vcera), ctx.data.rutinaDny(od, vcera), ctx.data.rutinaPrvniDen(),
+      ctx.spravce ? ctx.data.dochazka({ od, do_: vcera }).catch(() => []) : [],
+    ]);
+    const rutina = dnyRutiny({ dnes: den, polozky: ctx.zaklad.rutina, dny, zapisy, prvni });
+    const vceraDen = rutina.dny[0]?.den === vcera ? rutina.dny[0] : null;
+    return {
+      rutina,
+      nikdo: Boolean(vceraDen?.nikdo),
+      vcerejsi: new Set(vceraDen && !vceraDen.nikdo ? [...vceraDen.seznam].filter((k) => !vceraDen.hotove.has(k)) : []),
+      // Kdo co vynechal („největší hříšník“) vidí jen správce.
+      hrisnici: ctx.spravce ? {
+        sekce: new Map(ctx.zaklad.rutina.map((p) => [p.id, p.sekce])),
+        vPraci: vPraciPoDnech(dochazka, ctx.zaklad.osoby),
+        bez: new Set(ctx.zaklad.osoby.filter((o) => o.role === 'spravce').map((o) => o.id)),
+      } : null,
+    };
+  } catch (e) {
+    console.warn('Předchozí dny rutiny se nenačetly:', e);
+    return { rutina: { dny: [], dal: false }, nikdo: false, vcerejsi: new Set(), hrisnici: null };
+  }
 }
 
 export async function obrazovkaRutina(ctx) {
   const den = ctx.dnes;
   zimaPodlePocasi(ctx); // počasí se začne stahovat hned, souběžně se zápisy
   const vcera = pridejDny(den, -1);
-  const [radkyZapisu, denZaznam, zVcera] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den), nestihnuteVcera(ctx, vcera)]);
-  const vcerejsi = zVcera.klice;
+  const [radkyZapisu, denZaznam, predchozi] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den), predchoziDny(ctx, den)]);
+  const vcerejsi = predchozi.vcerejsi;
   // Zimní položky (topení, posyp) jen když má do 24 hodin mrznout; jednou ukázané zůstanou do konce dne.
   const zima = await zimaDnes(ctx, { denZaznam, zapisy: radkyZapisu });
   const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: zima.zima });
+  // Kolik dní po sobě se která dnešní položka nedělala; od dvou dní vykřičník (Michal 11. 12.).
+  const nedelane = nedelaneDny(polozky.map((p) => p.klic), predchozi.rutina);
+  const dlouho = (k) => (nedelane.get(k)?.dni || 0) >= NEDELANO_VYKRICNIK;
+  const jenVcera = (k) => vcerejsi.has(k) && !dlouho(k);
+  const kolikDni = (k) => {
+    const s = nedelane.get(k);
+    return s.vic ? `${s.dni} a víc dní` : textDni(s.dni);
+  };
+  // „Kdo je největší hříšník“ (jen správce): u položky ten, kdo ji ve dnech, kdy se nedělala, vynechal nejčastěji.
+  const hrisnikCache = new Map();
+  const hrisnik = (klice) => {
+    if (!predchozi.hrisnici || !klice.length) return '';
+    const klic = klice.join(' ');
+    if (!hrisnikCache.has(klic)) {
+      const nej = nejvetsiHrisnici(hrisniciPolozek(predchozi.rutina, nedelane, klice, predchozi.hrisnici));
+      hrisnikCache.set(klic, nej.map((x) => ctx.jmeno(x.osoba_id)).join(', '));
+    }
+    return hrisnikCache.get(klic);
+  };
+  // Štítky pod názvem položky: ❗/⏰ a vedle 😈 hříšník (dokud položka dnes není hotová).
+  const stitkyDnu = (stitky) => (stitky.some(Boolean) ? h('div', { class: 'stitky-dnu' }, stitky.filter(Boolean)) : null);
+  const stitekHrisnika = (klice, hotovo = false) => {
+    const kdo = hotovo ? '' : hrisnik(klice);
+    return kdo ? h('span', { class: 'vcera-stitek hrisnik', title: 'Kdo to vynechal nejčastěji' }, `😈 ${kdo}`) : null;
+  };
+  const hrisniciTydne = predchozi.hrisnici ? hrisniciRutiny(predchozi.rutina, { dni: HRISNIK_DNI, ...predchozi.hrisnici }) : [];
   const zapisy = new Map(radkyZapisu.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
   // Den se uloží se seznamem položek, které dnes do rutiny patří, aby šel zpětně dohledat.
   ctx.data.ulozDenRutiny({ den, polozky: polozky.map((p) => p.klic) }).catch(() => {});
@@ -73,7 +122,8 @@ export async function obrazovkaRutina(ctx) {
     aktualizujVcera();
   };
 
-  // Pruh nahoře: co se nestihlo předchozí den a kolik z toho dnes ještě zbývá.
+  // Pruh nahoře: co se nestihlo předchozí den a kolik z toho dnes ještě zbývá, co se nedělá už víc dní
+  // a (správci) kdo je za posledních 7 dní největší hříšník.
   const vceraPruh = h('div', { class: 'pruh varovani vcera-pruh', hidden: true });
   const jmenoKlice = (k) => {
     const [id, misto] = k.split('|');
@@ -81,33 +131,52 @@ export async function obrazovkaRutina(ctx) {
     return misto === 'mycka' ? nazev : `${ctx.misto(misto)} – ${nazev}`;
   };
   const vceraMimoDnes = [...vcerejsi].filter((k) => !polozky.some((p) => p.klic === k));
+  const radekPruhu = (ikona, ...obsah) => h('div', { class: 'pruh-radek' }, h('span', null, ikona), h('div', null, ...obsah));
   function aktualizujVcera() {
     const kdy = `Včera (${nazevDne(vcera)} ${formatDatum(vcera)})`;
-    if (zVcera.nikdo) {
-      vceraPruh.hidden = false;
-      vceraPruh.replaceChildren('⏰', h('div', null, h('b', null, `${kdy} rutinu nikdo neodklikl.`)));
-      return;
+    const radky = [];
+    const zbyvaVcera = polozky.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic)).length;
+    const sVykricnikem = polozky.filter((p) => dlouho(p.klic));
+    const zbyvaDlouho = sVykricnikem.filter((p) => !zapisy.has(p.klic)).length;
+    if (predchozi.nikdo) radky.push(radekPruhu('⏰', h('b', null, `${kdy} rutinu nikdo neodklikl.`)));
+    else if (vcerejsi.size) {
+      const dnesTaky = vcerejsi.size - vceraMimoDnes.length;
+      radky.push(radekPruhu('⏰',
+        h('b', null, `${kdy} se ${nestihlo(vcerejsi.size)} ${pocetPolozek(vcerejsi.size)}.`), ' ',
+        dnesTaky ? (zbyvaVcera ? `V dnešní rutině jsou označené ⏰${sVykricnikem.length ? ' nebo ❗' : ''} – zbývá ${zbyvaVcera}.` : 'Dnes už jsou hotové ✓') : null,
+        vceraMimoDnes.length ? h('div', { class: 'vcera-mimo' }, `Dnes v rutině nejsou: ${vceraMimoDnes.map(jmenoKlice).join(', ')}.`) : null));
     }
-    vceraPruh.hidden = !vcerejsi.size;
-    if (!vcerejsi.size) return;
-    const zbyva = polozky.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic)).length;
-    const dnesTaky = vcerejsi.size - vceraMimoDnes.length;
-    vceraPruh.classList.toggle('hotovo', !zbyva);
-    vceraPruh.replaceChildren('⏰', h('div', null,
-      h('b', null, `${kdy} se ${nestihlo(vcerejsi.size)} ${pocetPolozek(vcerejsi.size)}.`), ' ',
-      dnesTaky ? (zbyva ? `V dnešní rutině jsou označené ⏰ – zbývá ${zbyva}.` : 'Dnes už jsou hotové ✓') : null,
-      vceraMimoDnes.length ? h('div', { class: 'vcera-mimo' }, `Dnes v rutině nejsou: ${vceraMimoDnes.map(jmenoKlice).join(', ')}.`) : null));
+    if (sVykricnikem.length) {
+      radky.push(radekPruhu('❗',
+        h('b', null, `${pocetPolozek(sVykricnikem.length)} se ${nedela(sVykricnikem.length)} už ${NEDELANO_VYKRICNIK} a víc dní po sobě.`), ' ',
+        zbyvaDlouho ? `V rutině mají ❗ a počet dní – zbývá ${zbyvaDlouho}.` : 'Dnes už jsou hotové ✓'));
+    }
+    if (hrisniciTydne.length) {
+      const nej = nejvetsiHrisnici(hrisniciTydne);
+      const dalsi = hrisniciTydne.slice(nej.length, nej.length + 3);
+      radky.push(radekPruhu('😈',
+        h('b', null, `${nej.length > 1 ? 'Největší hříšníci' : 'Největší hříšník'} za ${HRISNIK_DNI} dní: ${nej.map((x) => ctx.jmeno(x.osoba_id)).join(' a ')}`),
+        ` – ${vynechanychUkonu(nej[0].pocet)}${nej.length > 1 ? ' každý' : ''}`,
+        dalsi.length ? h('span', { class: 'hrisnik-dalsi' }, ` · pak ${dalsi.map((x) => `${ctx.jmeno(x.osoba_id)} (${x.pocet})`).join(', ')}`) : null));
+    }
+    vceraPruh.hidden = !radky.length;
+    vceraPruh.classList.toggle('hotovo', Boolean(vcerejsi.size || sVykricnikem.length) && !zbyvaVcera && !zbyvaDlouho);
+    vceraPruh.classList.toggle('dlouho', zbyvaDlouho > 0);
+    vceraPruh.replaceChildren(h('div', { class: 'pruh-radky' }, radky));
   }
 
   function radekPolozky(p) {
     const el = h('div', { class: 'polozka' });
     const vykresli = () => {
       const z = zapisy.get(p.klic);
-      el.className = `polozka ${z ? z.vysledek : ''}${vcerejsi.has(p.klic) ? ' vcera' : ''}`;
+      el.className = `polozka ${z ? z.vysledek : ''}${dlouho(p.klic) ? ' dlouho' : vcerejsi.has(p.klic) ? ' vcera' : ''}`;
       el.replaceChildren(
         h('div', { class: 'text' },
           h('div', { class: 'nazev' }, p.polozka.nazev),
-          vcerejsi.has(p.klic) ? h('div', { class: `vcera-stitek${z ? ' hotovo' : ''}` }, '⏰ včera se nestihlo') : null,
+          dlouho(p.klic)
+            ? stitkyDnu([h('span', { class: `vcera-stitek dlouho${z ? ' hotovo' : ''}` }, `❗ ${kolikDni(p.klic)} neuděláno`), stitekHrisnika([p.klic], Boolean(z))])
+            : vcerejsi.has(p.klic)
+              ? stitkyDnu([h('span', { class: `vcera-stitek${z ? ' hotovo' : ''}` }, '⏰ včera se nestihlo'), stitekHrisnika([p.klic], Boolean(z))]) : null,
           p.napoveda ? h('div', {
             class: `napoveda ${p.upozorneni ? 'upozorneni' : ''} ${p.napoveda.length > 60 ? 'dlouha' : ''}`,
             onclick: (e) => e.currentTarget.classList.toggle('rozbalena'),
@@ -137,14 +206,27 @@ export async function obrazovkaRutina(ctx) {
     const vykresli = () => {
       const hotove = polozkyRadku.filter((p) => zapisy.has(p.klic));
       const problemy = hotove.filter((p) => zapisy.get(p.klic).vysledek === 'problem');
-      const vceraBoxy = polozkyRadku.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic));
+      const nehotove = polozkyRadku.filter((p) => !zapisy.has(p.klic));
+      const vceraBoxy = nehotove.filter((p) => jenVcera(p.klic));
+      // Boxy, kde se položka nedělá víc dní, po skupinách podle počtu dní (většinou všechny stejně).
+      const dlouhoBoxy = new Map();
+      for (const p of nehotove.filter((x) => dlouho(x.klic))) {
+        const kolik = kolikDni(p.klic);
+        if (!dlouhoBoxy.has(kolik)) dlouhoBoxy.set(kolik, []);
+        dlouhoBoxy.get(kolik).push(p);
+      }
+      const ktereBoxy = (ps) => (ps.length > 1 && ps.length === polozkyRadku.length ? 'všechny boxy' : ps.map((p) => ctx.misto(p.misto_id)).join(', '));
       const vse = hotove.length === polozkyRadku.length;
-      el.className = `polozka polozka-boxy${vse ? (problemy.length ? ' problem' : ' ok') : ''}${vceraBoxy.length ? ' vcera' : ''}`;
+      el.className = `polozka polozka-boxy${vse ? (problemy.length ? ' problem' : ' ok') : ''}${dlouhoBoxy.size ? ' dlouho' : vceraBoxy.length ? ' vcera' : ''}`;
       const ok = hotove.filter((p) => zapisy.get(p.klic).vysledek === 'ok').map((p) => zapisy.get(p.klic));
       el.replaceChildren(
         h('div', { class: 'text' },
           h('div', { class: 'nazev' }, prvni.polozka.nazev, h('span', { class: 'boxy-pocet' }, `${hotove.length}/${polozkyRadku.length}`)),
-          vceraBoxy.length ? h('div', { class: 'vcera-stitek' }, `⏰ včera se nestihlo: ${vceraBoxy.map((p) => ctx.misto(p.misto_id)).join(', ')}`) : null,
+          stitkyDnu([
+            ...[...dlouhoBoxy].map(([kolik, ps]) => h('span', { class: 'vcera-stitek dlouho' }, `❗ ${kolik} neuděláno: ${ktereBoxy(ps)}`)),
+            vceraBoxy.length ? h('span', { class: 'vcera-stitek' }, `⏰ včera se nestihlo: ${ktereBoxy(vceraBoxy)}`) : null,
+            stitekHrisnika([...[...dlouhoBoxy.values()].flat(), ...vceraBoxy].map((p) => p.klic)),
+          ]),
           prvni.polozka.napoveda ? h('div', { class: 'napoveda' }, prvni.polozka.napoveda) : null,
           ok.length ? h('div', { class: 'podpis ok' }, '✓ ', souhrnLidi(ok).map((x, i) => [i ? ', ' : '', h('b', null, ctx.jmeno(x.zapsal)),
             ` v ${formatCas(x.od)}${formatCas(x.do) !== formatCas(x.od) ? `–${formatCas(x.do)}` : ''}`])) : null,
@@ -157,8 +239,8 @@ export async function obrazovkaRutina(ctx) {
           const z = zapisy.get(p.klic);
           const box = ctx.misto(p.misto_id);
           return h('div', {
-            class: `box-volba${z ? ` ${z.vysledek}` : ''}${vcerejsi.has(p.klic) && !z ? ' vcera' : ''}`,
-            title: z ? `${box}: ${ctx.jmeno(z.zapsal)} ${casOdkliku(z)}` : box,
+            class: `box-volba${z ? ` ${z.vysledek}` : ''}${!z && dlouho(p.klic) ? ' dlouho' : !z && vcerejsi.has(p.klic) ? ' vcera' : ''}`,
+            title: z ? `${box}: ${ctx.jmeno(z.zapsal)} ${casOdkliku(z)}` : dlouho(p.klic) ? `${box}: ${kolikDni(p.klic)} neuděláno` : box,
           },
           h('div', { class: 'box-cislo' }, box),
           h('div', { class: 'volba' },
@@ -318,12 +400,18 @@ export async function obrazovkaRutina(ctx) {
       : h('details', { class: 'karta sekce-rutiny' },
         h('summary', null, h('span', null, sekce.ikona), h('span', null, sekce.nazev), vceraPocet, pocet, h('span', { class: 'sipka' }, ikona('sipka', 20))),
         obsah);
-    det.zVcera = () => vSekci.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic)).length;
+    // Co z předchozích dnů ještě zbývá: ❗ = nedělá se víc dní, ⏰ = nestihlo se jen včera.
+    det.zVcera = () => vSekci.filter((p) => !zapisy.has(p.klic) && (vcerejsi.has(p.klic) || dlouho(p.klic))).length;
     det.aktualizuj = () => {
       const hotovo = vSekci.filter((p) => zapisy.has(p.klic)).length;
-      const zbyvaZVcera = det.zVcera();
-      vceraPocet.textContent = zbyvaZVcera ? `⏰ ${zbyvaZVcera}` : '';
-      vceraPocet.title = zbyvaZVcera ? `Z toho, co se včera nestihlo, zbývá ${zbyvaZVcera}` : '';
+      const zbyvaDlouho = vSekci.filter((p) => !zapisy.has(p.klic) && dlouho(p.klic)).length;
+      const zbyvaZVcera = vSekci.filter((p) => !zapisy.has(p.klic) && jenVcera(p.klic)).length;
+      vceraPocet.replaceChildren(...[
+        zbyvaDlouho ? h('span', { class: 'dlouho' }, `❗ ${zbyvaDlouho}`) : null,
+        zbyvaZVcera ? h('span', null, `⏰ ${zbyvaZVcera}`) : null,
+      ].filter(Boolean));
+      vceraPocet.title = [zbyvaDlouho ? `${zbyvaDlouho} se nedělá ${NEDELANO_VYKRICNIK} a víc dní` : '',
+        zbyvaZVcera ? `z toho, co se včera nestihlo, zbývá ${zbyvaZVcera}` : ''].filter(Boolean).join(' · ');
       pocet.textContent = hotovo === vSekci.length ? `✓ ${hotovo}/${vSekci.length}` : `${hotovo}/${vSekci.length}`;
       det.classList.toggle('hotova', hotovo === vSekci.length);
       pocitadlaBoxu.forEach((f) => f());

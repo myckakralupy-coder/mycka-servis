@@ -87,6 +87,17 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
 - `sw.js` – appka se otevře i bez signálu. Po každé změně appky přegenerovat: `npm run sw`.
 - `docs/` – [spuštění zkušebního provozu](docs/spusteni.md), [propojení s webem a Klubem](docs/hlaseni-zavad.md).
 
+## Denní rutina: co se nedělá a kdo je hříšník
+
+Nahoře v rutině a u položek je vidět, co se v předchozích dnech nestihlo (`js/obrazovky/rutina.js`, výpočty
+`dnyRutiny`, `nedelaneDny`, `kdoVynechal`, `hrisniciRutiny` v `js/logika.js`). Appka stáhne za posledních 30 dní jen to,
+kdo co odklikl (`rutinaOdkliky`, po tisících řádcích), a uložené seznamy dnů. Od včerejška dozadu počítá dny, kdy položka
+do rutiny patřila a nikdo ji neodklikl (✓ i ! je odkliknuto); dny, kdy v rutině nebyla (tlak jen po, út, čt, pá, zimní
+položky), přeskočí, a den, kdy rutinu nikdo neotevřel, se počítá taky. Jen včera = ⏰ „včera se nestihlo“, 2 a víc dní
+po sobě = ❗ „3 dny neuděláno“ (Michal 11. 12.). Správce vidí navíc 😈 kdo to vynechal: kdo ten den dělal stejnou část
+rutiny, jinak kdo byl v práci (docházka), jinak kdo dělal cokoli z rutiny – správce sám se nepočítá. Nahoře je největší
+hříšník za posledních 7 dní (kolik vynechaných úkonů). Zaměstnanci vidí jen ❗ a počet dní.
+
 ## Bezpečnost
 
 Každý se přihlašuje vlastním e-mailem a heslem. Co kdo smí vidět a měnit, hlídá databáze

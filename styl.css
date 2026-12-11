@@ -1583,6 +1583,21 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .vcera-pruh.hotovo { background: var(--zelena-bg); color: var(--zelena); }
 .vcera-mimo { margin-top: 4px; font-size: .9rem; }
 
+/* ---------- Denní rutina: kolik dní po sobě se položka nedělá, kdo je největší hříšník (Michal 11. 12.) ---------- */
+.polozka.dlouho:not(.ok):not(.problem) { box-shadow: inset 3px 0 0 var(--cervena); padding-left: 10px; margin-left: -4px; }
+.vcera-stitek.dlouho { background: var(--cervena-bg); color: var(--cervena); }
+.vcera-stitek.dlouho.hotovo { background: #eef0f3; color: var(--text3); }
+.stitky-dnu { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.stitky-dnu .vcera-stitek { margin-top: 0; }
+.vcera-stitek.hrisnik { background: var(--fialova-bg); color: var(--fialova); }
+.vcera-pocet > span + span { margin-left: 6px; }
+.vcera-pocet .dlouho { color: var(--cervena); }
+.box-volba.dlouho { box-shadow: inset 0 0 0 2px var(--cervena); }
+.vcera-pruh .pruh-radky { flex: 1; min-width: 0; display: grid; gap: 7px; }
+.vcera-pruh .pruh-radek { display: flex; gap: 10px; align-items: flex-start; }
+.vcera-pruh.dlouho { background: var(--cervena-bg); color: #8f1520; }
+.hrisnik-dalsi { font-size: .88rem; opacity: .85; }
+
 /* ---------- Docházka: opravy se záznamem změn (Michal 2. 12.) ---------- */
 .zmeny-karta { border-left: 4px solid var(--oranzova); }
 .zmeny-karta h2 { display: flex; align-items: center; gap: 8px; }

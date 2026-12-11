@@ -241,6 +241,32 @@ over('nejvýš 8 kopií rutiny, nejstarší pryč', [kopie.length, kopie.include
   over('fronta záloh prázdná', [d.fronta.pocet(), d.fronta.chyby()], [0, []]);
 }
 
+// 8c) Rutina za víc dní (Michal 11. 12.: kolik dní se položka nedělá a kdo ji vynechal): jen den, položka, místo a kdo;
+// bez signálu z vlastní kopie, a když žádná není, z celých zápisů rutiny; čekající odškrtnutí je vidět hned.
+{
+  signal = true;
+  tabulky.rutina_zapis = [{ den: '2026-12-09', polozka_id: 'kose', misto_id: 'mycka', vysledek: 'ok', poznamka: 'plné', zapsal: JA, zapsano: '2026-12-09T08:00:00Z' }];
+  await d.rutinaOd('2026-11-09', '2026-12-10');
+  signal = false;
+  over('bez vlastní kopie z celých zápisů rutiny', (await d.rutinaOdkliky('2026-11-10', '2026-12-09')).map((r) => [r.den, r.polozka_id, r.zapsal]),
+    [['2026-12-09', 'kose', JA]]);
+  signal = true;
+  const o = await d.rutinaOdkliky('2026-11-11', '2026-12-10');
+  over('se signálem jen den, položka, místo a kdo', o, [{ den: '2026-12-09', polozka_id: 'kose', misto_id: 'mycka', zapsal: JA }]);
+  signal = false;
+  over('bez signálu stejná kopie', await d.rutinaOdkliky('2026-11-11', '2026-12-10'), o);
+  await d.ulozRutinu({ den: '2026-12-10', polozka_id: 'spary', misto_id: 'mycka', vysledek: 'ok', poznamka: null, ukol_id: null, odklik: '2026-12-10T07:00:00Z' });
+  over('čekající odškrtnutí je vidět', (await d.rutinaOdkliky('2026-11-11', '2026-12-10')).map((r) => [r.polozka_id, r.zapsal, Boolean(r.vFronte)]),
+    [['kose', JA, false], ['spary', JA, true]]);
+  signal = true;
+  await d.fronta.odesli();
+  over('fronta rutiny prázdná', [d.fronta.pocet(), d.fronta.chyby()], [0, []]);
+  for (const den of ['10', '11', '12']) await d.rutinaOdkliky(`2026-11-${den}`, `2026-12-${den}`);
+  const kopieOdkliku = [...uloziste.keys()].filter((k) => k.startsWith('mycka.cache.rutinaOdkliky.'));
+  over('z rutiny za 30 dní se drží jen 2 kopie (velké)', kopieOdkliku.sort(),
+    ['mycka.cache.rutinaOdkliky.2026-11-11.2026-12-11', 'mycka.cache.rutinaOdkliky.2026-11-12.2026-12-12']);
+}
+
 // 9) Hlášení zákazníka na serveru webu (odměna, Nebyla to závada): token v hlavičce, chyby serveru česky, bez signálu nic.
 const puvodniFetch = globalThis.fetch;
 const web = [];

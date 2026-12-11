@@ -309,6 +309,137 @@ export function nestihnuteZDne({ denZaznam = null, zapisy = [], vychozi = [] } =
   return [...new Set(seznam)].filter((k) => !hotove.has(k));
 }
 
+// ---------- Denní rutina: kolik dní se položka nedělá a kdo ji vynechal (Michal 11. 12.) ----------
+// „Když někdo den neudělá a další den taky ne, aby se ukázalo, kolik dnů už ten úkon nebyl udělaný, s vykřičníkem,
+// když to nebude udělané dva dny a více.“ A hned potom: „Ještě bych tam napsal, kdo je největší hříšník.“
+
+/** Kolik dní dozadu rutina hledá, kdy byla položka naposledy hotová (déle = „30 a víc dní“). */
+export const NEDELANO_NEJVIC = 30;
+/** Od kolika dní po sobě má položka vykřičník. */
+export const NEDELANO_VYKRICNIK = 2;
+/** Za kolik posledních dní se počítá největší hříšník. */
+export const HRISNIK_DNI = 7;
+
+/**
+ * Předchozí dny rutiny od včerejška dozadu: co do dne patřilo (uložený seznam dne, bez něj výchozí položky jako
+ * u nestihnuteZDne) a co se odkliklo a kým. Nejvýš `nejvic` dní, ne před prvním dnem appky a ne před nejstarším dnem,
+ * o kterém jsou data (bez signálu může být kopie v telefonu kratší). Den, kdy rutinu nikdo neotevřel (nikdo: true),
+ * se počítá taky – položky ten den nikdo neudělal.
+ * vstup: dnes, polozky (definice rutiny), dny (rutina_den), zapisy (rutina_zapis: den, polozka_id, misto_id, zapsal), prvni
+ * vrací { dny: [{ den, seznam: Set, hotove: Set, zapisy, nikdo }] od včerejška, dal: data končí dřív než appka }
+ */
+export function dnyRutiny({ dnes, polozky = [], dny = [], zapisy = [], prvni = null, nejvic = NEDELANO_NEJVIC } = {}) {
+  const vcera = pridejDny(dnes, -1);
+  const ulozene = new Map(dny.filter((d) => d.den <= vcera).map((d) => [d.den, d.polozky]));
+  const podleDne = new Map();
+  for (const z of zapisy) {
+    if (z.den > vcera) continue;
+    if (!podleDne.has(z.den)) podleDne.set(z.den, []);
+    podleDne.get(z.den).push(z);
+  }
+  const sDaty = [...ulozene.keys(), ...podleDne.keys()].sort();
+  if (!prvni || !sDaty.length) return { dny: [], dal: false };
+  const konec = [prvni, pridejDny(dnes, -nejvic), sDaty[0]].sort().at(-1);
+  const out = [];
+  for (let den = vcera; den >= konec; den = pridejDny(den, -1)) {
+    const zDne = podleDne.get(den) || [];
+    const ulozeny = ulozene.get(den);
+    const seznam = ulozeny?.length ? ulozeny
+      : polozkyDne({ polozky, dnes: den, zimniProvoz: zimaUzDnes({ polozky, zapisy: zDne }) }).map((p) => p.klic);
+    out.push({
+      den, seznam: new Set(seznam), zapisy: zDne, nikdo: !ulozeny?.length && !zDne.length,
+      hotove: new Set(zDne.map((z) => `${z.polozka_id}|${z.misto_id || 'mycka'}`)),
+    });
+  }
+  return { dny: out, dal: konec > prvni };
+}
+
+/**
+ * Kolik dní po sobě se položky nedělaly: od včerejška dozadu se přičte každý den, kdy položka do rutiny patřila
+ * a nikdo ji neodklikl (✓ i ! je odkliknuto); dny, kdy v rutině nebyla (tlak jen po, út, čt, pá; zimní položky),
+ * se přeskočí; první den, kdy hotová byla, počítání ukončí.
+ * vrací Map klic → { dni, vcera (nestihla se včera), dny: [den…] od nejnovějšího, vic (starší dny nejsou k dispozici) }
+ */
+export function nedelaneDny(klice, rutina) {
+  const vysl = new Map();
+  const otevrene = new Set(klice);
+  for (const d of rutina.dny) {
+    if (!otevrene.size) break;
+    for (const k of otevrene) {
+      if (d.hotove.has(k)) { otevrene.delete(k); continue; }
+      if (!d.seznam.has(k)) continue;
+      if (!vysl.has(k)) vysl.set(k, { dni: 0, vcera: false, dny: [], vic: false });
+      const s = vysl.get(k);
+      s.dni += 1;
+      s.dny.push(d.den);
+      if (d === rutina.dny[0]) s.vcera = true;
+    }
+  }
+  if (rutina.dal) for (const k of otevrene) if (vysl.has(k)) vysl.get(k).vic = true;
+  return vysl;
+}
+
+/** Kdo byl který den v práci podle docházky (Map den → Set osob). Správce ne – rutina je práce zaměstnanců. */
+export function vPraciPoDnech(dochazka = [], osoby = []) {
+  const spravci = new Set(osoby.filter((o) => o.role === 'spravce').map((o) => o.id));
+  const m = new Map();
+  for (const u of dochazka) {
+    if (!u.osoba_id || !u.den || spravci.has(u.osoba_id)) continue;
+    if (!m.has(u.den)) m.set(u.den, new Set());
+    m.get(u.den).add(u.osoba_id);
+  }
+  return m;
+}
+
+/**
+ * Kdo položku ten den vynechal: kdo dělal stejnou část rutiny (odklikl v ní něco jiného); když v ní nikdo nic,
+ * tak kdo byl ten den v práci (docházka vidí jen správce); bez docházky kdo dělal cokoli z rutiny. Jinak nikdo.
+ * Správce (bez) se nepočítá: rutina je práce zaměstnanců, a když správce na myčce něco odklikne, zbytek té části
+ * pořád patří tomu, kdo byl v práci.
+ * d: den z dnyRutiny; sekce: Map polozka_id → sekce; vPraci: z vPraciPoDnech (nebo null); bez: Set osob (správci).
+ */
+export function kdoVynechal(d, klic, { sekce, vPraci = null, bez = null }) {
+  const lide = (zapisy) => [...new Set(zapisy.map((z) => z.zapsal).filter((o) => o && !bez?.has(o)))];
+  const s = sekce.get(klic.split('|')[0]);
+  const zeSekce = lide(d.zapisy.filter((z) => sekce.get(z.polozka_id) === s));
+  if (zeSekce.length) return zeSekce;
+  const vPraciDne = vPraci?.get(d.den);
+  if (vPraciDne?.size) return [...vPraciDne];
+  return lide(d.zapisy);
+}
+
+/** Hříšníci od nejhoršího: [{ osoba_id, pocet }] (pocet = kolik vynechaných položek). */
+const seradHrisniky = (pocty) => [...pocty].map(([osoba_id, pocet]) => ({ osoba_id, pocet }))
+  .sort((a, b) => b.pocet - a.pocet || (a.osoba_id < b.osoba_id ? -1 : 1));
+
+/** Kdo vynechal položky `klice` ve dnech, kdy se nedělaly (dny z nedelaneDny podle klíče). */
+export function hrisniciPolozek(rutina, nedelane, klice, opts) {
+  const pocty = new Map();
+  for (const klic of klice) {
+    const dny = new Set(nedelane.get(klic)?.dny || []);
+    for (const d of rutina.dny) {
+      if (!dny.has(d.den)) continue;
+      for (const o of kdoVynechal(d, klic, opts)) pocty.set(o, (pocty.get(o) || 0) + 1);
+    }
+  }
+  return seradHrisniky(pocty);
+}
+
+/** Největší hříšníci rutiny: kolik položek kdo vynechal za posledních `dni` dní (od včerejška). */
+export function hrisniciRutiny(rutina, { dni = HRISNIK_DNI, ...opts } = {}) {
+  const pocty = new Map();
+  for (const d of rutina.dny.slice(0, dni)) {
+    for (const klic of d.seznam) {
+      if (d.hotove.has(klic)) continue;
+      for (const o of kdoVynechal(d, klic, opts)) pocty.set(o, (pocty.get(o) || 0) + 1);
+    }
+  }
+  return seradHrisniky(pocty);
+}
+
+/** Ti s nejvyšším počtem (při shodě víc lidí). */
+export const nejvetsiHrisnici = (seznam) => seznam.filter((x) => x.pocet === seznam[0]?.pocet);
+
 export function postupRutiny(polozky, zapisy) {
   const podle = new Map(zapisy.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
   let hotovo = 0;

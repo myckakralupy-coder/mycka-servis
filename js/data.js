@@ -9,7 +9,7 @@ import {
   dnesISO, pridejDny, kontrolaOdectu, radyOdectu, mthKDatu, BOXY, denVTydnu, polozkyDne, probihajiciUsek, kontrolaUseku, formatCas,
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
-  zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky,
+  zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky, NEDELANO_NEJVIC,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -233,12 +233,14 @@ function supabaseData({ url, klic }) {
   // se pamatuje posledních pár klíčů, takže bez signálu jde použít i kopie jiného rozsahu (směny z širšího stažení,
   // odečty od jiného dne…) vyfiltrovaná na to, co se chce. Zápisy čekající ve frontě se do výsledku hned promítnou.
   const MAX_KOPII = 8;
+  // Velké rodiny drží méně kopií, ať se úložiště telefonu nezaplní (rutina za 30 dní: dnešní a včerejší rozsah).
+  const MAX_KOPII_RODINY = { rutinaOdkliky: 2 };
   function ulozKopii(klic, v) {
     uloz(`mycka.cache.${klic}`, v);
     const index = nacti('mycka.cache.index', {});
     const rodina = klic.split('.')[0];
     const klice = [...(index[rodina] || []).filter((k) => k !== klic), klic];
-    while (klice.length > MAX_KOPII) {
+    while (klice.length > (MAX_KOPII_RODINY[rodina] ?? MAX_KOPII)) {
       const stary = klice.shift();
       try { localStorage.removeItem(`mycka.cache.${stary}`); } catch { /* bez úložiště */ }
     }
@@ -254,6 +256,7 @@ function supabaseData({ url, klic }) {
     zaznamyOd: { z: ['zaznamyOd', 'zaznamy'], f: (v, [od, do_]) => v.filter((r) => mezi(r.datum, od, do_)).sort((a, b) => (a.datum < b.datum ? -1 : 1)) },
     rutina: { z: ['rutinaOd'], f: (v, [den]) => v.filter((r) => r.den === den), prazdne: true },
     rutinaOd: { z: ['rutinaOd'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
+    rutinaOdkliky: { z: ['rutinaOdkliky', 'rutinaOd'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
     rutinaDen: { z: ['rutinaDny'], f: (v, [den]) => v.filter((r) => r.den === den), prazdne: true },
     rutinaDny: { z: ['rutinaDny'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
     smeny: { z: ['smeny'], f: (v, [od, do_]) => v.filter((r) => mezi(r.den, od, do_)) },
@@ -372,6 +375,7 @@ function supabaseData({ url, klic }) {
     },
     rutina: (v, fr, [den]) => rutinaZFronty(v, fr, (r) => r.den === den),
     rutinaOd: (v, fr, [od, do_]) => rutinaZFronty(v, fr, (r) => mezi(r.den, od, do_)),
+    rutinaOdkliky: (v, fr, [od, do_]) => rutinaZFronty(v, fr, (r) => mezi(r.den, od, do_)),
     rutinaDen: (v, fr, [den]) => {
       const r = zFronty(fr, 'ulozDenRutiny').map((p) => p.args).filter((x) => x.den === den).at(-1);
       return r ? [{ ...(v[0] || {}), ...r, vFronte: true }] : v;
@@ -678,6 +682,26 @@ function supabaseData({ url, klic }) {
   d.rutina = (den) => cti(`rutina.${den}`, () => sb.select('rutina_zapis', `select=*&den=eq.${den}`));
   d.rutinaOd = (od, do_ = dnesISO()) => cti(`rutinaOd.${od}.${do_}`, () =>
     sb.select('rutina_zapis', `select=*&den=gte.${od}&den=lte.${do_}&order=den.desc,zapsano.asc`));
+  // Kdo co v rutině odklikl za víc dní – jen den, položka, místo a kdo (Michal 11. 12.: kolik dní se položka nedělá
+  // a kdo ji vynechal). Supabase vrátí najednou nejvýš 1000 řádků: po 14 dnech naráz (rutina má kolem 40 položek
+  // za den), a kdyby se úsek nevešel, po tisících.
+  d.rutinaOdkliky = (od, do_) => cti(`rutinaOdkliky.${od}.${do_}`, async () => {
+    const usek = async (a, b) => {
+      const out = [];
+      for (let posun = 0; posun < 20000; posun += 1000) {
+        const davka = await sb.select('rutina_zapis',
+          `select=den,polozka_id,misto_id,zapsal&den=gte.${a}&den=lte.${b}&order=den.desc,polozka_id,misto_id&limit=1000&offset=${posun}`);
+        out.push(...davka);
+        if (davka.length < 1000) break;
+      }
+      return out;
+    };
+    const useky = [];
+    for (let b = do_; b >= od; b = pridejDny(b, -14)) useky.push(usek(pridejDny(b, -13) < od ? od : pridejDny(b, -13), b));
+    const radky = new Map();
+    for (const r of (await Promise.all(useky)).flat()) radky.set(`${r.den}|${r.polozka_id}|${r.misto_id}`, r);
+    return [...radky.values()];
+  });
   // Dny rutiny (záznam každého dne s razítkem dokončení).
   d.rutinaDny = (od, do_) => cti(`rutinaDny.${od}.${do_}`, () =>
     sb.select('rutina_den', `select=*&den=gte.${od}&den=lte.${do_}&order=den.desc`));
@@ -1132,6 +1156,7 @@ function supabaseData({ url, klic }) {
       d.zaklad(), d.posledni(), d.odecty({ od: pridejDny(dnes, -400) }), d.ukoly(), d.ukoly({ vsechny: true }),
       d.zaznamy({ limit: LIMIT_KNIHY }), d.zaznamyOd(pridejDny(dnes, -62), dnes),
       d.rutina(dnes), d.rutinaDen(dnes), d.rutinaOd(pridejDny(dnes, -31), dnes), d.rutinaDny(pridejDny(dnes, -62), dnes),
+      d.rutinaOdkliky(pridejDny(dnes, -NEDELANO_NEJVIC), pridejDny(dnes, -1)),
       d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
@@ -1319,7 +1344,10 @@ function vytvorUkazku(zdroj) {
     const uklid = lide[(t + 1) % lide.length];
     let minuta = 7 * 60 + 32 + (t % 3) * 9;
     const hotovych = t === 2 ? polozky.length - 7 : polozky.length;
-    for (const p of polozky.slice(0, hotovych)) {
+    // Co se nestihlo i jindy (Michal 11. 12.: kolik dní se položka nedělá a kdo ji vynechal): bílé spáry už 3 dny,
+    // oklepávače 2 dny, šneky v Boxu 2 jen včera.
+    const vynechano = { 3: ['spary|mycka'], 1: ['spary|mycka', 'oklepavace|mycka', 'snek|box2'] }[t] || [];
+    for (const p of polozky.slice(0, hotovych).filter((x) => !vynechano.includes(x.klic))) {
       minuta += p.polozka.sekce === 'uklid' ? 7 : 1 + ((minuta + t) % 3);
       const problem = t === 3 && p.polozka.id === 'funkce' && p.misto_id === 'box4';
       const kdy = cas(den, p.polozka.sekce === 'odchod' ? 17 * 60 + 4 + t : minuta);
@@ -1525,6 +1553,8 @@ function ukazkaData(config) {
     .sort((a, b) => (b.urgentni - a.urgentni) || (a.zalozeno < b.zalozeno ? 1 : -1));
   d.rutina = async (den) => st.rutina.filter((r) => r.den === den);
   d.rutinaOd = async (od, do_ = dnesISO()) => st.rutina.filter((r) => r.den >= od && r.den <= do_);
+  d.rutinaOdkliky = async (od, do_) => st.rutina.filter((r) => r.den >= od && r.den <= do_)
+    .map(({ den, polozka_id, misto_id, zapsal }) => ({ den, polozka_id, misto_id, zapsal }));
   d.rutinaDny = async (od, do_) => st.rutinaDny.filter((r) => r.den >= od && r.den <= do_).sort((a, b) => (a.den < b.den ? 1 : -1));
   d.rutinaDen = async (den) => st.rutinaDny.find((r) => r.den === den) || null;
   d.rutinaPrvniDen = async () => st.rutinaDny.reduce((m, r) => (!m || r.den < m ? r.den : m), null);

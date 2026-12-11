@@ -593,6 +593,63 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('i problém se počítá jako odkliknuté', nestihnuteZDne({ denZaznam: { polozky: ['kose|mycka'] }, zapisy: [{ polozka_id: 'kose', misto_id: 'mycka', vysledek: 'problem' }] }), []);
 }
 
+// Kolik dní po sobě se položka rutiny nedělá a kdo je největší hříšník (Michal 11. 12.)
+{
+  const { dnyRutiny, nedelaneDny, vPraciPoDnech, kdoVynechal, hrisniciPolozek, hrisniciRutiny, nejvetsiHrisnici } = await import('../js/logika.js');
+  const seznam = ['kose|mycka', 'spary|mycka', 'tlak_pena|box1', 'olej|box1', 'olej|box2', 'panel|mycka'];
+  const z = (den, klic, zapsal) => ({ den, polozka_id: klic.split('|')[0], misto_id: klic.split('|')[1], zapsal });
+  const dny = [
+    { den: '2026-12-10', polozky: seznam },                                          // čt: spáry, tlak a panel ne
+    // st 9. 12.: rutinu nikdo neotevřel (bez záznamu i bez zápisů)
+    { den: '2026-12-08', polozky: seznam },                                          // út: spáry, olej Box 2 a panel ne
+    { den: '2026-12-07', polozky: ['kose|mycka', 'spary|mycka', 'tlak_pena|box1', 'panel|mycka'] },   // po: vše
+  ];
+  const zapisy = [
+    z('2026-12-10', 'kose|mycka', 'a'), z('2026-12-10', 'olej|box1', 'b'), z('2026-12-10', 'olej|box2', 'b'),
+    z('2026-12-08', 'kose|mycka', 'a'), z('2026-12-08', 'olej|box1', 'b'), z('2026-12-08', 'tlak_pena|box1', 'b'),
+    z('2026-12-07', 'kose|mycka', 'a'), z('2026-12-07', 'spary|mycka', 'a'), z('2026-12-07', 'tlak_pena|box1', 'b'), z('2026-12-07', 'panel|mycka', 'a'),
+    z('2026-12-11', 'spary|mycka', 'a'),   // dnešek se nepočítá
+  ];
+  const rutina = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny, zapisy, prvni: '2026-12-07' });
+  over('dny od včerejška po první den appky', rutina.dny.map((d) => d.den), ['2026-12-10', '2026-12-09', '2026-12-08', '2026-12-07']);
+  over('den, kdy rutinu nikdo neotevřel', rutina.dny.map((d) => d.nikdo), [false, true, false, false]);
+  over('bez uloženého seznamu výchozí položky (středa bez tlaku)', [rutina.dny[1].seznam.has('spary|mycka'), rutina.dny[1].seznam.has('tlak_pena|box1')], [true, false]);
+  const n = nedelaneDny(['kose|mycka', 'spary|mycka', 'tlak_pena|box1', 'olej|box1', 'olej|box2', 'panel|mycka'], rutina);
+  over('spáry 3 dny po sobě (i den, kdy nikdo nebyl)', n.get('spary|mycka'), { dni: 3, vcera: true, dny: ['2026-12-10', '2026-12-09', '2026-12-08'], vic: false });
+  over('tlak: středa se přeskočí, úterý bylo hotové', n.get('tlak_pena|box1'), { dni: 1, vcera: true, dny: ['2026-12-10'], vic: false });
+  over('včera hotové = nic', [n.has('kose|mycka'), n.has('olej|box1'), n.has('olej|box2')], [false, false, false]);
+  over('panel 3 dny', n.get('panel|mycka').dni, 3);
+  // Kratší okno: dál se nedá podívat → „a víc“
+  const kratke = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny, zapisy, prvni: '2026-12-07', nejvic: 2 });
+  over('okno 2 dny: spáry 2 a víc', nedelaneDny(['spary|mycka'], kratke).get('spary|mycka'), { dni: 2, vcera: true, dny: ['2026-12-10', '2026-12-09'], vic: true });
+  // Kopie v telefonu jen od 9. 12. (bez signálu): dál dozadu se nepočítá
+  const kopie = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny: dny.slice(0, 1), zapisy: zapisy.filter((x) => x.den >= '2026-12-09'), prvni: '2026-12-07' });
+  over('kratší kopie dat: jen dny, o kterých něco víme', [kopie.dny.map((d) => d.den), kopie.dal], [['2026-12-10'], true]);
+  over('bez prvního dne appky nic', dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny, zapisy, prvni: null }), { dny: [], dal: false });
+  over('první den appky dnes = nic', dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny: [], zapisy: [], prvni: '2026-12-11' }).dny, []);
+
+  // Kdo vynechal: stejná část rutiny → docházka (bez správce) → kdo dělal cokoli
+  const vPraci = vPraciPoDnech([{ osoba_id: 'c', den: '2026-12-09' }, { osoba_id: 's', den: '2026-12-09' }, { osoba_id: 'c', den: '2026-12-09' }],
+    [{ id: 's', role: 'spravce' }, { id: 'c', role: 'zamestnanec' }]);
+  over('v práci bez správce', [...vPraci].map(([den, lide]) => [den, [...lide]]), [['2026-12-09', ['c']]]);
+  const opts = { sekce: new Map(RUTINA.map((p) => [p.id, p.sekce])), vPraci };
+  over('úklid vynechal ten, kdo ten den uklízel', kdoVynechal(rutina.dny[0], 'spary|mycka', opts), ['a']);
+  over('tlak vynechal ten, kdo dělal boxy', kdoVynechal(rutina.dny[0], 'tlak_pena|box1', opts), ['b']);
+  over('nikdo rutinu neotevřel → kdo byl v práci', kdoVynechal(rutina.dny[1], 'spary|mycka', opts), ['c']);
+  over('panel (sám v části) bez docházky → kdo dělal cokoli', kdoVynechal(rutina.dny[0], 'panel|mycka', opts), ['a', 'b']);
+  over('bez docházky a bez zápisů nikdo', kdoVynechal(rutina.dny[1], 'spary|mycka', { ...opts, vPraci: null }), []);
+  // Správce na myčce odklikl koše: úklid pořád patří tomu, kdo byl v práci
+  const sSpravcem = { ...rutina.dny[1], zapisy: [z('2026-12-09', 'kose|mycka', 's')] };
+  over('správce se nepočítá, vynechal ten v práci', [kdoVynechal(sSpravcem, 'spary|mycka', { ...opts, bez: new Set(['s']) }),
+    kdoVynechal(sSpravcem, 'spary|mycka', opts)], [['c'], ['s']]);
+  over('hříšník u spár', hrisniciPolozek(rutina, n, ['spary|mycka'], opts), [{ osoba_id: 'a', pocet: 2 }, { osoba_id: 'c', pocet: 1 }]);
+  const tyden = hrisniciRutiny(rutina, { dni: 7, ...opts });
+  over('největší hříšník za týden', tyden.map((x) => [x.osoba_id, x.pocet]), [['c', 31], ['a', 4], ['b', 4]]);
+  over('jen ti s nejvyšším počtem', [nejvetsiHrisnici(tyden).map((x) => x.osoba_id), nejvetsiHrisnici(tyden.slice(1)).map((x) => x.osoba_id), nejvetsiHrisnici([])],
+    [['c'], ['a', 'b'], []]);
+  over('za 1 den jen včerejšek', hrisniciRutiny(rutina, { dni: 1, ...opts }).map((x) => [x.osoba_id, x.pocet]), [['a', 2], ['b', 2]]);
+}
+
 
 // ---------- Zápisník ----------
 {

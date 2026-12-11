@@ -89,7 +89,7 @@ vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hl
 | Co se kdy dělalo (servisní kniha) | **Servis** → **Kniha** (`#/servis/kniha`), jde vybrat konkrétní box nebo vysavač |
 | Plán servisu (interval) | jen správce: **Servis** → K řešení → dole **+ Nový plán**; **🔧 Rozplánovat servis do směn** |
 | Panel myčky (jen správce) | **Servis** → **📟 Panel** (`#/servis/panel`): přehled, chyby, robot (snímek, kontrola), galerie fotek (Systém, Motohodiny, Ekonomika), interval kontroly, hlídač |
-| Denní rutina | **Rutina** (`#/rutina`): odškrtnout položky, u tlaku a teplot vepsat hodnotu; správce má vpravo nahoře **Historie** (`#/rutina/historie`) |
+| Denní rutina | **Rutina** (`#/rutina`): odškrtnout položky, u tlaku a teplot vepsat hodnotu; co se včera nestihlo, má ⏰, co se nedělá 2 a víc dní po sobě, má ❗ a počet dní; správce vidí i 😈 kdo to vynechal a největšího hříšníka za 7 dní a vpravo nahoře **Historie** (`#/rutina/historie`) |
 | Posyp v zimě | výzva 🧂 vyskočí sama po příchodu a před odchodem tomu, kdo je v práci: **Posypáno** / **Není třeba sypat** / **Odhrnuto** |
 | Zápisník (poznámky, úkoly, připomínky) | **Více → 📝 Zápisník** (`#/zapisnik`): nadpis a podrobnosti, úkol nebo poznámka, připomenout v čas nebo **📍 při příchodu do práce**, kdo to uvidí (jen já / vybraní / všichni) |
 | Nákup a sklad | **Více → 🛒 Nákup a sklad** (`#/sklad`): **+ Přidat, co chybí**; díly na skladě (`#/sklad/dily`): **+ Nový díl**, **+ Přibylo** |
