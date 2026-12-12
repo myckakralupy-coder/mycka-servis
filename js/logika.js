@@ -412,23 +412,27 @@ export function kdoVynechal(d, klic, { sekce, vPraci = null, bez = null }) {
 const seradHrisniky = (pocty) => [...pocty].map(([osoba_id, pocet]) => ({ osoba_id, pocet }))
   .sort((a, b) => b.pocet - a.pocet || (a.osoba_id < b.osoba_id ? -1 : 1));
 
-/** Kdo vynechal položky `klice` ve dnech, kdy se nedělaly (dny z nedelaneDny podle klíče). */
-export function hrisniciPolozek(rutina, nedelane, klice, opts) {
+/**
+ * Kdo vynechal položky `klice` ve dnech, kdy se nedělaly (dny z nedelaneDny podle klíče). Dny před `opts.od`
+ * se nepočítají (Michal 12. 12.: hříšníky vidí všichni a počítá se to od pondělí 14. 12.).
+ */
+export function hrisniciPolozek(rutina, nedelane, klice, opts = {}) {
   const pocty = new Map();
   for (const klic of klice) {
     const dny = new Set(nedelane.get(klic)?.dny || []);
     for (const d of rutina.dny) {
-      if (!dny.has(d.den)) continue;
+      if (!dny.has(d.den) || (opts.od && d.den < opts.od)) continue;
       for (const o of kdoVynechal(d, klic, opts)) pocty.set(o, (pocty.get(o) || 0) + 1);
     }
   }
   return seradHrisniky(pocty);
 }
 
-/** Největší hříšníci rutiny: kolik položek kdo vynechal za posledních `dni` dní (od včerejška). */
+/** Největší hříšníci rutiny: kolik položek kdo vynechal za posledních `dni` dní (od včerejška), ne před dnem `od`. */
 export function hrisniciRutiny(rutina, { dni = HRISNIK_DNI, ...opts } = {}) {
   const pocty = new Map();
   for (const d of rutina.dny.slice(0, dni)) {
+    if (opts.od && d.den < opts.od) continue;
     for (const klic of d.seznam) {
       if (d.hotove.has(klic)) continue;
       for (const o of kdoVynechal(d, klic, opts)) pocty.set(o, (pocty.get(o) || 0) + 1);

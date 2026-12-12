@@ -737,6 +737,8 @@ function supabaseData({ url, klic }) {
     for (const r of (await Promise.all(useky)).flat()) radky.set(`${r.den}|${r.polozka_id}|${r.misto_id}`, r);
     return [...radky.values()];
   });
+  // Kdo z týmu byl který den v práci (jen den a člověk, db/045): rutina podle toho všem stejně ukáže, kdo co vynechal.
+  d.rutinaVPraci = (od, do_) => cti(`rutinaVPraci.${od}.${do_}`, () => sb.rpc('rutina_v_praci', { p_od: od, p_do: do_ }));
   // Dny rutiny (záznam každého dne s razítkem dokončení).
   d.rutinaDny = (od, do_) => cti(`rutinaDny.${od}.${do_}`, () =>
     sb.select('rutina_den', `select=*&den=gte.${od}&den=lte.${do_}&order=den.desc`));
@@ -1708,6 +1710,9 @@ function ukazkaData(config) {
   d.rutinaOd = async (od, do_ = dnesISO()) => st.rutina.filter((r) => r.den >= od && r.den <= do_);
   d.rutinaOdkliky = async (od, do_) => st.rutina.filter((r) => r.den >= od && r.den <= do_)
     .map(({ den, polozka_id, misto_id, zapsal }) => ({ den, polozka_id, misto_id, zapsal }));
+  // Jako rutina_v_praci (db/045): den a člověk z docházky všech, bez časů – vidí každý z týmu.
+  d.rutinaVPraci = async (od, do_) => [...new Map(st.dochazka.filter((u) => u.den >= od && u.den <= do_)
+    .map((u) => [`${u.den}|${u.osoba_id}`, { den: u.den, osoba_id: u.osoba_id }])).values()];
   d.rutinaDny = async (od, do_) => st.rutinaDny.filter((r) => r.den >= od && r.den <= do_).sort((a, b) => (a.den < b.den ? 1 : -1));
   d.rutinaDen = async (den) => st.rutinaDny.find((r) => r.den === den) || null;
   d.rutinaPrvniDen = async () => st.rutinaDny.reduce((m, r) => (!m || r.den < m ? r.den : m), null);

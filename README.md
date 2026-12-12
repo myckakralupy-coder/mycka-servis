@@ -69,7 +69,9 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `044_hlidani_vody.sql` (jen přidává: test úniku `vodomer_test` – kdo z týmu ho začne a ukončí, podpis, hlídač hned
   hlásí průtok aspoň 10 l za hodinu; odečty vodoměru proti provozu – `voda_intervaly`, `voda_model` (voda mimo mytí
   + na motohodinu, jako `modelVody` v appce), nová `vykyvy_vodomer`, večerní `voda_kontrola` přes pg_cron ve 21:37 UTC
-  po robotovi motohodin, i posledních 7–14 dní)
+  po robotovi motohodin, i posledních 7–14 dní),
+  `045_rutina_hrisnici_vsem.sql` (jen přidává: `rutina_v_praci` – kdo byl který den v práci, jen den a člověk, pro
+  hříšníky rutiny, které teď vidí celý tým)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -114,9 +116,13 @@ Nahoře v rutině a u položek je vidět, co se v předchozích dnech nestihlo (
 kdo co odklikl (`rutinaOdkliky`, po tisících řádcích), a uložené seznamy dnů. Od včerejška dozadu počítá dny, kdy položka
 do rutiny patřila a nikdo ji neodklikl (✓ i ! je odkliknuto); dny, kdy v rutině nebyla (tlak jen po, út, čt, pá, zimní
 položky), přeskočí, a den, kdy rutinu nikdo neotevřel, se počítá taky. Jen včera = ⏰ „včera se nestihlo“, 2 a víc dní
-po sobě = ❗ „3 dny neuděláno“ (Michal 11. 12.). Správce vidí navíc 😈 kdo to vynechal: kdo ten den dělal stejnou část
-rutiny, jinak kdo byl v práci (docházka), jinak kdo dělal cokoli z rutiny – správce sám se nepočítá. Nahoře je největší
-hříšník za posledních 7 dní (kolik vynechaných úkonů). Zaměstnanci vidí jen ❗ a počet dní.
+po sobě = ❗ „3 dny neuděláno“ (Michal 11. 12.). U položek je i 😈 kdo to vynechal: kdo ten den dělal stejnou část
+rutiny, jinak kdo byl v práci, jinak kdo dělal cokoli z rutiny – správce sám se nepočítá. Nahoře je největší hříšník za
+posledních 7 dní (kolik vynechaných úkonů). Hříšníky vidí celý tým stejně (Michal 12. 12.: „Ať vidí všichni všechno
+a počítej to od pondělí“): kdo byl který den v práci, dává všem funkce `rutina_v_praci` (`db/045`, jen den a člověk
+z docházky, bez časů, nejvýš 40 dní dozadu). Dny před nastavením `hrisnik_od` (výchozí 14. 12. 2026, `js/vychozi.js`) se
+do hříšníků nepočítají; do toho dne je v rutině nahoře 📣 upozornění, že se to bude počítat a uvidí to všichni, a dokud
+se nepočítá celý týden, stojí tam „od pondělí 14. 12.“ místo „za 7 dní“. ⏰ a ❗ s počtem dní se počítají dál jako dřív.
 
 ## Bezpečnost
 

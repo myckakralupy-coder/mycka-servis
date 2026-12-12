@@ -649,6 +649,13 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('jen ti s nejvyšším počtem', [nejvetsiHrisnici(tyden).map((x) => x.osoba_id), nejvetsiHrisnici(tyden.slice(1)).map((x) => x.osoba_id), nejvetsiHrisnici([])],
     [['c'], ['a', 'b'], []]);
   over('za 1 den jen včerejšek', hrisniciRutiny(rutina, { dni: 1, ...opts }).map((x) => [x.osoba_id, x.pocet]), [['a', 2], ['b', 2]]);
+  // Počítá se až od zadaného dne (Michal 12. 12.: „počítej to od pondělí“)
+  over('od 10. 12. jen čtvrtek', hrisniciRutiny(rutina, { dni: 7, ...opts, od: '2026-12-10' }).map((x) => [x.osoba_id, x.pocet]), [['a', 2], ['b', 2]]);
+  over('od zítřka nikdo', hrisniciRutiny(rutina, { dni: 7, ...opts, od: '2026-12-12' }), []);
+  over('bez od jako dřív', hrisniciRutiny(rutina, { dni: 7, ...opts, od: null }).map((x) => x.pocet), [31, 4, 4]);
+  over('hříšník u spár od 9. 12.', hrisniciPolozek(rutina, n, ['spary|mycka'], { ...opts, od: '2026-12-09' }), [{ osoba_id: 'a', pocet: 1 }, { osoba_id: 'c', pocet: 1 }]);
+  over('hříšník u spár od zítřka nikdo', hrisniciPolozek(rutina, n, ['spary|mycka'], { ...opts, od: '2026-12-12' }), []);
+  over('počty nedělaných dní se od-em nemění', nedelaneDny(['spary|mycka'], rutina).get('spary|mycka').dni, 3);
 }
 
 

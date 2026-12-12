@@ -21,6 +21,9 @@ export const NASTAVENI = {
   zimni_rutina: 'auto',
   // Výzva k dennímu odečtu vodoměru na úvodu (db/044): 'spravce' = jen správci (Michal 12. 12.: „zatím jen mně“), 'tym' = celému týmu.
   vodomer_vyzva: 'spravce',
+  // Od kdy se v rutině počítá, kdo co vynechal (Michal 12. 12.: „Ať vidí všichni všechno a počítej to od pondělí“).
+  // Hříšníky vidí celý tým; do toho dne je v rutině jen upozornění, že se to bude počítat.
+  hrisnik_od: '2026-12-14',
   blizi_se_dni: 7,
   // Odečet motohodin v pondělí a ve čtvrtek (1 = po … 7 = ne).
   dny_odectu: [1, 4],

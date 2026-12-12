@@ -18,19 +18,29 @@ const nedela = (n) => (n >= 2 && n <= 4 ? 'nedělají' : 'nedělá');
 const textDni = (n) => `${n} ${n === 1 ? 'den' : n >= 2 && n <= 4 ? 'dny' : 'dní'}`;
 const vynechanychUkonu = (n) => `${n} ${n === 1 ? 'vynechaný úkon' : n >= 2 && n <= 4 ? 'vynechané úkony' : 'vynechaných úkonů'}`;
 
+/** Od kdy se počítají hříšníci (nastavení hrisnik_od, výchozí pondělí 14. 12. 2026); špatná hodnota = odjakživa. */
+export const hrisnikOd = (nastaveni) => (/^\d{4}-\d{2}-\d{2}$/.test(String(nastaveni?.hrisnik_od || '')) ? nastaveni.hrisnik_od : null);
+// „od pondělí 14. 12.“: den v týdnu ve 2. pádě
+const DNY_OD = ['neděle', 'pondělí', 'úterý', 'středy', 'čtvrtka', 'pátku', 'soboty'];
+const odDne = (den) => `${DNY_OD[new Date(`${den}T12:00:00`).getDay()]} ${formatDatum(den)}`;
+
 /**
  * Předchozí dny rutiny (Michal 2. 12. a 11. 12.): co se včera nestihlo, kolik dní po sobě se položky nedělaly a kdo
- * je vynechal. Naráz se stáhne posledních 30 dní (jen kdo co odklikl a seznamy dnů), správci i docházka všech, aby
- * šlo říct, kdo byl v práci. Včera rutinu nikdo neotevřel → nikdo: true (položky se za včerejšek neoznačí, jen pruh
- * nahoře). Před prvním dnem appky nic. Když se data nenačtou, nic se neoznačí.
+ * je vynechal. Naráz se stáhne posledních 30 dní (jen kdo co odklikl a seznamy dnů) a kdo byl který den v práci
+ * (rutina_v_praci: jen den a člověk z docházky, bez časů). Kdo co vynechal, vidí celý tým stejně (Michal 12. 12.:
+ * „Ať vidí všichni všechno a počítej to od pondělí“); dny před hrisnik_od se do hříšníků nepočítají. Včera rutinu
+ * nikdo neotevřel → nikdo: true (položky se za včerejšek neoznačí, jen pruh nahoře). Před prvním dnem appky nic.
+ * Když se data nenačtou, nic se neoznačí.
  */
 async function predchoziDny(ctx, den) {
   const vcera = pridejDny(den, -1);
   const od = pridejDny(den, -NEDELANO_NEJVIC);
   try {
-    const [zapisy, dny, prvni, dochazka] = await Promise.all([
+    const [zapisy, dny, prvni, vPraci] = await Promise.all([
       ctx.data.rutinaOdkliky(od, vcera), ctx.data.rutinaDny(od, vcera), ctx.data.rutinaPrvniDen(),
-      ctx.spravce ? ctx.data.dochazka({ od, do_: vcera }).catch(() => []) : [],
+      ctx.data.rutinaVPraci(od, vcera)
+        .catch(() => (ctx.spravce ? ctx.data.dochazka({ od, do_: vcera }) : []))
+        .catch(() => []),
     ]);
     const rutina = dnyRutiny({ dnes: den, polozky: ctx.zaklad.rutina, dny, zapisy, prvni });
     const vceraDen = rutina.dny[0]?.den === vcera ? rutina.dny[0] : null;
@@ -38,12 +48,13 @@ async function predchoziDny(ctx, den) {
       rutina,
       nikdo: Boolean(vceraDen?.nikdo),
       vcerejsi: new Set(vceraDen && !vceraDen.nikdo ? [...vceraDen.seznam].filter((k) => !vceraDen.hotove.has(k)) : []),
-      // Kdo co vynechal („největší hříšník“) vidí jen správce.
-      hrisnici: ctx.spravce ? {
+      // Kdo co vynechal („největší hříšník“) vidí všichni, počítá se od hrisnik_od.
+      hrisnici: {
         sekce: new Map(ctx.zaklad.rutina.map((p) => [p.id, p.sekce])),
-        vPraci: vPraciPoDnech(dochazka, ctx.zaklad.osoby),
+        vPraci: vPraciPoDnech(vPraci, ctx.zaklad.osoby),
         bez: new Set(ctx.zaklad.osoby.filter((o) => o.role === 'spravce').map((o) => o.id)),
-      } : null,
+        od: hrisnikOd(ctx.zaklad.nastaveni),
+      },
     };
   } catch (e) {
     console.warn('Předchozí dny rutiny se nenačetly:', e);
@@ -68,7 +79,7 @@ export async function obrazovkaRutina(ctx) {
     const s = nedelane.get(k);
     return s.vic ? `${s.dni} a víc dní` : textDni(s.dni);
   };
-  // „Kdo je největší hříšník“ (jen správce): u položky ten, kdo ji ve dnech, kdy se nedělala, vynechal nejčastěji.
+  // „Kdo je největší hříšník“ (vidí všichni): u položky ten, kdo ji ve dnech, kdy se nedělala, vynechal nejčastěji.
   const hrisnikCache = new Map();
   const hrisnik = (klice) => {
     if (!predchozi.hrisnici || !klice.length) return '';
@@ -123,7 +134,7 @@ export async function obrazovkaRutina(ctx) {
   };
 
   // Pruh nahoře: co se nestihlo předchozí den a kolik z toho dnes ještě zbývá, co se nedělá už víc dní
-  // a (správci) kdo je za posledních 7 dní největší hříšník.
+  // a kdo je za posledních 7 dní největší hříšník (vidí všichni; do hrisnik_od jen upozornění, že se to bude počítat).
   const vceraPruh = h('div', { class: 'pruh varovani vcera-pruh', hidden: true });
   const jmenoKlice = (k) => {
     const [id, misto] = k.split('|');
@@ -151,11 +162,24 @@ export async function obrazovkaRutina(ctx) {
         h('b', null, `${pocetPolozek(sVykricnikem.length)} se ${nedela(sVykricnikem.length)} už ${NEDELANO_VYKRICNIK} a víc dní po sobě.`), ' ',
         zbyvaDlouho ? `V rutině mají ❗ a počet dní – zbývá ${zbyvaDlouho}.` : 'Dnes už jsou hotové ✓'));
     }
+    // Do dne, od kterého se hříšníci počítají, jen upozornění pro všechny (Michal 12. 12.).
+    const odH = predchozi.hrisnici?.od;
+    if (odH && den < odH) {
+      radky.push(radekPruhu('📣',
+        h('b', null, `Od ${odDne(odH)} se začne počítat, kdo co z rutiny vynechá.`),
+        ' Uvidí to všichni: tady nahoře největší hříšník a u nehotových položek 😈 se jménem.'));
+    } else if (odH && den === odH) {
+      radky.push(radekPruhu('📣',
+        h('b', null, 'Od dneška se počítá, kdo co z rutiny vynechá.'),
+        ' Od zítřka tu všichni uvidí, kdo neplní: největší hříšník a u nehotových položek 😈 se jménem.'));
+    }
     if (hrisniciTydne.length) {
       const nej = nejvetsiHrisnici(hrisniciTydne);
       const dalsi = hrisniciTydne.slice(nej.length, nej.length + 3);
+      // Dokud se nepočítá celý týden, „od pondělí 14. 12.“ místo „za 7 dní“.
+      const zaKolik = odH && odH > pridejDny(vcera, -(HRISNIK_DNI - 1)) ? `od ${odDne(odH)}` : `za ${HRISNIK_DNI} dní`;
       radky.push(radekPruhu('😈',
-        h('b', null, `${nej.length > 1 ? 'Největší hříšníci' : 'Největší hříšník'} za ${HRISNIK_DNI} dní: ${nej.map((x) => ctx.jmeno(x.osoba_id)).join(' a ')}`),
+        h('b', null, `${nej.length > 1 ? 'Největší hříšníci' : 'Největší hříšník'} ${zaKolik}: ${nej.map((x) => ctx.jmeno(x.osoba_id)).join(' a ')}`),
         ` – ${vynechanychUkonu(nej[0].pocet)}${nej.length > 1 ? ' každý' : ''}`,
         dalsi.length ? h('span', { class: 'hrisnik-dalsi' }, ` · pak ${dalsi.map((x) => `${ctx.jmeno(x.osoba_id)} (${x.pocet})`).join(', ')}`) : null));
     }
