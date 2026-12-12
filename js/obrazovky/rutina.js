@@ -10,9 +10,10 @@ import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
 import { NASTAVENI } from '../vychozi.js';
 
 const MALA_SEKCE = 3; // sekce s nejvýš tolika položkami se nesbalují
-// Položky Boxů, které se odškrtávají v jednom řádku pro všechny boxy vedle sebe (Michal 2. 12.: hladina oleje
-// a točící se šneky). Zápisy zůstávají po boxech (olej|box1 …), mění se jen zobrazení.
-const V_RADE = new Set(['olej', 'snek']);
+// Položky, které se odškrtávají v jednom řádku pro všechny boxy vedle sebe (Michal 2. 12.: hladina oleje a točící se
+// šneky; 12. 12.: umýt pistole a spáry mezi panely v Úklidu). Zápisy zůstávají po boxech (olej|box1 …), mění se jen
+// zobrazení. V Boxech jsou tyhle řádky nahoře, jinde na svém místě v pořadí.
+const V_RADE = new Set(['olej', 'snek', 'pistole', 'spary']);
 const pocetPolozek = (n) => `${n} ${n === 1 ? 'položka' : n >= 2 && n <= 4 ? 'položky' : 'položek'}`;
 const nestihlo = (n) => (n === 1 ? 'nestihla' : n >= 2 && n <= 4 ? 'nestihly' : 'nestihlo');
 const nedela = (n) => (n >= 2 && n <= 4 ? 'nedělají' : 'nedělá');
@@ -403,16 +404,24 @@ export async function obrazovkaRutina(ctx) {
     const obsah = h('div', { class: 'sekce-obsah' });
     const pocitadlaBoxu = [];
     let posledniBox = null;
-    // Položky pro všechny boxy v jednom řádku (hladina oleje) jsou nahoře, pod nimi zbytek po boxech.
-    const vRade = sekce.id === 'boxy' ? vSekci.filter((p) => V_RADE.has(p.polozka.id)) : [];
-    for (const id of new Set(vRade.map((p) => p.polozka.id))) {
+    // Položky pro všechny boxy v jednom řádku (hladina oleje): v Boxech nahoře, pod nimi zbytek po boxech;
+    // v jiných sekcích (pistole, spáry v Úklidu) na svém místě v pořadí.
+    const vRade = vSekci.filter((p) => V_RADE.has(p.polozka.id) && p.polozka.pro_kazdy_box);
+    const radekSkupiny = (id) => {
       const polozkyRadku = vRade.filter((p) => p.polozka.id === id).sort((a, b) => a.misto_id.localeCompare(b.misto_id));
       const r = radekProBoxy(polozkyRadku);
       polozkyRadku.forEach((p) => radky.set(p.klic, r));
-      obsah.append(r);
-    }
-    const poBoxech = vSekci.filter((p) => !vRade.includes(p));
+      return r;
+    };
+    if (sekce.id === 'boxy') for (const id of new Set(vRade.map((p) => p.polozka.id))) obsah.append(radekSkupiny(id));
+    const vykreslene = new Set();
+    const poBoxech = vSekci.filter((p) => sekce.id !== 'boxy' || !vRade.includes(p));
     for (const p of poBoxech) {
+      if (vRade.includes(p)) {
+        if (!vykreslene.has(p.polozka.id)) obsah.append(radekSkupiny(p.polozka.id));
+        vykreslene.add(p.polozka.id);
+        continue;
+      }
       if (sekce.id === 'boxy' && p.misto_id !== posledniBox) {
         posledniBox = p.misto_id;
         const vBoxu = poBoxech.filter((x) => x.misto_id === p.misto_id);

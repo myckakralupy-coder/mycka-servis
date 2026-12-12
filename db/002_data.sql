@@ -60,13 +60,15 @@ insert into public.rutina_polozka (id, sekce, nazev, poradi, napoveda, napoveda_
   ('ulicky', 'uklid', 'Vyčistit uličky vedle technické', 52, null, '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
   ('oklepavace', 'uklid', 'Vyčistit oklepávače', 53, null, '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
   ('plachty', 'uklid', 'Umýt plachty (oplach wapkou)', 54, null, '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
-  ('pistole', 'uklid', 'Umýt pistole', 55, null, '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
-  ('spary', 'uklid', 'Práškem vyčistit bílé spáry mezi panely', 56, null, '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
+  ('pistole', 'uklid', 'Umýt pistole', 55, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
+  ('spary', 'uklid', 'Práškem vyčistit bílé spáry mezi panely', 56, null, '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
   ('panel', 'odchod', 'Kontrola hlavního panelu', 60, 'Před odchodem domů.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true)
 on conflict (id) do nothing;
 
 insert into public.nastaveni (klic, hodnota) values
   ('zimni_rutina', '"auto"'::jsonb),
+  ('vodomer_vyzva', '"spravce"'::jsonb),
+  ('hrisnik_od', '"2026-12-14"'::jsonb),
   ('blizi_se_dni', '7'::jsonb),
   ('dny_odectu', '[1,4]'::jsonb),
   ('limit_hodin_den', '8'::jsonb),

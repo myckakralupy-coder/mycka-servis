@@ -74,7 +74,9 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   hříšníky rutiny, které teď vidí celý tým),
   `046_zaloha_webu.sql` (jen přidává: záloha dat webu – stav v `zaloha_stav`, soukromé úložiště `zalohy`, plánovač
   `zaloha_web_spust_planovane` v noci a dohánění každou hodinu, denní `zaloha_kontrola` pro hlídač; `zaloha_data`
-  bez souborů z `zalohy`)
+  bez souborů z `zalohy`),
+  `047_rutina_pistole_spary_boxy.sql` (Umýt pistole a Práškem vyčistit spáry po boxech v jednom řádku vedle sebe;
+  v běžící databázi přepne pg_cron o půlnoci 13. 12., ať dnešní odkliknuté spáry zůstanou)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -114,7 +116,8 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
 
 ## Denní rutina: co se nedělá a kdo je hříšník
 
-Nahoře v rutině a u položek je vidět, co se v předchozích dnech nestihlo (`js/obrazovky/rutina.js`, výpočty
+Hladina oleje, šneky, umýt pistole a spáry mezi panely se odškrtávají po boxech v jednom řádku vedle sebe (`V_RADE`
+v `js/obrazovky/rutina.js`; v Boxech nahoře, v Úklidu na svém místě). Nahoře v rutině a u položek je vidět, co se v předchozích dnech nestihlo (`js/obrazovky/rutina.js`, výpočty
 `dnyRutiny`, `nedelaneDny`, `kdoVynechal`, `hrisniciRutiny` v `js/logika.js`). Appka stáhne za posledních 30 dní jen to,
 kdo co odklikl (`rutinaOdkliky`, po tisících řádcích), a uložené seznamy dnů. Od včerejška dozadu počítá dny, kdy položka
 do rutiny patřila a nikdo ji neodklikl (✓ i ! je odkliknuto); dny, kdy v rutině nebyla (tlak jen po, út, čt, pá, zimní

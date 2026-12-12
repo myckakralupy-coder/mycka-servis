@@ -597,6 +597,8 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
 // Kolik dní po sobě se položka rutiny nedělá a kdo je největší hříšník (Michal 11. 12.)
 {
   const { dnyRutiny, nedelaneDny, vPraciPoDnech, kdoVynechal, hrisniciPolozek, hrisniciRutiny, nejvetsiHrisnici } = await import('../js/logika.js');
+  // Rutina z doby, kdy se data dělala: spáry a pistole ještě jako jedna položka pro celou myčku (po boxech od 13. 12.)
+  const RUTINA_T = RUTINA.map((p) => (['spary', 'pistole'].includes(p.id) ? { ...p, pro_kazdy_box: false } : p));
   const seznam = ['kose|mycka', 'spary|mycka', 'tlak_pena|box1', 'olej|box1', 'olej|box2', 'panel|mycka'];
   const z = (den, klic, zapsal) => ({ den, polozka_id: klic.split('|')[0], misto_id: klic.split('|')[1], zapsal });
   const dny = [
@@ -611,7 +613,7 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
     z('2026-12-07', 'kose|mycka', 'a'), z('2026-12-07', 'spary|mycka', 'a'), z('2026-12-07', 'tlak_pena|box1', 'b'), z('2026-12-07', 'panel|mycka', 'a'),
     z('2026-12-11', 'spary|mycka', 'a'),   // dnešek se nepočítá
   ];
-  const rutina = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny, zapisy, prvni: '2026-12-07' });
+  const rutina = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA_T, dny, zapisy, prvni: '2026-12-07' });
   over('dny od včerejška po první den appky', rutina.dny.map((d) => d.den), ['2026-12-10', '2026-12-09', '2026-12-08', '2026-12-07']);
   over('den, kdy rutinu nikdo neotevřel', rutina.dny.map((d) => d.nikdo), [false, true, false, false]);
   over('bez uloženého seznamu výchozí položky (středa bez tlaku)', [rutina.dny[1].seznam.has('spary|mycka'), rutina.dny[1].seznam.has('tlak_pena|box1')], [true, false]);
@@ -621,19 +623,19 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('včera hotové = nic', [n.has('kose|mycka'), n.has('olej|box1'), n.has('olej|box2')], [false, false, false]);
   over('panel 3 dny', n.get('panel|mycka').dni, 3);
   // Kratší okno: dál se nedá podívat → „a víc“
-  const kratke = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny, zapisy, prvni: '2026-12-07', nejvic: 2 });
+  const kratke = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA_T, dny, zapisy, prvni: '2026-12-07', nejvic: 2 });
   over('okno 2 dny: spáry 2 a víc', nedelaneDny(['spary|mycka'], kratke).get('spary|mycka'), { dni: 2, vcera: true, dny: ['2026-12-10', '2026-12-09'], vic: true });
   // Kopie v telefonu jen od 9. 12. (bez signálu): dál dozadu se nepočítá
-  const kopie = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny: dny.slice(0, 1), zapisy: zapisy.filter((x) => x.den >= '2026-12-09'), prvni: '2026-12-07' });
+  const kopie = dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA_T, dny: dny.slice(0, 1), zapisy: zapisy.filter((x) => x.den >= '2026-12-09'), prvni: '2026-12-07' });
   over('kratší kopie dat: jen dny, o kterých něco víme', [kopie.dny.map((d) => d.den), kopie.dal], [['2026-12-10'], true]);
-  over('bez prvního dne appky nic', dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny, zapisy, prvni: null }), { dny: [], dal: false });
-  over('první den appky dnes = nic', dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA, dny: [], zapisy: [], prvni: '2026-12-11' }).dny, []);
+  over('bez prvního dne appky nic', dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA_T, dny, zapisy, prvni: null }), { dny: [], dal: false });
+  over('první den appky dnes = nic', dnyRutiny({ dnes: '2026-12-11', polozky: RUTINA_T, dny: [], zapisy: [], prvni: '2026-12-11' }).dny, []);
 
   // Kdo vynechal: stejná část rutiny → docházka (bez správce) → kdo dělal cokoli
   const vPraci = vPraciPoDnech([{ osoba_id: 'c', den: '2026-12-09' }, { osoba_id: 's', den: '2026-12-09' }, { osoba_id: 'c', den: '2026-12-09' }],
     [{ id: 's', role: 'spravce' }, { id: 'c', role: 'zamestnanec' }]);
   over('v práci bez správce', [...vPraci].map(([den, lide]) => [den, [...lide]]), [['2026-12-09', ['c']]]);
-  const opts = { sekce: new Map(RUTINA.map((p) => [p.id, p.sekce])), vPraci };
+  const opts = { sekce: new Map(RUTINA_T.map((p) => [p.id, p.sekce])), vPraci };
   over('úklid vynechal ten, kdo ten den uklízel', kdoVynechal(rutina.dny[0], 'spary|mycka', opts), ['a']);
   over('tlak vynechal ten, kdo dělal boxy', kdoVynechal(rutina.dny[0], 'tlak_pena|box1', opts), ['b']);
   over('nikdo rutinu neotevřel → kdo byl v práci', kdoVynechal(rutina.dny[1], 'spary|mycka', opts), ['c']);
@@ -656,6 +658,17 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('hříšník u spár od 9. 12.', hrisniciPolozek(rutina, n, ['spary|mycka'], { ...opts, od: '2026-12-09' }), [{ osoba_id: 'a', pocet: 1 }, { osoba_id: 'c', pocet: 1 }]);
   over('hříšník u spár od zítřka nikdo', hrisniciPolozek(rutina, n, ['spary|mycka'], { ...opts, od: '2026-12-12' }), []);
   over('počty nedělaných dní se od-em nemění', nedelaneDny(['spary|mycka'], rutina).get('spary|mycka').dni, 3);
+}
+
+
+// Pistole a spáry po boxech vedle sebe (Michal 12. 12.: „K Umýt pistole přidej 5 boxů vedle sebe“, „spáry tady taky“)
+{
+  const { polozkyDne: pd } = await import('../js/logika.js');
+  const dnes = pd({ polozky: RUTINA, dnes: '2026-12-13', zimniProvoz: false });
+  over('pistole a spáry po boxech', ['pistole', 'spary'].map((id) => dnes.filter((p) => p.polozka.id === id).map((p) => p.klic)),
+    [['pistole|box1', 'pistole|box2', 'pistole|box3', 'pistole|box4', 'pistole|box5'], ['spary|box1', 'spary|box2', 'spary|box3', 'spary|box4', 'spary|box5']]);
+  over('v Úklidu pořád za plachtami', dnes.filter((p) => p.polozka.sekce === 'uklid').map((p) => p.polozka.id).filter((x, i, a) => a.indexOf(x) === i),
+    ['kose', 'vajgly', 'ulicky', 'oklepavace', 'plachty', 'pistole', 'spary']);
 }
 
 
