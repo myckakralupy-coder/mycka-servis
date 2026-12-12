@@ -330,6 +330,7 @@ export const HRISNIK_DNI = 7;
  */
 export function dnyRutiny({ dnes, polozky = [], dny = [], zapisy = [], prvni = null, nejvic = NEDELANO_NEJVIC } = {}) {
   const vcera = pridejDny(dnes, -1);
+  const poBoxech = new Set(polozky.filter((p) => p.pro_kazdy_box).map((p) => p.id));
   const ulozene = new Map(dny.filter((d) => d.den <= vcera).map((d) => [d.den, d.polozky]));
   const podleDne = new Map();
   for (const z of zapisy) {
@@ -347,11 +348,23 @@ export function dnyRutiny({ dnes, polozky = [], dny = [], zapisy = [], prvni = n
     const seznam = ulozeny?.length ? ulozeny
       : polozkyDne({ polozky, dnes: den, zimniProvoz: zimaUzDnes({ polozky, zapisy: zDne }) }).map((p) => p.klic);
     out.push({
-      den, seznam: new Set(seznam), zapisy: zDne, nikdo: !ulozeny?.length && !zDne.length,
-      hotove: new Set(zDne.map((z) => `${z.polozka_id}|${z.misto_id || 'mycka'}`)),
+      den, seznam: preved(seznam), zapisy: zDne, nikdo: !ulozeny?.length && !zDne.length,
+      hotove: preved(zDne.map((z) => `${z.polozka_id}|${z.misto_id || 'mycka'}`)),
     });
   }
   return { dny: out, dal: konec > prvni };
+
+  // Položka, která se dřív odškrtávala jednou za celou myčku a teď po boxech (Michal 12. 12.: pistole, spáry), platí
+  // ve starších dnech pro všechny boxy: neudělaná = neudělaná na každém boxu, odkliknutá = hotová na každém.
+  function preved(klice) {
+    const out2 = new Set();
+    for (const k of klice) {
+      const [id, misto] = k.split('|');
+      if (misto === 'mycka' && poBoxech.has(id)) for (const b of BOXY) out2.add(`${id}|${b}`);
+      else out2.add(k);
+    }
+    return out2;
+  }
 }
 
 /**

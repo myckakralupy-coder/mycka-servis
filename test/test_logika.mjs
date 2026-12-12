@@ -669,6 +669,17 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
     [['pistole|box1', 'pistole|box2', 'pistole|box3', 'pistole|box4', 'pistole|box5'], ['spary|box1', 'spary|box2', 'spary|box3', 'spary|box4', 'spary|box5']]);
   over('v Úklidu pořád za plachtami', dnes.filter((p) => p.polozka.sekce === 'uklid').map((p) => p.polozka.id).filter((x, i, a) => a.indexOf(x) === i),
     ['kose', 'vajgly', 'ulicky', 'oklepavace', 'plachty', 'pistole', 'spary']);
+  // Starší dny (jedna položka za celou myčku) platí pro všechny boxy: spáry odkliknuté = hotové na každém boxu,
+  // pistole neumyté = neumyté na každém (❗ pokračuje), a „Dnes v rutině nejsou“ je nezmíní.
+  const { dnyRutiny: dr, nedelaneDny: nd } = await import('../js/logika.js');
+  const seznam = ['pistole|mycka', 'spary|mycka', 'kose|mycka'];
+  const r = dr({ dnes: '2026-12-13', polozky: RUTINA, prvni: '2026-12-10',
+    dny: [{ den: '2026-12-12', polozky: seznam }, { den: '2026-12-11', polozky: seznam }, { den: '2026-12-10', polozky: seznam }],
+    zapisy: [{ den: '2026-12-12', polozka_id: 'spary', misto_id: 'mycka', zapsal: 'm' }, { den: '2026-12-12', polozka_id: 'kose', misto_id: 'mycka', zapsal: 'm' }] });
+  over('včerejší spáry za celou myčku = hotové na všech boxech', ['spary|box1', 'spary|box5', 'spary|mycka'].map((k) => r.dny[0].hotove.has(k)), [true, true, false]);
+  over('starší seznam po boxech', [r.dny[0].seznam.has('pistole|box3'), r.dny[0].seznam.has('pistole|mycka'), r.dny[0].seznam.has('kose|mycka')], [true, false, true]);
+  over('neumyté pistole: ❗ pokračuje po boxech', nd(['pistole|box1', 'spary|box1'], r).get('pistole|box1')?.dni, 3);
+  over('spáry včera hotové = nic', nd(['spary|box1'], r).has('spary|box1'), false);
 }
 
 
