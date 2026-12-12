@@ -1942,3 +1942,32 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .galerie-otisk { width: 52px; height: 52px; flex: none; background: #fff; border-radius: 4px; image-rendering: pixelated; }
 .flotily-dva-radky { display: flex; flex-direction: column; align-items: flex-end; text-align: right; white-space: nowrap; }
 .flotily-dva-radky .cervene { color: var(--cervena); }
+
+/* Hlídání vody (db/044, Michal 12. 12.): bilance, test úniku, výzva k dennímu odečtu */
+.bilance-cisla { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 10px; }
+.bilance-cisla > div { background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+.bilance-cisla > div.pozor { background: var(--oranzova-bg); }
+.bilance-cisla b { display: block; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.bilance-cisla span { font-size: .8rem; color: var(--text2); }
+.graf-energie .sloupec.myti { fill: var(--modra); }
+.graf-energie .sloupec.mimo { fill: #f59e0b; }
+.graf-energie .sloupec.mimo.cervena, .graf-energie .sloupec.celkem.cervena { fill: var(--cervena); }
+.graf-energie .sloupec.celkem { fill: #94a3b8; }
+.graf-energie .sloupec.celkem.oranzova { fill: #f59e0b; }
+.graf-legenda .leg-myti { color: var(--modra); }
+.graf-legenda .leg-mimo { color: #f59e0b; margin-left: 4px; }
+.graf-legenda .leg-celkem { color: #94a3b8; margin-left: 4px; }
+.tabulka-vody tr.cervena td:first-child, .tabulka-vody tr.oranzova td:first-child { font-weight: 800; }
+.tabulka-vody .udalosti-radek td { text-align: left; white-space: normal; border-top: 0; padding-top: 0; font-size: .74rem; color: var(--text2); }
+.tabulka-vody .udalost { display: inline-block; margin-right: 10px; }
+.test-uniku .test-bezi { font-size: 1rem; margin: 4px 0; }
+.test-kamery { margin: 4px 0 8px; }
+.test-kamery.pozor { color: var(--oranzova); font-weight: 700; }
+.test-kamery.ok { color: var(--zelena); }
+.podnadpis { font-size: .95rem; margin: 16px 0 4px; }
+.seznam .radek.test .nazev { font-weight: 700; }
+.seznam .radek.test.tece .nazev { color: var(--cervena); }
+.seznam .radek.test.netece .nazev { color: var(--zelena); }
+.seznam .radek.test.neplatny .nazev, .seznam .radek.test.kratky .nazev { color: var(--text2); }
+.vodomer-dnes { box-shadow: inset 0 0 0 2px var(--modra-bg), var(--stin); }
+.test-uniku-dnes { box-shadow: inset 0 0 0 2px #fdba74, var(--stin); }

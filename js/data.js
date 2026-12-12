@@ -10,7 +10,7 @@ import {
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
   zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky, NEDELANO_NEJVIC,
-  stavPoPohybu, kontrolaVodomeru,
+  stavPoPohybu, kontrolaVodomeru, radaVodomeru, stavMeridlaKDatu,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -53,7 +53,9 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'ulozNavod', 'smazNavod', 'ulozFotkuNavodu', 'smazFotkyNavodu',
   // Katalog zařízení, vodoměr a vyúčtování energií (db/041)
   'ulozZarizeni', 'smazZarizeni', 'ulozVodomer', 'smazVodomer', 'ulozVyuctovani', 'smazVyuctovani', 'nahrajVyuctovani', 'vyuctovaniKlic',
-  'vyuctovaniOdesilatel'];
+  'vyuctovaniOdesilatel',
+  // Test úniku vody (db/044)
+  'ulozTestUniku', 'smazTestUniku'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -441,6 +443,9 @@ function supabaseData({ url, klic }) {
       return vysl.sort(sestupne('datum'));
     },
     posypy: (v, fr) => podleId(v, fr, 'zapisPosyp', 'zrusPosyp', () => ({ zapsal: ja() })).sort(sestupne('kdy')),
+    // Test úniku vody (db/044): u vodoměru bývá slabý signál – rozběhnutý i hotový test se ukáže hned
+    testyUniku: (v, fr) => podleId(v, fr, 'ulozTestUniku', 'smazTestUniku', () => ({ zapsal: ja(), ukoncil: null, boxy_staly: null, poznamka: null }))
+      .sort(sestupne('zacatek')),
     dochazka: (v, fr, [kdo, od, do_]) => {
       if (kdo !== 'vse' && kdo !== ja()) return v;
       let vysl = [...v];
@@ -515,6 +520,8 @@ function supabaseData({ url, klic }) {
     ulozZarizeni: (z) => sb.insert('zarizeni', z, { upsert: true, naKonfliktu: 'id' }),
     smazZarizeni: ({ id }) => sb.update('zarizeni', `id=eq.${id}`, { aktivni: false }),
     ulozVodomer: (o) => sb.insert('meridlo_odecet', o, { upsert: true, naKonfliktu: 'meridlo,datum' }),
+    ulozTestUniku: (t) => sb.insert('vodomer_test', t, { upsert: true, naKonfliktu: 'id' }),
+    smazTestUniku: ({ id }) => sb.delete('vodomer_test', `id=eq.${id}`),
     smazVodomer: ({ id }) => sb.delete('meridlo_odecet', `id=eq.${id}`),
     smazNakup: ({ id }) => sb.delete('nakup', `id=eq.${id}`),
     zrusPosyp: ({ id }) => sb.delete('posyp', `id=eq.${id}`),
@@ -916,6 +923,10 @@ function supabaseData({ url, klic }) {
     return zapis('ulozVodomer', { meridlo: 'voda', datum, stav: Number(stav), poznamka: poznamka || null });
   };
   d.smazVodomer = (id) => zapis('smazVodomer', { id });
+  // Test úniku (db/044): čas začátku a konce zapíše telefon (jde to i bez signálu)
+  d.testyUniku = () => cti('testyUniku', () => sb.select('vodomer_test', 'select=*&order=zacatek.desc&limit=100'));
+  d.ulozTestUniku = (t) => zapis('ulozTestUniku', { ...t, id: t.id || uuid() });
+  d.smazTestUniku = (id) => zapis('smazTestUniku', { id });
   d.vyuctovani = () => cti('vyuctovani', () => sb.select('vyuctovani', 'select=*&order=obdobi.desc,cislo.desc&limit=240'));
   d.ulozVyuctovani = (v) => sb.insert('vyuctovani', { ...v, id: v.id || uuid() }, { upsert: true, naKonfliktu: 'id' });
   d.smazVyuctovani = (id) => sb.delete('vyuctovani', `id=eq.${id}`);
@@ -1471,6 +1482,7 @@ function ukazkaData(config) {
   st.zarizeni ??= [];
   st.vodomer ??= [];
   st.vyuctovani ??= [];
+  st.testyUniku ??= [];
   // Rozbor energií (db/043): půl roku vymyšlených vyúčtování a týdenní odečty vodoměru s jedním únikem
   if (!st.ukazka043) {
     st.ukazka043 = true;
@@ -1493,6 +1505,45 @@ function ukazkaData(config) {
         st.vodomer.push({ id: uuid(), meridlo: 'voda', datum: pridejDny(dnesISO(), -7 * t), stav, poznamka: null, zapsal: null, zapsano: `${pridejDny(dnesISO(), -7 * t)}T08:00:00.000Z` });
       }
     }
+  }
+  // Hlídání vody (db/044): 4 týdny denních odečtů vodoměru a motohodin od robota, únik u osmózy (−9. až −4. den),
+  // test úniku ho našel a plovák se vyměnil. Dnešní odečet chybí, ať je vidět výzva na úvodu.
+  if (!st.ukazka044) {
+    st.ukazka044 = true;
+    const dnes = dnesISO();
+    const od = pridejDny(dnes, -28);
+    const rady = radyOdectu(st.odecty);
+    const zacatky = new Map(BOXY.map((b) => [b, mthKDatu(rady.get(b), od) ?? 2400]));
+    st.odecty = st.odecty.filter((o) => o.datum <= od);
+    const vodaOd = Number(stavMeridlaKDatu(radaVodomeru(st.vodomer), od) ?? 8000);
+    st.vodomer = [];   // starší týdenní odečty pryč – ukázka je o denních odečtech
+    let stav = Math.round(vodaOd);
+    st.vodomer.push({ id: uuid(), meridlo: 'voda', datum: od, stav, poznamka: null, zapsal: null, zapsano: `${od}T07:40:00.000Z` });
+    const mth = new Map(zacatky);
+    BOXY.forEach((b) => st.odecty.push({ misto_id: b, datum: od, mth: mth.get(b), zdroj: 'robot', zapsal: null, zapsano: `${od}T20:01:00.000Z` }));
+    for (let k = 27; k >= 1; k--) {
+      const den = pridejDny(dnes, -k);
+      let celkem = 0;
+      BOXY.forEach((b, i) => {
+        const naDen = 1 + ((k * 7 + i * 3) % 5) + [0, 2, 4, 1, 3][k % 5];   // rušnější a klidnější dny (15–35 mth za den)
+        celkem += naDen;
+        mth.set(b, mth.get(b) + naDen);
+        st.odecty.push({ misto_id: b, datum: den, mth: mth.get(b), zdroj: 'robot', zapsal: null, zapsano: `${den}T20:01:00.000Z` });
+      });
+      // mytí 450 l na motohodinu, mimo mytí 1,2 m³ za den; únik u osmózy 3 m³ za den od 9. do 4. dne zpátky
+      stav = Math.round((stav + 1.2 + 0.45 * celkem + (k <= 9 && k >= 4 ? 3 : 0)) * 1000) / 1000;
+      st.vodomer.push({ id: uuid(), meridlo: 'voda', datum: den, stav, poznamka: null, zapsal: null, zapsano: `${den}T07:40:00.000Z` });
+    }
+    const cas = (den, hhmm) => new Date(`${den}T${hhmm}:00+01:00`).toISOString();
+    const den4 = pridejDny(dnes, -4);
+    const s4 = Number(st.vodomer.find((o) => o.datum === den4)?.stav || stav);
+    st.testyUniku.push(
+      { id: uuid(), zacatek: cas(den4, '21:10'), stav_zacatek: s4 + 0.412, konec: cas(den4, '21:40'), stav_konec: s4 + 0.474, boxy_staly: true,
+        poznamka: 'všechno otevřené', zapsal: null, ukoncil: null, zapsano: cas(den4, '21:10') },
+      { id: uuid(), zacatek: cas(den4, '21:42'), stav_zacatek: s4 + 0.475, konec: cas(den4, '22:02'), stav_konec: s4 + 0.475, boxy_staly: true,
+        poznamka: 'zavřený přívod do osmózy', zapsal: null, ukoncil: null, zapsano: cas(den4, '21:42') });
+    st.zaznamy.push({ id: uuid(), plan_id: null, ukol_id: null, nazev: 'Vyměněný plovákový ventil v nádrži osmózy (přetékal)', mista: ['mycka'],
+      datum: pridejDny(dnes, -3), mth: null, mth_odhad: false, naklady: 450, poznamka: null, fotky: [], provedl: 'u-spravce', zapsano: `${pridejDny(dnes, -3)}T10:00:00Z` });
   }
   if (!st.zalohy027) {
     for (const u of st.dochazka) {
@@ -2278,6 +2329,23 @@ function ukazkaData(config) {
     return [novy];
   };
   d.smazVodomer = async (id) => { jenSpravce(); st.vodomer = st.vodomer.filter((o) => o.id !== id); ulozit(); };
+  d.testyUniku = async () => (d.ja?.role === 'brigada' ? [] : [...st.testyUniku].sort((a, b) => (a.zacatek < b.zacatek ? 1 : -1)));
+  d.ulozTestUniku = async (t) => {
+    jeClen();
+    const stary = st.testyUniku.find((x) => x.id === t.id);
+    if (t.konec && (Number(t.stav_konec) < Number(t.stav_zacatek) || !(t.konec > t.zacatek))) chyba('Konec testu nesedí se začátkem.');
+    const novy = { zapsal: kdo(), zapsano: ted(), ukoncil: null, boxy_staly: null, poznamka: null, konec: null, stav_konec: null, ...(stary || {}), ...t,
+      id: t.id || uuid(), ...(t.konec && !stary?.konec ? { ukoncil: kdo() } : {}) };
+    st.testyUniku = [...st.testyUniku.filter((x) => x !== stary), novy];
+    ulozit();
+    return [novy];
+  };
+  d.smazTestUniku = async (id) => {
+    const t = st.testyUniku.find((x) => x.id === id);
+    if (d.ja?.role !== 'spravce' && !(t && !t.konec && t.zapsal === kdo())) chyba('Hotový test smaže jen správce.');
+    st.testyUniku = st.testyUniku.filter((x) => x.id !== id);
+    ulozit();
+  };
   d.vyuctovani = async () => (d.ja?.role === 'spravce' ? [...st.vyuctovani].sort((a, b) => (a.obdobi < b.obdobi ? 1 : -1)) : []);
   d.ulozVyuctovani = async (v) => { jenSpravce(); return upsert('vyuctovani', { zdroj: 'rucne', polozky: [], ...v }); };
   d.smazVyuctovani = async (id) => { jenSpravce(); st.vyuctovani = st.vyuctovani.filter((v) => v.id !== id); ulozit(); };

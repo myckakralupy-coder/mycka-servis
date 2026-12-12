@@ -3295,12 +3295,9 @@ export const VYKYVY = {
   trendElektriny: 0.25,    // silová elektřina za posledních 12 měsíců
   vodomer: 0.05,           // faktura proti vodoměru: rozdíl víc než 5 % …
   vodomerM3: 10,           // … a zároveň víc než 10 m³
-  interval: 1.5,           // voda mezi odečty: víc než 1,5× obvyklá spotřeba za den
-  intervalVysoko: 2,
   bezOdectuDni: 8,         // vodoměr bez odečtu déle než týden → připomenout (únik se pozná jen z častých odečtů)
   presnostDni: 7,          // motohodiny i vodoměr odečtené nejvýš týden od začátku a konce měsíce = změřeno, jinak odhad
   minMesicu: 3,            // obvyklá hodnota až ze 3 měsíců
-  minIntervalu: 2,
 };
 
 /** Medián čísel (prázdné hodnoty se přeskočí). */
@@ -3503,29 +3500,366 @@ export function vykyvyEnergii(mesice = [], { vodomer = [], odecty = [], dnes = d
       text: `Fakturováno ${cisloCs(m.m3, 1)} m³, vodoměr ukázal ${cisloCs(m.vodaNamereno, 1)} m³ – o ${cisloCs(Math.abs(m.vodaRozdil), 1)} m³ ${m.vodaRozdil > 0 ? 'víc' : 'míň'}.`,
     });
   }
-  // 4) Vodoměr mezi odečty: neobvykle vysoká spotřeba, nebo voda bez provozu
-  const intervaly = intervalyVodomeru(vodomer, odecty);
-  for (const iv of intervaly) {
-    const kdy = `${formatDatum(iv.od)} – ${formatDatum(iv.do, true)}`;
-    if (iv.mth != null && iv.mth < 1 && iv.m3 >= 1) {
+  // 4) Vodoměr mezi odečty – stejně jako Hlídání vody (bilanceVody, db/044): voda bez provozu, víc vody, než odpovídá
+  //    provozu (model z předchozích odečtů), bez motohodin skok proti obvyklé spotřebě za den
+  for (const iv of bilanceVody({ vodomer, odecty, dnes }).intervaly) {
+    if (!iv.vykyv || iv.vykyv.druh === 'preklep') continue;
+    const kdy = kdyIntervalu(iv);
+    if (iv.vykyv.druh === 'bezprovozu') {
       out.push({ id: `bezprovozu:${iv.do}`, druh: 'unik', obdobi: iv.do, ikona: '🚨', uroven: 'cervena',
         nazev: 'Voda teče i bez provozu', text: `${kdy}: ${cisloCs(iv.m3, 1)} m³, ale boxy neběžely. Hledej únik vody.` });
-      continue;
+    } else if (iv.vykyv.druh === 'navic') {
+      out.push({ id: `voda:${iv.do}`, druh: 'unik', obdobi: iv.do, ikona: '💧', uroven: iv.vykyv.uroven,
+        nazev: `Voda navíc: o ${cisloCs(iv.navic, 1)} m³ víc, než odpovídá provozu`,
+        text: `${kdy}: ${cisloCs(iv.m3, 1)} m³ při ${cisloCs(iv.mth, 0)} mth (${cisloCs(iv.lNaMth, 0)} l na motohodinu), podle provozu by to mělo být ${cisloCs(iv.ocekavano, 1)} m³. Zkontroluj únik vody.` });
+    } else {
+      out.push({ id: `interval:${iv.do}`, druh: 'unik', obdobi: iv.do, ikona: '💧', uroven: 'oranzova',
+        nazev: `Vodoměr: ${cisloCs(iv.zaDen / iv.vykyv.obvykle, 1)}× víc vody za den než obvykle`,
+        text: `${kdy}: ${cisloCs(iv.zaDen, 1)} m³ za den, obvykle ${cisloCs(iv.vykyv.obvykle, 1)} m³. Zkontroluj únik vody.` });
     }
-    const ostatni = intervaly.filter((x) => x !== iv && x.zaDen != null);
-    if (ostatni.length < V.minIntervalu || iv.zaDen == null) continue;
-    const obvykle = median(ostatni.map((x) => x.zaDen));
-    if (!obvykle || iv.zaDen <= obvykle * V.interval) continue;
-    out.push({ id: `interval:${iv.do}`, druh: 'unik', obdobi: iv.do, ikona: '💧', uroven: iv.zaDen > obvykle * V.intervalVysoko ? 'cervena' : 'oranzova',
-      nazev: `Vodoměr: ${cisloCs(iv.zaDen / obvykle, 1)}× víc vody za den než obvykle`,
-      text: `${kdy}: ${cisloCs(iv.zaDen, 1)} m³ za den, obvykle ${cisloCs(obvykle, 1)} m³${iv.lNaMth ? ` (${cisloCs(iv.lNaMth, 0)} l na motohodinu)` : ''}. Zkontroluj únik vody.` });
   }
   // 5) Bez odečtů vodoměru únik včas nepoznáš
   const posledniOdecet = radaVodomeru(vodomer).pop();
   if (!posledniOdecet || rozdilDni(posledniOdecet.datum, dnes) > V.bezOdectuDni) {
     out.push({ id: 'pripominka:vodomer', druh: 'pripominka', obdobi: dnes, ikona: '📟', uroven: 'info', nazev: 'Zapiš stav vodoměru',
-      text: posledniOdecet ? `Naposledy ${formatDatum(posledniOdecet.datum, true)}. Bez pravidelných odečtů (ideálně každý týden, třeba v pondělí ráno) únik vody nepoznáš včas.`
-        : 'Zatím žádný odečet. Bez pravidelných odečtů (ideálně každý týden) únik vody nepoznáš včas.' });
+      text: posledniOdecet ? `Naposledy ${formatDatum(posledniOdecet.datum, true)}. Zapisuj stav každý den ráno při příchodu – jinak únik vody nepoznáš včas.`
+        : 'Zatím žádný odečet. Zapisuj stav každý den ráno při příchodu – jinak únik vody nepoznáš včas.' });
   }
   return out.sort((a, b) => (UROVNE[a.uroven] - UROVNE[b.uroven]) || (a.obdobi < b.obdobi ? 1 : a.obdobi > b.obdobi ? -1 : 0));
+}
+
+// ---------- Hlídání vody (Michal 12. 12.: „Někde se nám ztrácí voda, potřebuji to monitorovat co nejlépe a vidět nejasnosti.“) ----------
+/**
+ * Prahy hlídání vody – stejné jako v databázi (db/044), ať appka ukazuje totéž, co hlídač hlásí do telefonu.
+ * Model: voda za den = voda mimo mytí (m³ za den) + voda na motohodinu × motohodiny za den, vážená regrese
+ * z intervalů mezi odečty vodoměru (váha = počet dní).
+ */
+export const VODA = {
+  modelDni: 90,               // model a obvyklé hodnoty z intervalů za posledních 90 dní
+  minIntervalu: 6,            // model až ze 6 intervalů se změřenými motohodinami …
+  minDni: 10,                 // … a aspoň 10 dní
+  rozptyl: 0.15,              // motohodiny za den se musí lišit aspoň o 15 % (jinak mytí od zbytku nejde oddělit)
+  naMthMin: 0.05,             // m³ na motohodinu: 50–3000 l, jinak model nesedí
+  naMthMax: 3,
+  minObvyklych: 3,            // bez modelu: obvyklé litry na motohodinu nebo m³ za den až ze 3 intervalů
+  navicM3: 3,                 // interval: víc vody, než odpovídá provozu – aspoň 3 m³ …
+  navicPodil: 0.4,            // … a o 40 % (nad 2× červeně)
+  tydenNavicM3: 4,            // posledních 7–14 dní: aspoň 4 m³ …
+  tydenNavicPodil: 0.15,      // … a o 15 % (malý stálý únik, který jeden den nepozná)
+  skok: 2,                    // bez motohodin: 2× obvyklá spotřeba za den …
+  skokM3: 5,                  // … a aspoň 5 m³ navíc
+  preklep: 3,                 // odečet 3× nad obvyklou spotřebou a hned potom 3× pod ní = spíš překlep
+  mimoMytiDen: 1,             // voda mimo mytí nad 1 m³ za den = nejasnost
+  testLitru: 3,               // test úniku: teče, když za test proteklo aspoň 3 l …
+  testLh: 10,                 // … a aspoň 10 l za hodinu
+  testMinut: 10,              // kratší test bez průtoku = nejistý
+  bezOdectuDni: 2,            // vodoměr se zapisuje každý den
+  faktura: 0.05,              // faktura proti vodoměru za celý měsíc: rozdíl přes 5 % …
+  fakturaM3: 5,               // … a přes 5 m³
+  fakturaPomer: 1.4,          // z části měsíce (aspoň 7 dní): průměr za den víc než 1,4× jinak
+  fakturaDni: 7,
+  udalosti: /(vod|únik|unik|teče|tece|tekl|kape|kapa|ventil|hadic|potrub|trubk|bojler|topen|tepl|čerpad|cerpad|osmó|osmo|změkč|zmekc|zimní|zimni|mráz|mraz|nádr|nadr|nádob|nadob|plovák|plovak|lapol|filtr|sítk|sitk|výměník|vymenik|wc|záchod|zachod)/i,
+};
+
+const dniText = (n) => `${cisloCs(n, 0)} ${n === 1 ? 'den' : n >= 2 && n <= 4 ? 'dny' : 'dní'}`;
+const kdyIntervalu = (iv) => `${formatDatum(iv.od)} – ${formatDatum(iv.do, true)}`;
+
+/** Jsou motohodiny mezi dvěma dny změřené (u ≥ 80 % míst odečet nejpozději první den a nejdřív poslední den), ne dopočítané za posledním odečtem? */
+export function mthZmereno(odecty, od, do_) {
+  let mist = 0;
+  let pokryto = 0;
+  for (const rada of radyOdectu(odecty || []).values()) {
+    if (!rada.length) continue;
+    mist += 1;
+    if (rada[0].datum <= od && rada[rada.length - 1].datum >= do_) pokryto += 1;
+  }
+  return mist > 0 && pokryto >= 0.8 * mist;
+}
+
+/** Auta z kamer za dny od (včetně) do (bez) – jen když kamery pokryly všechny ty dny celé, jinak null. */
+export function autZaDny(nav, od, do_) {
+  if (!nav?.dny?.length || !(do_ > od)) return null;
+  const dny = new Map(nav.dny.map((d) => [d.den, d]));
+  let soucet = 0;
+  for (let d = od; d < do_; d = pridejDny(d, 1)) {
+    const z = dny.get(d);
+    if (!z || z.cely === false || z.aut == null) return null;
+    soucet += Number(z.aut);
+  }
+  return soucet;
+}
+
+/** Servisní záznamy a závady, které s vodou souvisí (filtry, ventily, hadice, bojler, osmóza, lapol…) – k intervalům vodoměru. */
+export function udalostiVody({ zaznamy = [], ukoly = [] } = {}) {
+  const vysl = [];
+  for (const z of zaznamy || []) {
+    const text = [z.nazev, z.poznamka].filter(Boolean).join(' – ');
+    if (z.datum && VODA.udalosti.test(text)) vysl.push({ datum: z.datum, druh: 'servis', text: z.nazev, mista: z.mista || [] });
+  }
+  for (const u of ukoly || []) {
+    const den = u.zalozeno ? dnesISO(new Date(u.zalozeno)) : null;
+    if (den && VODA.udalosti.test([u.nazev, u.popis].filter(Boolean).join(' – '))) {
+      vysl.push({ datum: den, druh: 'zavada', text: u.nazev, mista: u.mista || [], otevreno: u.stav !== 'hotovo' });
+    }
+  }
+  return vysl.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+}
+
+/** Test úniku: kolik teklo za hodinu, když nic nejelo. verdikt: bezi / tece / netece / kratky (nejistý) / neplatny (někdo myl). */
+export function testUniku(t) {
+  if (!t) return null;
+  if (!t.konec || t.stav_konec == null) return { ...t, verdikt: 'bezi', minut: null, litru: null, lh: null, m3Den: null };
+  const minut = (Date.parse(t.konec) - Date.parse(t.zacatek)) / 60000;
+  const litru = Math.round((Number(t.stav_konec) - Number(t.stav_zacatek)) * 10000) / 10;
+  const lh = minut > 0 ? (litru * 60) / minut : null;
+  let verdikt = 'netece';
+  if (t.boxy_staly === false) verdikt = 'neplatny';
+  else if (lh != null && litru >= VODA.testLitru && lh >= VODA.testLh) verdikt = 'tece';
+  else if (minut < VODA.testMinut) verdikt = 'kratky';
+  return { ...t, minut, litru, lh, m3Den: lh != null ? (lh * 24) / 1000 : null, verdikt };
+}
+
+/**
+ * Model vody z intervalů [{ dni, m3, mth }]: voda za den = zaklad (voda mimo mytí, m³ za den) + naMth (m³ na motohodinu)
+ * × motohodiny za den. Vážená regrese (váha = dny). spolehlive až s dost daty a různě rušnými dny; duvod: malo / stejne / nesedi.
+ */
+export function modelVody(intervaly) {
+  const iv = (intervaly || []).filter((x) => x.mth != null && x.dni >= 1 && x.m3 != null);
+  const n = iv.length;
+  const sd = iv.reduce((a, x) => a + x.dni, 0);
+  const vysl = { n, dni: sd, zaklad: null, naMth: null, spolehlive: false, duvod: 'malo' };
+  if (!n || !sd) return vysl;
+  const sm = iv.reduce((a, x) => a + x.mth, 0);
+  const sw = iv.reduce((a, x) => a + x.m3, 0);
+  const smm = iv.reduce((a, x) => a + (x.mth * x.mth) / x.dni, 0);
+  const smw = iv.reduce((a, x) => a + (x.mth * x.m3) / x.dni, 0);
+  const sxx = smm - (sm * sm) / sd;
+  const sxy = smw - (sm * sw) / sd;
+  if (!(sxx > 1e-9)) return { ...vysl, duvod: n < VODA.minIntervalu || sd < VODA.minDni ? 'malo' : 'stejne' };
+  const b = sxy / sxx;
+  const a = (sw - b * sm) / sd;
+  let duvod = null;
+  if (n < VODA.minIntervalu || sd < VODA.minDni) duvod = 'malo';
+  else if (sxx / sd < (VODA.rozptyl * sm / sd) ** 2) duvod = 'stejne';
+  else if (!(b >= VODA.naMthMin && b <= VODA.naMthMax)) duvod = 'nesedi';
+  return { n, dni: sd, zaklad: a, naMth: b, spolehlive: !duvod, duvod };
+}
+
+/** Kolik vody by mělo za interval odtéct podle provozu – z modelu předchozích intervalů, jinak z obvyklých litrů na motohodinu. */
+function ocekavanaVoda(iv, predtim) {
+  if (iv.mth == null) return null;
+  const model = modelVody(predtim);
+  if (model.spolehlive) {
+    return { m3: Math.max(model.zaklad, 0) * iv.dni + model.naMth * iv.mth, zdroj: 'model', model };
+  }
+  const sMth = predtim.filter((x) => x.mth > 0);
+  if (sMth.length < VODA.minObvyklych) return null;
+  return { m3: (median(sMth.map((x) => x.m3 / x.mth)) || 0) * iv.mth, zdroj: 'obvykle', model };
+}
+
+/**
+ * Bilance vody z odečtů vodoměru (Michal 12. 12.). Vrací
+ *  - intervaly mezi odečty (vzestupně): m³, motohodiny (jen změřené), auta z kamer, kolik by podle provozu mělo být
+ *    (model z předchozích 90 dní), navíc, voda mimo mytí, servisní události, výkyv (bezprovozu / navic / skok / preklep),
+ *  - model ze všech intervalů posledních 90 dní (voda mimo mytí a na motohodinu),
+ *  - tyden: posledních 7–14 dní proti provozu,
+ *  - testy úniku s výsledkem a
+ *  - nejasnosti [{ id, uroven, ikona, nazev, text, kdy }] – co nesedí, nejvážnější první.
+ * vyuctovani (jen správce) = faktury pronajímatele: voda za měsíc proti vodoměru.
+ */
+export function bilanceVody({ vodomer = [], odecty = [], nav = null, udalosti = [], testy = [], vyuctovani = null, dnes = dnesISO() } = {}) {
+  const rada = radaVodomeru(vodomer);
+  const intervaly = rada.filter((o) => o.spotreba != null && o.spotreba >= 0 && o.dni > 0).map((o) => {
+    const od = pridejDny(o.datum, -o.dni);
+    const mth = mthZmereno(odecty, od, o.datum) ? mthMezi(odecty, od, o.datum) : null;
+    const aut = autZaDny(nav, od, o.datum);
+    return {
+      od, do: o.datum, dni: o.dni, m3: o.spotreba, zaDen: o.zaDen, mth, mthNaDen: mth != null ? mth / o.dni : null,
+      lNaMth: mth ? (o.spotreba * 1000) / mth : null, aut, lNaAuto: aut ? (o.spotreba * 1000) / aut : null, odecet: o.id || null,
+      udalosti: (udalosti || []).filter((u) => u.datum > od && u.datum <= o.datum),
+      ocekavano: null, navic: null, mimoMyti: null, vykyv: null,
+    };
+  });
+
+  // Každý interval proti předchozím (jako hlídač v databázi: vidí jen to, co bylo před ním)
+  intervaly.forEach((iv, k) => {
+    const predtim = intervaly.slice(0, k).filter((x) => x.do <= iv.od && x.od >= pridejDny(iv.od, -VODA.modelDni));
+    if (iv.mth != null && iv.mth < 1 && iv.m3 >= 1) {
+      iv.vykyv = { druh: 'bezprovozu', uroven: 'cervena' };
+      return;
+    }
+    const ocek = ocekavanaVoda(iv, predtim);
+    if (ocek) {
+      iv.ocekavano = ocek.m3;
+      iv.navic = iv.m3 - ocek.m3;
+      if (iv.navic > Math.max(VODA.navicM3, VODA.navicPodil * ocek.m3)) {
+        iv.vykyv = { druh: 'navic', uroven: iv.m3 > 2 * ocek.m3 ? 'cervena' : 'oranzova', zdroj: ocek.zdroj };
+      }
+      return;
+    }
+    if (iv.mth == null) {
+      const zaDen = predtim.filter((x) => x.zaDen != null).map((x) => x.zaDen);
+      const obvykle = zaDen.length >= VODA.minObvyklych ? median(zaDen) : null;
+      if (obvykle > 0 && iv.zaDen > obvykle * VODA.skok && iv.m3 - obvykle * iv.dni >= VODA.skokM3) {
+        iv.vykyv = { druh: 'skok', uroven: 'oranzova', obvykle };
+      }
+    }
+  });
+  // Překlep: odečet vysoko a hned další nízko (spotřeba se „vrátila“) – spíš chyba v čísle než únik
+  const zaDenVse = intervaly.map((x) => x.zaDen).filter((x) => x != null);
+  const obvykleZaDen = median(zaDenVse);
+  for (let k = 0; k + 1 < intervaly.length && obvykleZaDen > 0; k += 1) {
+    const a = intervaly[k];
+    const b = intervaly[k + 1];
+    if (a.zaDen > obvykleZaDen * VODA.preklep && b.zaDen < obvykleZaDen / VODA.preklep) {
+      a.vykyv = { druh: 'preklep', uroven: 'oranzova', obvykle: obvykleZaDen };
+    }
+  }
+
+  // Model ze všech intervalů posledních 90 dní: voda mimo mytí a na motohodinu
+  const posledni = rada[rada.length - 1] || null;
+  const okno = posledni ? intervaly.filter((x) => x.od >= pridejDny(posledni.datum, -VODA.modelDni)) : [];
+  const model = modelVody(okno);
+  if (model.spolehlive) {
+    for (const iv of intervaly) if (iv.mth != null) iv.mimoMyti = (iv.m3 - model.naMth * iv.mth) / iv.dni;
+  }
+
+  // Posledních 7–14 dní proti provozu
+  let tyden = null;
+  if (posledni) {
+    const start = [...rada].reverse().find((o) => o.datum <= pridejDny(posledni.datum, -6) && o.datum >= pridejDny(posledni.datum, -14));
+    if (start) {
+      const dni = rozdilDni(start.datum, posledni.datum);
+      const mth = mthZmereno(odecty, start.datum, posledni.datum) ? mthMezi(odecty, start.datum, posledni.datum) : null;
+      const predtim = intervaly.filter((x) => x.do <= start.datum && x.od >= pridejDny(start.datum, -VODA.modelDni));
+      const m = modelVody(predtim);
+      const m3 = Math.round((posledni.stav - start.stav) * 1000) / 1000;
+      tyden = { od: start.datum, do: posledni.datum, dni, m3, mth, ocekavano: null, navic: null, vykyv: false };
+      if (mth != null && m.spolehlive) {
+        tyden.ocekavano = Math.max(m.zaklad, 0) * dni + m.naMth * mth;
+        tyden.navic = m3 - tyden.ocekavano;
+        tyden.vykyv = tyden.navic > Math.max(VODA.tydenNavicM3, VODA.tydenNavicPodil * tyden.ocekavano);
+      }
+    }
+  }
+
+  const testyVysl = [...(testy || [])].map(testUniku).filter(Boolean)
+    .sort((a, b) => (a.zacatek < b.zacatek ? 1 : a.zacatek > b.zacatek ? -1 : 0));
+
+  // ---------- Nejasnosti ----------
+  const nej = [];
+  const pridej = (x) => nej.push(x);
+  // a) testy úniku za posledních 30 dní, kde teklo
+  for (const t of testyVysl.filter((x) => x.verdikt === 'tece' && dnesISO(new Date(x.zacatek)) >= pridejDny(dnes, -30))) {
+    const den = dnesISO(new Date(t.zacatek));
+    pridej({ id: `test:${t.id}`, uroven: 'cervena', ikona: '🚨', kdy: den,
+      nazev: `Test úniku: teče ${cisloCs(t.lh, 0)} l za hodinu`,
+      text: `${formatDatum(den)} ${formatCas(t.zacatek)}–${formatCas(t.konec)}: ${cisloCs(t.litru, 0)} l za ${cisloCs(t.minut, 0)} min, i když nic nejelo`
+        + ` (≈ ${cisloCs(t.m3Den, 1)} m³ za den).${t.poznamka ? ` ${t.poznamka}.` : ''} Zavírej postupně části rozvodu a měř znovu – kde průtok přestane, tam teče.` });
+  }
+  // b) výkyvy intervalů
+  for (const iv of intervaly.filter((x) => x.vykyv)) {
+    const v = iv.vykyv;
+    const kdy = kdyIntervalu(iv);
+    if (v.druh === 'bezprovozu') {
+      pridej({ id: `bezprovozu:${iv.do}`, uroven: 'cervena', ikona: '🚨', kdy: iv.do, nazev: 'Voda teče i bez provozu',
+        text: `${kdy}: ${cisloCs(iv.m3, 1)} m³, ale boxy neběžely. Hledej únik vody.` });
+    } else if (v.druh === 'navic') {
+      pridej({ id: `voda:${iv.do}`, uroven: v.uroven, ikona: '💧', kdy: iv.do,
+        nazev: `Voda navíc: o ${cisloCs(iv.navic, 1)} m³ víc, než odpovídá provozu`,
+        text: `${kdy}: ${cisloCs(iv.m3, 1)} m³ při ${cisloCs(iv.mth, 0)} mth, podle provozu by to mělo být ${cisloCs(iv.ocekavano, 1)} m³`
+          + `${iv.udalosti.length ? ` (v servisu: ${iv.udalosti.map((u) => `${formatDatum(u.datum)} ${u.text}`).join('; ')})` : ''}. Zkontroluj únik – udělej test úniku.` });
+    } else if (v.druh === 'skok') {
+      pridej({ id: `interval:${iv.do}`, uroven: 'oranzova', ikona: '💧', kdy: iv.do,
+        nazev: `Vodoměr: ${cisloCs(iv.zaDen / v.obvykle, 1)}× víc vody za den než obvykle`,
+        text: `${kdy}: ${cisloCs(iv.zaDen, 1)} m³ za den, obvykle ${cisloCs(v.obvykle, 1)} m³. Motohodiny za tu dobu chybí, takže nevím, jestli to bylo mytím.` });
+    } else if (v.druh === 'preklep') {
+      pridej({ id: `preklep:${iv.do}`, uroven: 'oranzova', ikona: '🔢', kdy: iv.do, nazev: `Odečet ${formatDatum(iv.do, true)} vypadá jako překlep`,
+        text: `Do ${formatDatum(iv.do)} ${cisloCs(iv.zaDen, 1)} m³ za den a hned potom skoro nic (obvykle ${cisloCs(v.obvykle, 1)} m³). Zkontroluj číslo (fotka?) a oprav ho.` });
+    }
+  }
+  // c) posledních 7–14 dní
+  if (tyden?.vykyv) {
+    pridej({ id: `tyden:${tyden.do}`, uroven: tyden.navic > tyden.ocekavano * VODA.navicPodil ? 'cervena' : 'oranzova', ikona: '📈', kdy: tyden.do,
+      nazev: `Posledních ${dniText(tyden.dni)}: o ${cisloCs(tyden.navic, 1)} m³ víc, než odpovídá provozu`,
+      text: `${formatDatum(tyden.od)} – ${formatDatum(tyden.do, true)}: ${cisloCs(tyden.m3, 1)} m³ při ${cisloCs(tyden.mth, 0)} mth, podle provozu ${cisloCs(tyden.ocekavano, 1)} m³ `
+        + `(≈ ${cisloCs(tyden.navic / tyden.dni, 1)} m³ za den navíc). Malý stálý únik – udělej test úniku.` });
+  }
+  // d) voda mimo mytí; když poslední test úniku v běžném stavu (nic nezavřené) za 14 dní nic nenašel, jde jen o info
+  if (model.spolehlive && model.zaklad > VODA.mimoMytiDen) {
+    const platne = testyVysl.filter((t) => ['tece', 'netece'].includes(t.verdikt) && dnesISO(new Date(t.zacatek)) >= pridejDny(dnes, -14));
+    const cisty = platne[0]?.verdikt === 'netece' && !String(platne[0].poznamka || '').trim() ? platne[0] : null;
+    pridej(cisty ? {
+      id: 'mimomyti', uroven: 'info', ikona: '🕳️', kdy: posledni?.datum,
+      nazev: `Mimo mytí asi ${cisloCs(model.zaklad, 1)} m³ za den, test úniku nic nenašel`,
+      text: `Test ${formatDatum(dnesISO(new Date(cisty.zacatek)))} ${formatCas(cisty.zacatek)}: když nic nejelo, neteklo nic. Voda mimo mytí jde nejspíš na věci, `
+        + 'které běží jen občas (zimní provoz, osmóza, změkčovač, WC). Kdyby číslo rostlo, udělej test znovu.',
+    } : {
+      id: 'mimomyti', uroven: 'oranzova', ikona: '🕳️', kdy: posledni?.datum,
+      nazev: `Mimo mytí teče asi ${cisloCs(model.zaklad, 1)} m³ za den`,
+      text: `To je ≈ ${cisloCs((model.zaklad * 1000) / 24, 0)} l za hodinu, i když nikdo nemyje (odhad z ${model.n} intervalů za ${dniText(model.dni)}). `
+        + 'Část může být zimní provoz, osmóza nebo změkčovač, zbytek je únik. Test úniku ukáže, kolik teče, když nic nejede.',
+    });
+  }
+  // e) faktura pronajímatele proti vodoměru
+  for (const f of (vyuctovani || []).filter((x) => x?.obdobi && x.voda_m3 != null)) {
+    const od = f.obdobi;
+    const do_ = pridejDny(konecMesice(f.obdobi), 1);
+    const fakturovano = Number(f.voda_m3);
+    const blizko = (den) => rada.some((o) => Math.abs(rozdilDni(o.datum, den)) <= 1);
+    if (blizko(od) && blizko(do_)) {
+      const a = stavMeridlaKDatu(rada, od);
+      const b = stavMeridlaKDatu(rada, do_);
+      if (a == null || b == null) continue;
+      const namereno = b - a;
+      const rozdil = fakturovano - namereno;
+      if (Math.abs(rozdil) > Math.max(VODA.fakturaM3, VODA.faktura * fakturovano)) {
+        pridej({ id: `faktura:${od}`, uroven: 'oranzova', ikona: '🧾', kdy: od, nazev: `Faktura za vodu nesedí s vodoměrem (${nazevMesice(od)})`,
+          text: `Fakturováno ${cisloCs(fakturovano, 1)} m³, vodoměr ukázal ${cisloCs(namereno, 1)} m³ – o ${cisloCs(Math.abs(rozdil), 1)} m³ ${rozdil > 0 ? 'víc' : 'míň'}. `
+            + (rozdil > 0 ? 'Platíš za vodu, kterou tvůj vodoměr neviděl – teče někde před ním, nebo pronajímatel odečítá jiný vodoměr.'
+              : 'Vodoměr ukazuje víc, než pronajímatel účtuje – odečítá jiný vodoměr, nebo k jinému dni?') });
+      }
+      continue;
+    }
+    // Z části měsíce: intervaly, které leží aspoň z 80 % v měsíci a mají dohromady aspoň 7 dní
+    const vMesici = intervaly.filter((iv) => {
+      const prekryv = rozdilDni(iv.od < od ? od : iv.od, iv.do > do_ ? do_ : iv.do);
+      return prekryv > 0 && prekryv >= 0.8 * iv.dni;
+    });
+    const dni = vMesici.reduce((s, x) => s + x.dni, 0);
+    if (dni < VODA.fakturaDni) continue;
+    const zaDenVodomer = vMesici.reduce((s, x) => s + x.m3, 0) / dni;
+    const zaDenFaktura = fakturovano / rozdilDni(od, do_);
+    if (!(zaDenFaktura > 0)) continue;
+    const pomer = zaDenVodomer / zaDenFaktura;
+    if (pomer > VODA.fakturaPomer || pomer < 1 / VODA.fakturaPomer) {
+      const obdobi = `${formatDatum(vMesici[0].od)} – ${formatDatum(vMesici[vMesici.length - 1].do, true)}`;
+      pridej({ id: `faktura:${od}`, uroven: 'info', ikona: '🧾', kdy: od, nazev: `Faktura za vodu nesedí s vodoměrem (${nazevMesice(od)})`,
+        text: `Vodoměr ${obdobi} ukazuje ${cisloCs(zaDenVodomer, 1)} m³ za den, faktura za ${nazevMesice(od)} v průměru ${cisloCs(zaDenFaktura, 1)} m³ za den. `
+          + 'Zjisti, jestli pronajímatel fakturuje podle stejného vodoměru a ke kterému dni ho odečítá. S denními odečty to appka porovná přesně.' });
+    }
+  }
+  // f) chybí data
+  const stari = posledni ? rozdilDni(posledni.datum, dnes) : null;
+  if (stari == null || stari >= VODA.bezOdectuDni) {
+    pridej({ id: 'bezodectu', uroven: stari == null || stari >= 8 ? 'oranzova' : 'info', ikona: '📟', kdy: dnes, nazev: 'Zapiš stav vodoměru',
+      text: posledni ? `Naposledy ${formatDatum(posledni.datum, true)} (před ${dniText(stari)}). Únik se pozná jen z denních odečtů – zapisuj každý den ráno při příchodu.`
+        : 'Zatím žádný odečet. Únik se pozná jen z denních odečtů – zapisuj každý den ráno při příchodu.' });
+  }
+  const posledniMth = [...radyOdectu(odecty || []).values()].map((r) => r[r.length - 1]?.datum).filter(Boolean).sort().pop() || null;
+  if (posledni && (!posledniMth || posledniMth < posledni.datum)) {
+    const dniMth = posledniMth ? rozdilDni(posledniMth, dnes) : null;
+    pridej({ id: 'bezmth', uroven: dniMth == null || dniMth >= 2 ? 'oranzova' : 'info', ikona: '⏱️', kdy: dnes,
+      nazev: posledniMth ? `Motohodiny chybí od ${formatDatum(posledniMth, true)}` : 'Chybí motohodiny',
+      text: 'Bez motohodin appka nepozná, kolik vody šlo na mytí a kolik jinam. Robot je čte z panelu každý večer – když nečte, zapiš je ručně v Servisu → Motohodiny.' });
+  }
+  if (!model.spolehlive && rada.length) {
+    pridej({ id: 'model', uroven: 'info', ikona: '📐', kdy: dnes, nazev: 'Zatím nejde oddělit vodu na mytí od zbytku',
+      text: model.duvod === 'stejne' ? 'Dny jsou si moc podobné – potřebuju odečty i v klidných a rušných dnech. Zapisuj každý den.'
+        : model.duvod === 'nesedi' ? 'Čísla si odporují (překlep v odečtu, nebo odečty v různou denní dobu?). Zapisuj každý den ve stejnou dobu.'
+          : `Potřebuju aspoň ${VODA.minIntervalu} odečtů za ${VODA.minDni} dní se změřenými motohodinami (teď ${model.n}). Zapisuj každý den ráno.` });
+  }
+  const PORADI = { cervena: 0, oranzova: 1, info: 2 };
+  nej.sort((a, b) => (PORADI[a.uroven] - PORADI[b.uroven]) || (a.kdy < b.kdy ? 1 : a.kdy > b.kdy ? -1 : 0));
+  return { intervaly, model, tyden, testy: testyVysl, nejasnosti: nej, posledni };
 }

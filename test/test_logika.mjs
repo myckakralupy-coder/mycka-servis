@@ -10,6 +10,7 @@ import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
 import { trendTeploty } from '../js/logika.js';
 import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../js/logika.js';
 import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
+import { VODA, mthZmereno, autZaDny, udalostiVody, testUniku, modelVody, bilanceVody } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
 import { pripominkyPriPrichodu, pripominkyPriOdchodu, rozdelZapis, slozZapis } from '../js/logika.js';
 import { castiChatu } from '../js/logika.js';
@@ -1097,10 +1098,10 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
     [['2026-09-01', 31, 100, 3.23, 100], ['2026-11-01', 61, 400, 6.56, 200], ['2026-11-08', 7, 70, 10, 23], ['2026-11-10', 2, 20, 10, 7], ['2026-11-12', 2, 2, 1, 0], ['2026-11-19', 7, 70, 10, 26], ['2026-11-26', 7, 210, 30, 26]]);
   const v = vykyvyEnergii(mesice, { vodomer, odecty, dnes: '2026-12-12' });
   over('výkyvy: nejvážnější a nejnovější první', v.map((x) => [x.id, x.uroven]), [
-    ['interval:2026-11-26', 'cervena'], ['bezprovozu:2026-11-12', 'cervena'], ['spotreba:l:2026-09-01', 'cervena'],
+    ['voda:2026-11-26', 'cervena'], ['bezprovozu:2026-11-12', 'cervena'], ['spotreba:l:2026-09-01', 'cervena'],
     ['cena:elektrina:2026-10-01', 'oranzova'], ['trend:elektrina:2026-10-01', 'oranzova'], ['vodomer:2026-08-01', 'oranzova'], ['pripominka:vodomer', 'info']]);
   over('výkyvy: texty', v.slice(0, 6).map((x) => `${x.nazev} | ${x.text}`), [
-    'Vodoměr: 3,6× víc vody za den než obvykle | 19. 11. – 26. 11. 2026: 30 m³ za den, obvykle 8,3 m³ (8\u00a0077 l na motohodinu). Zkontroluj únik vody.',
+    'Voda navíc: o 137,9 m³ víc, než odpovídá provozu | 19. 11. – 26. 11. 2026: 210 m³ při 26 mth (8\u00a0077 l na motohodinu), podle provozu by to mělo být 72,1 m³. Zkontroluj únik vody.',
     'Voda teče i bez provozu | 10. 11. – 12. 11. 2026: 2 m³, ale boxy neběžely. Hledej únik vody.',
     'Voda: o 57 % víc na motohodinu (září 2026) | 950 l/mth, obvykle 605 l/mth (mimo topnou sezónu). Zkontroluj, jestli někde neteče voda (ventily, hadice, osmóza, WC).',
     'Silová elektřina zdražila o 20 % (říjen 2026) | 5,16 Kč/kWh, předtím 4,3 Kč/kWh (září 2026).',
@@ -1115,7 +1116,108 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   const loni = prehledEnergii([faktura('2025-11-01', 500, 4, 50), faktura('2026-11-01', 800, 4, 50)], { odecty: loniOdecty });
   over('proti loňsku', vykyvyEnergii(loni, { odecty: loniOdecty, dnes: '2026-12-12' }).map((x) => [x.id, x.uroven, x.text]), [
     ['spotreba:kwh:2026-11-01', 'cervena', '8 kWh/mth, loni (listopad 2025) 5 kWh/mth. Běží něco i mimo mytí (topení, čerpadlo, osvětlení)?'],
-    ['pripominka:vodomer', 'info', 'Zatím žádný odečet. Bez pravidelných odečtů (ideálně každý týden) únik vody nepoznáš včas.']]);
+    ['pripominka:vodomer', 'info', 'Zatím žádný odečet. Zapisuj stav každý den ráno při příchodu – jinak únik vody nepoznáš včas.']]);
+}
+
+
+// ---------- Hlídání vody (Michal 12. 12.: „Někde se nám ztrácí voda, potřebuji to monitorovat co nejlépe a vidět nejasnosti.“) ----------
+{
+  // 20 dní denních odečtů: mytí 500 l na motohodinu, mimo mytí 1 m³ za den, od 16. 11. únik 4 m³ za den
+  const den0 = '2026-11-01';
+  const mthDen = [10, 20, 15, 25, 12, 18, 30, 8, 22, 16, 14, 26, 11, 19, 21, 13, 24, 17, 9, 23];
+  const odecty = [{ misto_id: 'box1', datum: den0, mth: 1000, zdroj: 'robot' }];
+  const vodomer = [{ id: 'v0', datum: den0, stav: 5000 }];
+  let mth = 1000;
+  let stav = 5000;
+  mthDen.forEach((m, i) => {
+    const datum = pridejDny(den0, i + 1);
+    mth += m;
+    stav += 1 + 0.5 * m + (i >= 14 ? 4 : 0);
+    odecty.push({ misto_id: 'box1', datum, mth, zdroj: 'robot' });
+    vodomer.push({ id: `v${i + 1}`, datum, stav });
+  });
+  const b = bilanceVody({ vodomer, odecty, dnes: '2026-11-22' });
+  const zaokr = (x, d = 2) => (x == null ? null : Math.round(x * 10 ** d) / 10 ** d);
+  const m14 = modelVody(b.intervaly.slice(0, 14));
+  over('model: mimo mytí a na motohodinu z čistých dní', [m14.zaklad, m14.naMth, m14.spolehlive, m14.n, m14.dni].map((x) => (typeof x === 'number' ? zaokr(x, 6) : x)), [1, 0.5, true, 14, 14]);
+  over('model: málo intervalů', modelVody(b.intervaly.slice(0, 5)).duvod, 'malo');
+  over('model: pořád stejný provoz', modelVody([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(() => ({ dni: 1, m3: 10, mth: 15 }))).duvod, 'stejne');
+  over('model: nesmyslná čísla', modelVody([10, 20, 15, 25, 12, 18, 30, 8].map((m) => ({ dni: 2, m3: 40 - m, mth: 2 * m }))).duvod, 'nesedi');
+  over('model bez motohodin', modelVody([{ dni: 3, m3: 30, mth: null }]), { n: 0, dni: 0, zaklad: null, naMth: null, spolehlive: false, duvod: 'malo' });
+  over('intervaly: motohodiny, voda podle provozu, navíc', b.intervaly.slice(13, 17).map((x) => [x.do, x.mth, x.m3, zaokr(x.ocekavano), zaokr(x.navic), x.vykyv?.druh || null]),
+    [['2026-11-15', 19, 10.5, 10.5, 0, null], ['2026-11-16', 21, 15.5, 11.5, 4, null], ['2026-11-17', 13, 11.5, 7.66, 3.84, 'navic'], ['2026-11-18', 24, 17, 13.46, 3.54, null]]);
+  over('voda mimo mytí po intervalech: před únikem a po něm', [zaokr(b.intervaly[13].mimoMyti, 1), zaokr(b.intervaly[14].mimoMyti, 1)], [0.9, 4.9]);
+  over('posledních 7 dní proti provozu', [b.tyden.od, b.tyden.do, b.tyden.dni, b.tyden.m3, b.tyden.mth, zaokr(b.tyden.ocekavano), zaokr(b.tyden.navic), b.tyden.vykyv],
+    ['2026-11-15', '2026-11-21', 6, 83.5, 107, 59.5, 24, true]);
+  over('nejasnosti: týden, voda mimo mytí, dny navíc', b.nejasnosti.map((x) => [x.id, x.uroven]),
+    [['tyden:2026-11-21', 'cervena'], ['mimomyti', 'oranzova'], ['voda:2026-11-20', 'oranzova'], ['voda:2026-11-17', 'oranzova']]);
+  over('text týdne', b.nejasnosti[0].text, '15. 11. – 21. 11. 2026: 83,5 m³ při 107 mth, podle provozu 59,5 m³ (≈ 4 m³ za den navíc). Malý stálý únik – udělej test úniku.');
+  over('text vody mimo mytí', b.nejasnosti[1].nazev, 'Mimo mytí teče asi 2,1 m³ za den');
+  // Bez úniku nic
+  const cisty = vodomer.map((o, i) => ({ ...o, stav: 5000 + mthDen.slice(0, i).reduce((a, m) => a + 1 + 0.5 * m, 0) }));
+  over('bez úniku žádné nejasnosti', bilanceVody({ vodomer: cisty, odecty, dnes: '2026-11-22' }).nejasnosti.map((x) => x.id), []);
+  // Chybí data: odečet bez motohodin, starý odečet
+  const bezMth = bilanceVody({ vodomer: [...cisty, { id: 'x', datum: '2026-11-23', stav: cisty.at(-1).stav + 12 }], odecty, dnes: '2026-11-26' });
+  over('chybí motohodiny a odečet', bezMth.nejasnosti.map((x) => [x.id, x.uroven, x.nazev]),
+    [['bezmth', 'oranzova', 'Motohodiny chybí od 21. 11. 2026'], ['bezodectu', 'info', 'Zapiš stav vodoměru']]);
+  over('poslední interval bez motohodin', [bezMth.intervaly.at(-1).mth, bezMth.intervaly.at(-1).ocekavano], [null, null]);
+  over('motohodiny změřené jen mezi odečty', [mthZmereno(odecty, '2026-11-05', '2026-11-21'), mthZmereno(odecty, '2026-11-05', '2026-11-23'), mthZmereno([], '2026-11-05', '2026-11-06')], [true, false, false]);
+  // Bez motohodin: skok proti obvyklé spotřebě za den
+  const skoky = bilanceVody({ vodomer: [['2026-10-01', 100], ['2026-10-02', 110], ['2026-10-03', 120], ['2026-10-04', 130], ['2026-10-05', 160]].map(([datum, s_]) => ({ datum, stav: s_ })), odecty: [], dnes: '2026-10-05' });
+  over('skok bez motohodin', skoky.intervaly.map((x) => x.vykyv?.druh || null), [null, null, null, 'skok']);
+  over('text skoku', skoky.nejasnosti.find((x) => x.id === 'interval:2026-10-05')?.nazev, 'Vodoměr: 3× víc vody za den než obvykle');
+  // Překlep: vysoko a hned skoro nic
+  const preklep = bilanceVody({ vodomer: [['2026-10-01', 1000], ['2026-10-02', 1010], ['2026-10-03', 1020], ['2026-10-04', 1060], ['2026-10-05', 1062], ['2026-10-06', 1072], ['2026-10-07', 1082]].map(([datum, s_]) => ({ datum, stav: s_ })), dnes: '2026-10-07' });
+  over('překlep v odečtu', preklep.intervaly.map((x) => x.vykyv?.druh || null), [null, null, 'preklep', null, null, null]);
+  // Voda bez provozu
+  const bezProvozu = bilanceVody({ vodomer: [{ datum: '2026-11-20', stav: 100 }, { datum: '2026-11-21', stav: 102 }], odecty: [{ misto_id: 'box1', datum: '2026-11-20', mth: 50 }, { misto_id: 'box1', datum: '2026-11-21', mth: 50 }], dnes: '2026-11-21' });
+  over('voda bez provozu', bezProvozu.nejasnosti.map((x) => [x.id, x.uroven]), [['bezprovozu:2026-11-21', 'cervena'], ['model', 'info']]);
+
+  // Test úniku
+  const t = (zacatek, konec, a, z, staly = true) => testUniku({ id: 't', zacatek, konec, stav_zacatek: a, stav_konec: z, boxy_staly: staly });
+  const tece = t('2026-12-12T21:00:00Z', '2026-12-12T21:30:00Z', 8000, 8000.025);
+  over('test úniku: teče', [tece.verdikt, tece.minut, tece.litru, tece.lh, zaokr(tece.m3Den)], ['tece', 30, 25, 50, 1.2]);
+  over('test úniku: neteče', t('2026-12-12T21:00:00Z', '2026-12-12T21:20:00Z', 8000.5, 8000.5).verdikt, 'netece');
+  over('test úniku: kapka pod prahem', t('2026-12-12T21:00:00Z', '2026-12-12T22:00:00Z', 8000, 8000.002).verdikt, 'netece');
+  over('test úniku: krátký', t('2026-12-12T21:00:00Z', '2026-12-12T21:05:00Z', 8000, 8000).verdikt, 'kratky');
+  over('test úniku: někdo myl', t('2026-12-12T21:00:00Z', '2026-12-12T21:30:00Z', 8000, 8000.2, false).verdikt, 'neplatny');
+  over('test úniku: běží', testUniku({ id: 't', zacatek: '2026-12-12T21:00:00Z', stav_zacatek: 8000 }).verdikt, 'bezi');
+  const sTestem = bilanceVody({ vodomer: cisty, odecty, dnes: '2026-11-22',
+    testy: [{ id: 'a1', zacatek: '2026-11-21T21:00:00Z', konec: '2026-11-21T21:30:00Z', stav_zacatek: 8000, stav_konec: 8000.025, boxy_staly: true, poznamka: 'zavřená osmóza' }] });
+  over('nejasnost z testu úniku', sTestem.nejasnosti.map((x) => [x.id, x.uroven, x.nazev]), [['test:a1', 'cervena', 'Test úniku: teče 50 l za hodinu']]);
+  over('text testu úniku', sTestem.nejasnosti[0].text,
+    '21. 11. 22:00–22:30: 25 l za 30 min, i když nic nejelo (≈ 1,2 m³ za den). zavřená osmóza. Zavírej postupně části rozvodu a měř znovu – kde průtok přestane, tam teče.');
+
+  // Voda mimo mytí po testu úniku v běžném stavu, který nic nenašel → jen info
+  const poTestu = bilanceVody({ vodomer, odecty, dnes: '2026-11-22',
+    testy: [{ id: 'b1', zacatek: '2026-11-21T21:00:00Z', konec: '2026-11-21T21:30:00Z', stav_zacatek: 8000, stav_konec: 8000, boxy_staly: true }] });
+  over('voda mimo mytí po testu bez nálezu', poTestu.nejasnosti.filter((x) => x.id === 'mimomyti').map((x) => [x.uroven, x.nazev]),
+    [['info', 'Mimo mytí asi 2,1 m³ za den, test úniku nic nenašel']]);
+  const krokTestu = bilanceVody({ vodomer, odecty, dnes: '2026-11-22',
+    testy: [{ id: 'b2', zacatek: '2026-11-21T21:00:00Z', konec: '2026-11-21T21:30:00Z', stav_zacatek: 8000, stav_konec: 8000, boxy_staly: true, poznamka: 'zavřená osmóza' }] });
+  over('test se zavřenou částí rozvodu vodu mimo mytí neomlouvá', krokTestu.nejasnosti.find((x) => x.id === 'mimomyti')?.uroven, 'oranzova');
+
+  // Faktura pronajímatele proti vodoměru: celý měsíc a část měsíce
+  const mesic = bilanceVody({ vodomer: [{ datum: '2026-10-01', stav: 1000 }, { datum: '2026-11-01', stav: 1300 }], dnes: '2026-11-01', vyuctovani: [{ obdobi: '2026-10-01', voda_m3: 330 }] });
+  over('faktura proti vodoměru za celý měsíc', mesic.nejasnosti.filter((x) => x.id.startsWith('faktura')).map((x) => [x.id, x.uroven, x.text]),
+    [['faktura:2026-10-01', 'oranzova', 'Fakturováno 330 m³, vodoměr ukázal 300 m³ – o 30 m³ víc. Platíš za vodu, kterou tvůj vodoměr neviděl – teče někde před ním, nebo pronajímatel odečítá jiný vodoměr.']]);
+  over('faktura sedí', bilanceVody({ vodomer: [{ datum: '2026-10-01', stav: 1000 }, { datum: '2026-11-01', stav: 1300 }], vyuctovani: [{ obdobi: '2026-10-01', voda_m3: 310 }], dnes: '2026-11-01' })
+    .nejasnosti.filter((x) => x.id.startsWith('faktura')).length, 0);
+  const cast = bilanceVody({ vodomer: [{ datum: '2026-07-31', stav: 1000 }, { datum: '2026-08-14', stav: 1210 }], dnes: '2026-08-15', vyuctovani: [{ obdobi: '2026-08-01', voda_m3: 250 }] });
+  over('faktura proti části měsíce', cast.nejasnosti.filter((x) => x.id.startsWith('faktura')).map((x) => [x.uroven, x.text]),
+    [['info', 'Vodoměr 31. 7. – 14. 8. 2026 ukazuje 15 m³ za den, faktura za srpen 2026 v průměru 8,1 m³ za den. Zjisti, jestli pronajímatel fakturuje podle stejného vodoměru a ke kterému dni ho odečítá. S denními odečty to appka porovná přesně.']]);
+
+  // Servisní události k vodě a auta z kamer
+  const udalosti = udalostiVody({
+    zaznamy: [{ datum: '2026-11-10', nazev: 'Vyčištěný redukční ventil' }, { datum: '2026-11-11', nazev: 'Výměna stěrače' }, { datum: '2026-11-12', nazev: 'Čištění lapolu' }],
+    ukoly: [{ zalozeno: '2026-11-13T09:00:00Z', nazev: 'Teče trubka nad bojlerem', stav: 'otevreno', mista: ['mycka'] }, { zalozeno: '2026-11-13T09:00:00Z', nazev: 'Nesvítí světlo', stav: 'otevreno' }] });
+  over('události k vodě', udalosti.map((u) => [u.datum, u.druh, u.text]),
+    [['2026-11-10', 'servis', 'Vyčištěný redukční ventil'], ['2026-11-12', 'servis', 'Čištění lapolu'], ['2026-11-13', 'zavada', 'Teče trubka nad bojlerem']]);
+  over('události v intervalu', bilanceVody({ vodomer: cisty, odecty, udalosti, dnes: '2026-11-22' }).intervaly.filter((x) => x.udalosti.length).map((x) => [x.do, x.udalosti.length]),
+    [['2026-11-10', 1], ['2026-11-12', 1], ['2026-11-13', 1]]);
+  const nav = { dny: [{ den: '2026-11-01', cely: true, aut: 80 }, { den: '2026-11-02', cely: true, aut: 60 }, { den: '2026-11-03', cely: false, aut: 10 }] };
+  over('auta z kamer za celé dny', [autZaDny(nav, '2026-11-01', '2026-11-03'), autZaDny(nav, '2026-11-01', '2026-11-04'), autZaDny(null, '2026-11-01', '2026-11-02')], [140, null, null]);
+  over('prahy vody', [VODA.navicM3, VODA.testLh, VODA.bezOdectuDni], [3, 10, 2]);
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

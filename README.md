@@ -65,7 +65,11 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `vyuctovani_odesilatel` přečte / uloží, jen správce),
   `043_vykyvy_energii.sql` (jen přidává: nestandardní výkyvy energií – nové nejnovější vyúčtování a čerstvý odečet
   vodoměru databáze porovná s obvyklými hodnotami (`vykyvy_vyuctovani`, `vykyvy_vodomer`, stejné prahy jako `VYKYVY`
-  v `js/logika.js`) a výkyv ohlásí hlídači `hlidac_ohlas` s klíčem `vykyv:…` – oznámení do telefonu správci)
+  v `js/logika.js`) a výkyv ohlásí hlídači `hlidac_ohlas` s klíčem `vykyv:…` – oznámení do telefonu správci),
+  `044_hlidani_vody.sql` (jen přidává: test úniku `vodomer_test` – kdo z týmu ho začne a ukončí, podpis, hlídač hned
+  hlásí průtok aspoň 10 l za hodinu; odečty vodoměru proti provozu – `voda_intervaly`, `voda_model` (voda mimo mytí
+  + na motohodinu, jako `modelVody` v appce), nová `vykyvy_vodomer`, večerní `voda_kontrola` přes pg_cron ve 21:37 UTC
+  po robotovi motohodin, i posledních 7–14 dní)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -320,11 +324,29 @@ Nahoře karta **⚠️ Nestandardní výkyvy** (prahy `VYKYVY` v `js/logika.js`)
 (silová elektřina nad 10 % = oranžová, nad 25 % červená; správa nad 5 %; voda a teplo nad 3 %; za rok elektřina nad 25 %),
 spotřeba na motohodinu proti stejnému měsíci loni, jinak proti mediánu stejné sezóny (topná říjen–duben, aspoň 3 měsíce):
 víc než +25 % (nad +50 % červená) nebo podezřele míň než −30 %; faktura proti vodoměru (odečty nejvýš týden od začátku
-i konce měsíce, rozdíl přes 10 m³ a 5 %); vodoměr mezi odečty nad 1,5× obvyklou spotřebu za den (nad 2× červená)
-nebo voda bez provozu boxů; připomínka odečtu vodoměru po 8 dnech. Nové výkyvy hlásí databáze sama (`db/043`):
+i konce měsíce, rozdíl přes 10 m³ a 5 %); vodoměr mezi odečty stejně jako Hlídání vody níž (víc vody, než odpovídá
+motohodinám, nebo voda bez provozu boxů); připomínka odečtu vodoměru po 8 dnech. Nové výkyvy hlásí databáze sama (`db/043`):
 po zápisu nejnovějšího vyúčtování (z e-mailu i ručně) a čerstvého odečtu vodoměru přijde správci oznámení do telefonu
 a na úvodu (Dnes) se ukáže karta s odkazem do rozboru; doplňování starších vyúčtování zpětně ani opakované poslání
 stejné faktury nic nehlásí.
+
+**💧 Hlídání vody** (Voda a energie → Vodoměr; Michal 12. 12.: „Někde se nám ztrácí voda, potřebuji to monitorovat
+co nejlépe a vidět nejasnosti.“): stav vodoměru se zapisuje **každý den ráno** – na úvodu (Dnes) je výzva, dokud ho
+dnes nikdo nezapíše (i litry za čárkou). Robot večer přečte motohodiny boxů. Z intervalů mezi odečty appka spočítá
+model `voda za den = voda mimo mytí + litry na motohodinu × motohodiny` (vážená regrese za 90 dní, `modelVody`,
+prahy `VODA` v `js/logika.js`; spolehlivý od 6 odečtů za 10 dní s různě rušnými dny) a ukáže:
+- **❓ Nejasnosti** – co nesedí: test úniku, kde teklo; den s o 3 m³ a 40 % víc vody, než odpovídá motohodinám (model
+  z předchozích dní); posledních 7–14 dní o 4 m³ a 15 % víc (malý stálý únik); voda bez provozu; bez motohodin skok
+  2× obvyklé spotřeby za den; odečet jako překlep; voda mimo mytí nad 1 m³ za den (po testu úniku v běžném stavu bez
+  nálezu jen info); faktura pronajímatele proti vodoměru (celý měsíc ±1 den, nebo průměr za den z aspoň 7 dní; jen
+  správce); chybí odečet nebo motohodiny.
+- **🔍 Test úniku** – stav i s litry, aspoň 15 minut nic nepouštět, stav znovu → litry za hodinu. Kamery hlídají, jestli
+  někdo myje; když teče, zavírají se postupně části rozvodu a navazuje se dalším krokem (poznámka = co je zavřené).
+  Jde i bez signálu (čas zapíše telefon). Rozběhnutý test je vidět na úvodu.
+- **⚖️ Kam teče voda** – litry na motohodinu mytí a m³ za den mimo mytí, graf po odečtech (mytí / mimo mytí) a tabulka
+  se servisními záznamy a závadami k vodě (filtry, ventily, hadice, bojler, osmóza, lapol…).
+Do telefonu to samé hlásí hlídač (`db/044`): test úniku hned, nový odečet hned (když už jsou motohodiny), jinak večer
+po robotovi.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

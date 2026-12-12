@@ -19,6 +19,7 @@ import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
 import { zimaDnes, zimaPodlePocasi } from '../zima.js';
 import { kartaInstalace } from '../instalace.js';
 import { kdyBeh, nazevChyby } from './panel.js';
+import { formularVodomeru } from './energie.js';
 
 export async function nactiStavy(ctx) {
   const [posledni, odecty] = await Promise.all([ctx.data.posledni(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) })]);
@@ -28,7 +29,8 @@ export async function nactiStavy(ctx) {
 
 export async function obrazovkaDnes(ctx) {
   zimaPodlePocasi(ctx); // počasí pro zimní položky rutiny se stahuje souběžně
-  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac] = await Promise.all([
+  const tym = !ctx.nahled && !ctx.brigada;
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac, vodomer, testyUniku] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
     nactiStavy(ctx),
@@ -43,6 +45,9 @@ export async function obrazovkaDnes(ctx) {
     ctx.data.panelChyby ? ctx.data.panelChyby().catch(() => []) : [],
     // hlídač: co se z automatických akcí nebo upozornění nepovedlo (db/032) – jen správce
     ctx.spravce && ctx.data.hlidac ? ctx.data.hlidac({ dni: 2 }).catch(() => []) : [],
+    // hlídání vody (db/044): denní odečet vodoměru a rozběhnutý test úniku – tým
+    tym && ctx.data.vodomer ? ctx.data.vodomer().catch(() => null) : null,
+    tym && ctx.data.testyUniku ? ctx.data.testyUniku().catch(() => []) : [],
   ]);
   const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
@@ -132,6 +137,7 @@ export async function obrazovkaDnes(ctx) {
       posypani.misto,
       kartaInstalace(),
       ctx.nahled ? null : kartaDochazky,
+      tym ? kartaVody(ctx, vodomer, testyUniku) : null,
       vidi('kalendar') ? kartaKalendare(ctx) : null,
       vidi('rutina') ? kartaRutiny : null,
       vidi('servis') ? kartaServisu : null,
@@ -191,8 +197,10 @@ function kartaHlidace(ctx, zaznamy) {
   const nove = (zaznamy || []).filter((x) => !x.videno);
   if (!nove.length) return null;
   const n = nove.length;
-  // Nestandardní výkyvy energií (db/043) chodí taky přes hlídač
+  // Nestandardní výkyvy energií (db/043) a vody (db/044) chodí taky přes hlídač
   const vykyvy = nove.filter((x) => String(x.klic || '').startsWith('vykyv:')).length;
+  const voda = nove.some((x) => /^vykyv:(voda|bezprovozu|interval|tyden|test):/.test(`${x.klic || ''}:`));
+  const energie = nove.some((x) => String(x.klic || '').startsWith('vykyv:') && !/^vykyv:(voda|bezprovozu|interval|tyden|test):/.test(`${x.klic}:`));
   const titulek = vykyvy === n ? (n === 1 ? 'nestandardní výkyv' : `${n} ${n < 5 ? 'nestandardní výkyvy' : 'nestandardních výkyvů'}`)
     : n === 1 ? 'něco se nepovedlo' : `${n} ${n < 5 ? 'problémy' : 'problémů'}`;
   const karta = h('section', { class: 'karta hlidac-domu' },
@@ -204,10 +212,32 @@ function kartaHlidace(ctx, zaznamy) {
       h('button', { class: 'tl svetle', type: 'button', onclick: async () => {
         try { await ctx.data.hlidacVideno(); karta.remove(); } catch (e) { ctx.chyba(e); }
       } }, '✓ Beru na vědomí'),
-      vykyvy ? h('a', { class: 'tl svetle', href: '#/energie/rozbor' }, '📈 Rozbor →') : null,
+      voda ? h('a', { class: 'tl svetle', href: '#/energie' }, '💧 Voda →') : null,
+      energie ? h('a', { class: 'tl svetle', href: '#/energie/rozbor' }, '📈 Rozbor →') : null,
       vykyvy < n ? h('a', { class: 'tl svetle', href: '#/servis/panel' }, '🛡️ Hlídač →') : null));
   return karta;
 }
+
+/**
+ * Voda (Michal 12. 12.: „Někde se nám ztrácí voda…“): rozběhnutý test úniku, jinak výzva k dnešnímu odečtu vodoměru –
+ * zmizí, jakmile ho někdo zapíše. Únik se pozná jen z denních odečtů.
+ */
+function kartaVody(ctx, vodomer, testy) {
+  if (!Array.isArray(vodomer)) return null;
+  const bezi = (testy || []).filter((t) => !t.konec).sort((a, b) => (a.zacatek < b.zacatek ? 1 : -1))[0];
+  if (bezi) {
+    return h('a', { class: 'karta karta-odkaz test-uniku-dnes', href: '#/energie' },
+      h('div', { class: 'radek' },
+        h('div', { class: 'hlavni' },
+          h('h2', null, '🔍 Test úniku běží'),
+          h('p', { class: 'popis' }, `Od ${formatCasTestu(bezi.zacatek)}${bezi.zapsal ? ` · ${ctx.jmeno(bezi.zapsal)}` : ''}. Nic nepouštěj a pak ho dokonči.`)),
+        ikona('sipka')),
+      h('div', { class: 'tl plne', style: { marginTop: '12px' } }, '⏹️ Dokončit test'));
+  }
+  if (vodomer.some((o) => o.datum === ctx.dnes)) return null;
+  return formularVodomeru(ctx, vodomer, { kompaktni: true });
+}
+const formatCasTestu = (ts) => new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', hour: 'numeric', minute: '2-digit' }).format(new Date(ts));
 
 /** Úvod nahlížejícího: co smí vidět (rozcestník na jeho oblasti) a že nic nezapisuje. */
 function kartaNahledu(ctx) {
