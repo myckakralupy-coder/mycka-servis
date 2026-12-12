@@ -30,6 +30,8 @@ export async function nactiStavy(ctx) {
 export async function obrazovkaDnes(ctx) {
   zimaPodlePocasi(ctx); // počasí pro zimní položky rutiny se stahuje souběžně
   const tym = !ctx.nahled && !ctx.brigada;
+  // Výzva k odečtu vodoměru: zatím jen správci (Michal 12. 12.), v Nastavení jde zapnout celému týmu.
+  const vodaNaUvodu = ctx.spravce || (tym && ctx.zaklad.nastaveni.vodomer_vyzva === 'tym');
   const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac, vodomer, testyUniku] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
@@ -45,9 +47,9 @@ export async function obrazovkaDnes(ctx) {
     ctx.data.panelChyby ? ctx.data.panelChyby().catch(() => []) : [],
     // hlídač: co se z automatických akcí nebo upozornění nepovedlo (db/032) – jen správce
     ctx.spravce && ctx.data.hlidac ? ctx.data.hlidac({ dni: 2 }).catch(() => []) : [],
-    // hlídání vody (db/044): denní odečet vodoměru a rozběhnutý test úniku – tým
-    tym && ctx.data.vodomer ? ctx.data.vodomer().catch(() => null) : null,
-    tym && ctx.data.testyUniku ? ctx.data.testyUniku().catch(() => []) : [],
+    // hlídání vody (db/044): denní odečet vodoměru a rozběhnutý test úniku – správce, v Nastavení i tým
+    vodaNaUvodu && ctx.data.vodomer ? ctx.data.vodomer().catch(() => null) : null,
+    vodaNaUvodu && ctx.data.testyUniku ? ctx.data.testyUniku().catch(() => []) : [],
   ]);
   const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
@@ -137,7 +139,7 @@ export async function obrazovkaDnes(ctx) {
       posypani.misto,
       kartaInstalace(),
       ctx.nahled ? null : kartaDochazky,
-      tym ? kartaVody(ctx, vodomer, testyUniku) : null,
+      vodaNaUvodu ? kartaVody(ctx, vodomer, testyUniku) : null,
       vidi('kalendar') ? kartaKalendare(ctx) : null,
       vidi('rutina') ? kartaRutiny : null,
       vidi('servis') ? kartaServisu : null,

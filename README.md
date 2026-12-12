@@ -281,7 +281,12 @@ správci (bez jeho telefonu e-mailem majiteli), stejný problém nejvýš jednou
 konce měsíce, které nevyšly; kontrolu panelu, která nevyšla dvakrát po sobě; události a upozornění pro server webu,
 které se tam nedostaly (`web_poslat` si zapisuje, co poslal – `web_odeslano`); Fio, data z A5 a noční zálohu (chyba,
 nebo dlouho nic). Server webu hlídá svou stranu (upozornění, které se ani na třetí pokus nedoručilo, telefon, který
-zrušil odběr, jeho automatické akce) a zapíše to sem (`hlidac_z_webu`). V Servis → Panel je seznam za týden
+zrušil odběr, jeho automatické akce) a zapíše to sem (`hlidac_z_webu`). Zrušený odběr (Michal 12. 12.: „Proč mi
+zrušil odběr? … zaměstnanci to nebudou pořád dělat.“): Chrome od podzimu 2025 sám bere povolení oznámení webům, které
+posílají hodně oznámení bez klepnutí (nainstalovaným appkám ne). Appka proto při každém otevření zkontroluje odběr
+v telefonu: zmizel-li nebo ho prohlížeč vyměnil a povolení zůstalo, udělá nový a pošle ho serveru sama (`obnovit`
+v `js/oznameni.js`); když prohlížeč vzal i povolení (`stavTady` = ztraceno), ukáže na úvodu kartu „Oznámení ti přestala
+chodit“ se Zapnout znovu (jedno klepnutí) a radou dát si appku na plochu. V Servis → Panel je seznam za týden
 a „Vyzkoušet (jen mně)“, na úvodní obrazovce správce karta s tím, co ještě nevzal na vědomí. „⏱️ Motohodiny z panelu“ – každý večer ve 21:00 (vypnout jde tamtéž,
 když první pokus nevyjde, zkusí to ve 21:15 znovu) a tlačítkem Přečíst teď. Robot jde z jakékoli stránky přes BACK
 do hlavního menu → SERVICE → záložka OPH (obě tlačítka najde podle nápisu na obrazovce), přečte WASH BAY 1–5 dvakrát
@@ -332,7 +337,8 @@ stejné faktury nic nehlásí.
 
 **💧 Hlídání vody** (Voda a energie → Vodoměr; Michal 12. 12.: „Někde se nám ztrácí voda, potřebuji to monitorovat
 co nejlépe a vidět nejasnosti.“): stav vodoměru se zapisuje **každý den ráno** – na úvodu (Dnes) je výzva, dokud ho
-dnes nikdo nezapíše (i litry za čárkou). Robot večer přečte motohodiny boxů. Z intervalů mezi odečty appka spočítá
+dnes nikdo nezapíše (i litry za čárkou); zatím jen správci (Michal 12. 12.: „vodoměr dej jen mně upozornění, zatím“),
+v Nastavení → Provoz jde zapnout celému týmu (`vodomer_vyzva`). Robot večer přečte motohodiny boxů. Z intervalů mezi odečty appka spočítá
 model `voda za den = voda mimo mytí + litry na motohodinu × motohodiny` (vážená regrese za 90 dní, `modelVody`,
 prahy `VODA` v `js/logika.js`; spolehlivý od 6 odečtů za 10 dní s různě rušnými dny) a ukáže:
 - **❓ Nejasnosti** – co nesedí: test úniku, kde teklo; den s o 3 m³ a 40 % víc vody, než odpovídá motohodinám (model

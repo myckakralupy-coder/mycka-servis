@@ -366,5 +366,27 @@ signal = true;
   globalThis.fetch = fetchPred;
 }
 
+// ---------- Oznámení, která prohlížeč vypnul (Michal 12. 12.: „Proč mi zrušil odběr?“) ----------
+{
+  const { stavTady, posledniRezim, rezimTady } = await import('../js/oznameni.js');
+  const puvodniWindow = globalThis.window;
+  globalThis.window = globalThis.window || {};
+  const sPovolenim = (stav) => { globalThis.window.Notification = { permission: stav }; globalThis.Notification = globalThis.window.Notification; };
+  localStorage.setItem('mycka.oznameni', JSON.stringify({ kdo: JA, rezim: 'smena', endpoint: 'https://fcm.googleapis.com/y', sync: Date.now() }));
+  sPovolenim('granted');
+  over('zapnutá a povolená oznámení chodí', [stavTady(JA), rezimTady(JA)], ['zapnuto', 'smena']);
+  sPovolenim('default');
+  over('prohlížeč vzal povolení → stačí klepnout', [stavTady(JA), posledniRezim(JA)], ['ztraceno', 'smena']);
+  sPovolenim('denied');
+  over('zakázané natrvalo → jen v nastavení telefonu', stavTady(JA), 'zakazano');
+  over('jiný člověk v telefonu oznámení nemá', [stavTady('nekdo-jiny'), posledniRezim('nekdo-jiny')], ['vypnuto', 'vzdy']);
+  localStorage.setItem('mycka.oznameni', JSON.stringify({ kdo: JA, rezim: 'vzdy', endpoint: 'ukazka', sync: Date.now() }));
+  over('ukázka se za ztracená oznámení nepovažuje', stavTady(JA), 'zapnuto');
+  localStorage.removeItem('mycka.oznameni');
+  over('nezapnutá oznámení', stavTady(JA), 'vypnuto');
+  delete globalThis.Notification;
+  globalThis.window = puvodniWindow;
+}
+
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

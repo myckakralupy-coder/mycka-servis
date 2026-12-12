@@ -864,6 +864,9 @@ function nastaveni(ctx) {
   const zima = vyber([['auto', 'Když má mrznout'], ['vzdy', 'Vždy'], ['nikdy', 'Nikdy']],
     { vybrane: [['vzdy', 'nikdy'].includes(n.zimni_rutina) ? n.zimni_rutina : 'auto'], jednaJedina: true });
   zima.uzel.addEventListener('change', () => ulozit('zimni_rutina', zima.hodnoty()[0]));
+  // Výzva k dennímu odečtu vodoměru na úvodu (db/044): zatím jen správci (Michal 12. 12.)
+  const vodaVyzva = vyber([['spravce', 'Jen mně'], ['tym', 'Celému týmu']], { vybrane: [n.vodomer_vyzva === 'tym' ? 'tym' : 'spravce'], jednaJedina: true });
+  vodaVyzva.uzel.addEventListener('change', () => ulozit('vodomer_vyzva', vodaVyzva.hodnoty()[0]));
   // Noční klid (Michal 30. 11.): hlášky o sněhu, posypu a od zákazníků v noci nevyskakují ani nevibrují.
   // Volí se po půl hodinách: začátek 16:00–23:30, konec 4:00–10:00.
   const klid = { od: '20:00', do: '07:00', ...(n.nocni_klid || {}) };
@@ -922,6 +925,10 @@ function nastaveni(ctx) {
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
           'Podlahové topení a posyp. „Když má mrznout“ = ukážou se, když má během příštích 24 hodin mrznout '
           + '(0 °C a méně podle předpovědi ČHMÚ nebo hodinového počasí z přehledu kamer). Jednou ukázané zůstanou do konce dne.')),
+      h('div', { class: 'oddelovac' }),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, '💧 Výzva k dennímu odečtu vodoměru na úvodu'), vodaVyzva.uzel,
+        h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
+          'Karta „Zapiš stav vodoměru“ na úvodu, dokud ho dnes někdo nezapíše. Upozornění na únik chodí do telefonu jen správci vždycky.')),
       h('div', { class: 'oddelovac' }),
       h('div', { class: 'pole nocni-klid' }, h('div', { class: 'label' }, '🌙 Noční klid – hlášky nevyskakují'),
         h('div', { class: 'trzby-dve-pole' },

@@ -37,6 +37,26 @@ export function rezimTady(kdo) {
   return s && kdo && s.kdo === kdo && (s.rezim === 'smena' || s.rezim === 'vzdy') ? s.rezim : 'vypnuto';
 }
 
+/**
+ * Chodí oznámení opravdu? (Michal 12. 12.: „Proč mi zrušil odběr? … zaměstnanci to nebudou pořád dělat.“)
+ * 'vypnuto' = tady nezapnutá; 'zapnuto'; 'ztraceno' = zapnutá, ale prohlížeč povolení vzal (Chrome to od podzimu 2025
+ * dělá sám u webů, které posílají hodně oznámení – nainstalovaným appkám ne) → stačí jedno klepnutí;
+ * 'zakazano' = povolení je zakázané natrvalo → jen v nastavení telefonu.
+ */
+export function stavTady(kdo) {
+  const rezim = rezimTady(kdo);
+  if (rezim === 'vypnuto') return 'vypnuto';
+  if (nacti()?.endpoint === 'ukazka' || !('Notification' in window)) return 'zapnuto';
+  if (Notification.permission === 'granted') return 'zapnuto';
+  return Notification.permission === 'denied' ? 'zakazano' : 'ztraceno';
+}
+
+/** Režim, který měl člověk v tomhle telefonu zapnutý (i když ho prohlížeč mezitím vypnul) – pro „Zapnout znovu“. */
+export function posledniRezim(kdo) {
+  const s = nacti();
+  return s && s.kdo === kdo && (s.rezim === 'smena' || s.rezim === 'vzdy') ? s.rezim : 'vzdy';
+}
+
 const naBajty = (b64u) => {
   const t = String(b64u).replace(/-/g, '+').replace(/_/g, '/');
   const bin = atob(t + '='.repeat((4 - (t.length % 4)) % 4));
@@ -124,14 +144,29 @@ export async function vyzkouset(data) {
   await data.oznameni('zkouska', { endpoint: sub.endpoint });
 }
 
-/** Jednou za den odběr u serveru obnovit (telefon ho může vyměnit). Tiše, bez klepnutí. */
+/**
+ * Odběr u serveru obnovit – tiše, bez klepnutí. Jednou za den vždycky; hned, když odběr v telefonu zmizel nebo ho
+ * prohlížeč vyměnil (pak by oznámení přestala chodit, dokud si je člověk nezapne znovu). Když prohlížeč vzal
+ * i povolení, bez klepnutí to nejde – appka ukáže kartu „Oznámení ti přestala chodit“ (stavTady).
+ */
+let posledniOprava = 0;
+const OPRAVA_ZNOVU_MS = 10 * 60 * 1000;
 export async function obnovit(data, ja) {
   const s = nacti();
   if (!s || !ja || s.kdo !== ja.id || data.rezim === 'ukazka' || rezimTady(ja.id) === 'vypnuto') return;
-  if (Date.now() - (s.sync || 0) < OBNOVA_MS) return;
   const p = podpora();
   if (!p.ok || Notification.permission !== 'granted') return;
-  uloz({ ...s, sync: Date.now() });   // i když se to nepovede, zkusí se to až zítra
+  let zmena = false;
+  if (Date.now() - posledniOprava > OPRAVA_ZNOVU_MS) {
+    try {
+      const reg = await Promise.race([navigator.serviceWorker.ready, cekej(3000)]);
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      zmena = Boolean(reg) && (!sub || sub.endpoint !== s.endpoint);
+    } catch { /* bez service workeru */ }
+  }
+  if (!zmena && Date.now() - (s.sync || 0) < OBNOVA_MS) return;
+  if (zmena) posledniOprava = Date.now();
+  uloz({ ...s, sync: Date.now() });   // i když se to nepovede, zkusí se to až zítra (nebo při další změně)
   const sub = await odber(data, await data.klicOznameni());
   const j = await data.oznameni('zapnout', { sub: sub.toJSON(), rezim: s.rezim, jmeno: ja.jmeno, zarizeni: popisZarizeni() });
   uloz({ ...s, rezim: j.rezim || s.rezim, endpoint: sub.endpoint, sync: Date.now() });

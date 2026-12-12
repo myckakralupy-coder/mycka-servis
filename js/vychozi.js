@@ -19,6 +19,8 @@ export const MISTA = [
 export const NASTAVENI = {
   // Zimní položky Denní rutiny (topení, posyp): 'auto' = když má do 24 h mrznout, 'vzdy', 'nikdy' (Michal 30. 11.).
   zimni_rutina: 'auto',
+  // Výzva k dennímu odečtu vodoměru na úvodu (db/044): 'spravce' = jen správci (Michal 12. 12.: „zatím jen mně“), 'tym' = celému týmu.
+  vodomer_vyzva: 'spravce',
   blizi_se_dni: 7,
   // Odečet motohodin v pondělí a ve čtvrtek (1 = po … 7 = ne).
   dny_odectu: [1, 4],

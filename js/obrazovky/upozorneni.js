@@ -7,11 +7,11 @@
 // a opravy docházky (správce) – ty jen jako oznámení, appka je ukazuje sama (Hlásí zákazníci, Změny v docházce).
 import { h, panel, toast, prazdne, nahrad } from '../ui.js';
 import { formatCas, formatDatum, dnesISO, pridejDny } from '../logika.js';
-import { REZIMY, podpora, textDuvodu, rezimTady, zapnout, vypnout, vyzkouset, obnovit } from '../oznameni.js';
+import { REZIMY, podpora, textDuvodu, rezimTady, zapnout, vypnout, vyzkouset, obnovit, stavTady, posledniRezim } from '../oznameni.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { nocniKlid } from './posyp.js';
 import { otevriSpravuKlubu } from './sprava.js';
-import { instalovat } from '../instalace.js';
+import { instalovat, nabizetInstalaci } from '../instalace.js';
 
 const KLIC_VIDENA = 'mycka.upozorneni.videna';
 const ROZESTUP_MS = 30 * 1000;   // častěji než jednou za 30 s se neptáme
@@ -136,9 +136,15 @@ function kartaOznameni(ctx) {
           : rezim === 'smena' ? `${ZAVADY_VZDY} Ostatní jen během tvých směn podle kalendáře.`
             : 'Vypnuto: do telefonu nepřijde nic, ani závady. Upozornění ukáže appka, až ji otevřeš.');
     if (rezim === 'smena') textSmeny(ctx).then((t) => { stav.textContent = `${ZAVADY_VZDY} Ostatní jen během tvých směn podle kalendáře. ${t}`; }).catch(() => {});
+    const ztraceno = demo ? null : stavTady(ctx.ja.id);
     nahrad(karta,
       h('h2', null, '📱 Oznámení v telefonu'),
       h('p', { class: 'tlumene' }, 'Závada od zákazníka a další upozornění přijdou jako oznámení i při zavřené appce. Zapíná se zvlášť v každém telefonu.'),
+      ztraceno === 'ztraceno' || ztraceno === 'zakazano' ? h('div', { class: 'pruh-varovani cervene oznameni-ztracena' },
+        ztraceno === 'zakazano' ? `⚠️ Oznámení ti nechodí: ${textDuvodu('zakazano')}`
+          : '⚠️ Oznámení ti nechodí – prohlížeč je v tomhle telefonu vypnul. Zapni je znovu tlačítkem níž.',
+        ztraceno === 'ztraceno' ? h('button', { class: 'tl', type: 'button', style: { marginTop: '8px' }, disabled: prace,
+          onclick: () => { const r = rezimTady(ctx.ja.id); zmenNa(r === 'vypnuto' ? 'vzdy' : r); } }, '🔔 Zapnout znovu') : null) : null,
       h('div', { class: 'volba3', role: 'radiogroup', 'aria-label': 'Oznámení v telefonu' },
         Object.entries(REZIMY).map(([k, t]) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(rezim === k), class: rezim === k ? 'aktivni' : '',
@@ -149,6 +155,10 @@ function kartaOznameni(ctx) {
   };
   const zmen = async (k) => {
     if (prace || k === rezimTady(ctx.ja.id)) return;
+    await zmenNa(k);
+  };
+  const zmenNa = async (k) => {
+    if (prace) return;
     prace = true;
     vykresli();
     try {
@@ -187,7 +197,10 @@ const schovejVyzvu = (kdo) => { try { localStorage.setItem(`${KLIC_VYZVA}.${kdo}
 
 /** Karta „Zapni si oznámení“ na úvodu (člen týmu, oznámení v tomhle telefonu vypnutá). Jinak nic. */
 export function kartaZapnoutOznameni(ctx) {
-  if (!ctx.ja || ctx.nahled || ctx.brigada || rezimTady(ctx.ja.id) !== 'vypnuto' || vyzvaSchovana(ctx.ja.id)) return null;
+  if (!ctx.ja || ctx.nahled || ctx.brigada) return null;
+  const stav = ctx.data.rezim === 'ukazka' ? 'zapnuto' : stavTady(ctx.ja.id);
+  if (stav === 'ztraceno' || stav === 'zakazano') return kartaZtracenychOznameni(ctx, stav);
+  if (rezimTady(ctx.ja.id) !== 'vypnuto' || vyzvaSchovana(ctx.ja.id)) return null;
   const p = podpora();
   if (!p.ok && p.duvod === 'prohlizec') return null;   // tady to nejde vůbec, není co nabízet
   const karta = h('section', { class: 'karta oznameni-vyzva' });
@@ -215,6 +228,44 @@ export function kartaZapnoutOznameni(ctx) {
       : h('p', { class: 'tlumene' }, textDuvodu(p.duvod)),
     h('div', { class: 'tlacitka', style: { marginTop: '6px' } },
       p.duvod === 'plocha' ? h('button', { class: 'tl svetle', type: 'button', onclick: () => instalovat() }, 'Jak dát appku na plochu') : null,
+      h('button', { class: 'tl text', type: 'button', onclick: pryc }, 'Teď ne')));
+  return karta;
+}
+
+/**
+ * Oznámení byla zapnutá, ale prohlížeč je vypnul (Michal 12. 12.: „Proč mi zrušil odběr? … zaměstnanci to nebudou
+ * pořád dělat.“). Chrome od podzimu 2025 sám bere povolení webům, které posílají hodně oznámení a lidi na ně neklepou;
+ * nainstalovaným appkám ne. Když povolení zůstalo, appka odběr opraví sama (obnovit); jinak stačí jedno klepnutí.
+ * „Teď ne“ schová kartu na den.
+ */
+const KLIC_ZTRACENA = 'mycka.oznameni.ztracena';
+function kartaZtracenychOznameni(ctx, stav) {
+  try { if (Date.now() - Number(localStorage.getItem(`${KLIC_ZTRACENA}.${ctx.ja.id}`) || 0) < 86400000) return null; } catch { /* bez úložiště */ }
+  const karta = h('section', { class: 'karta oznameni-vyzva oznameni-ztracena' });
+  let prace = false;
+  const zapni = async () => {
+    if (prace) return;
+    prace = true;
+    try {
+      await zapnout(ctx.data, ctx.ja, posledniRezim(ctx.ja.id));
+      toast('Zapnuto znovu – oznámení zase chodí.');
+      karta.remove();
+    } catch (e) {
+      toast(e.message || 'Nepodařilo se.', 'chyba');
+    } finally {
+      prace = false;
+    }
+  };
+  const pryc = () => { try { localStorage.setItem(`${KLIC_ZTRACENA}.${ctx.ja.id}`, String(Date.now())); } catch { /* bez úložiště */ } karta.remove(); };
+  nahrad(karta,
+    h('h2', null, '📱 Oznámení ti přestala chodit'),
+    h('p', { class: 'popis' }, stav === 'zakazano' ? textDuvodu('zakazano')
+      : 'Prohlížeč je v tomhle telefonu vypnul (Chrome to dělá sám u webů, které posílají hodně oznámení). Zapni je znovu jedním klepnutím.'),
+    stav === 'ztraceno' ? h('div', { class: 'tlacitka' }, h('button', { class: 'tl velke', type: 'button', onclick: zapni }, '🔔 Zapnout znovu')) : null,
+    nabizetInstalaci() ? h('p', { class: 'tlumene', style: { marginTop: '8px' } },
+      'Aby se to neopakovalo, dej si appku na plochu – nainstalovaným appkám Chrome oznámení sám nevypíná.') : null,
+    h('div', { class: 'tlacitka', style: { marginTop: '6px' } },
+      nabizetInstalaci() ? h('button', { class: 'tl svetle', type: 'button', onclick: () => instalovat() }, '📲 Dát appku na plochu') : null,
       h('button', { class: 'tl text', type: 'button', onclick: pryc }, 'Teď ne')));
   return karta;
 }
