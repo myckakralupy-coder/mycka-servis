@@ -163,7 +163,10 @@ export async function obrazovkaRutina(ctx) {
     const zbyvaVcera = predchozi.vcerejsiPolozky
       .filter((k) => klicePoBoxech(k, poBoxech).some((x) => dnesKlice.has(x) && !zapisy.has(x))).length;
     const sVykricnikem = polozky.filter((p) => dlouho(p.klic));
-    const zbyvaDlouho = sVykricnikem.filter((p) => !zapisy.has(p.klic)).length;
+    // ❗ taky po položkách, jak byly včera: neumyté pistole za celou myčku jsou jedna položka, i když jsou dnes na 5 boxech.
+    const jednotka = (k) => predchozi.vcerejsiPolozky.find((v) => v !== k && klicePoBoxech(v, poBoxech).includes(k)) || k;
+    const pocetDlouho = new Set(sVykricnikem.map((p) => jednotka(p.klic))).size;
+    const zbyvaDlouho = new Set(sVykricnikem.filter((p) => !zapisy.has(p.klic)).map((p) => jednotka(p.klic))).size;
     if (predchozi.nikdo) radky.push(radekPruhu('⏰', h('b', null, `${kdy} rutinu nikdo neodklikl.`)));
     else if (pocetVcera) {
       const dnesTaky = vcerejsi.size - vceraMimoDnes.length;
@@ -174,7 +177,7 @@ export async function obrazovkaRutina(ctx) {
     }
     if (sVykricnikem.length) {
       radky.push(radekPruhu('❗',
-        h('b', null, `${pocetPolozek(sVykricnikem.length)} se ${nedela(sVykricnikem.length)} už ${NEDELANO_VYKRICNIK} a víc dní po sobě.`), ' ',
+        h('b', null, `${pocetPolozek(pocetDlouho)} se ${nedela(pocetDlouho)} už ${NEDELANO_VYKRICNIK} a víc dní po sobě.`), ' ',
         zbyvaDlouho ? `V rutině mají ❗ a počet dní – zbývá ${zbyvaDlouho}.` : 'Dnes už jsou hotové ✓'));
     }
     // Do dne, od kterého se hříšníci počítají, jen upozornění pro všechny (Michal 12. 12.), i s varováním před
