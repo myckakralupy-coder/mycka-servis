@@ -3086,3 +3086,193 @@ export function splatneOdklady(mapa, predpona, ted = Date.now(), stari = 6 * 360
 export function uklidOdklady(mapa, ted = Date.now()) {
   return Object.fromEntries(Object.entries(mapa || {}).filter(([, d]) => Number(d) > ted - ODKLAD_UKLID_MS));
 }
+
+// ---------- Sklad chemie (db/041, Michal 12. 12.: „skladové hospodářství chemie co nejjednodušší funkční“) ----------
+// Chemie je díl s okruhem „chemie“. Pohyby: prijem (přišlo), vydej (vzal jsem), inventura (spočítáno, zapsaný rozdíl).
+export const CHEMIE_SPOTREBA_DNI = 60;     // spotřeba za den z posledních 60 dní
+export const CHEMIE_INVENTURA_DNI = 30;    // po měsíci bez spočítání appka připomene inventuru
+
+/** Je pohyb příjem? (starší pohyby bez druhu: kladný = příjem) */
+const jePrijem = (p) => p.druh === 'prijem' || (p.druh == null && Number(p.zmena) > 0);
+
+/**
+ * Přehled jedné chemie: stav zásoby, spotřeba za den, na kolik dní zásoba vydrží, kdy se naposledy počítalo.
+ * Spotřeba = stav na začátku posledních 60 dní + co přišlo − stav teď (výdeje i rozdíly inventur se tak počítají
+ * samy, příjmy ne). Když pohyby začínají až uvnitř okna, měří se od prvního z nich (nejméně 7 dní, jinak nic).
+ */
+export function prehledChemie(dil, pohyby = [], dnes = dnesISO(), dni = CHEMIE_SPOTREBA_DNI) {
+  const moje = pohyby.filter((p) => p.dil_id === dil.id).map((p) => ({ ...p, den: dnesISO(new Date(p.zapsano)) }))
+    .sort((a, b) => (a.zapsano < b.zapsano ? -1 : 1));
+  const skladem = Number(dil.skladem) || 0;
+  const od = pridejDny(dnes, -dni);
+  const pred = moje.filter((p) => p.den <= od);
+  const zaklad = pred.length ? pred[pred.length - 1] : moje.find((p) => p.den > od && p.den <= dnes);
+  let spotrebaDen = null;
+  if (zaklad) {
+    const zacatek = pred.length ? od : zaklad.den;
+    const potom = moje.filter((p) => p.zapsano > zaklad.zapsano && p.den <= dnes);
+    const prislo = potom.filter(jePrijem).reduce((s, p) => s + Math.abs(Number(p.zmena) || 0), 0);
+    const odtok = Number(zaklad.stav_po) + prislo - skladem;
+    const dniMereni = rozdilDni(zacatek, dnes);
+    if (dniMereni >= 7 && odtok > 0) spotrebaDen = odtok / dniMereni;
+  }
+  const inventury = moje.filter((p) => p.druh === 'inventura');
+  const posledniInventura = inventury.length ? inventury[inventury.length - 1].den : null;
+  return {
+    id: dil.id,
+    skladem,
+    zasoba: zasobaDilu(dil),
+    spotrebaDen,
+    dniZbyva: spotrebaDen ? Math.floor(skladem / spotrebaDen) : null,
+    posledniInventura,
+    spocitat: !posledniInventura || rozdilDni(posledniInventura, dnes) > CHEMIE_INVENTURA_DNI,
+    posledniPohyb: moje.length ? moje[moje.length - 1] : null,
+  };
+}
+
+/** Stav skladu po pohybu (jako databáze, db/041): inventura nastaví spočítané, příjem přičte, výdej odečte (nejvýš do nuly). */
+export function stavPoPohybu(skladem, { zmena = null, druh = null, spocitano = null } = {}) {
+  const s = Number(skladem) || 0;
+  if (spocitano != null && spocitano !== '') return Math.max(0, Number(spocitano));
+  const z = Number(zmena) || 0;
+  const vysl = druh === 'prijem' ? s + Math.abs(z) : druh === 'vydej' ? s - Math.abs(z) : s + z;
+  return Math.max(0, Math.round(vysl * 1000) / 1000);
+}
+
+/** „na 12 dní“, „na víc než 3 měsíce“, „dnes dojde“ – pro řádek chemie. */
+export function textZasoby(dniZbyva) {
+  if (dniZbyva == null) return null;
+  if (dniZbyva <= 0) return 'dochází dnes';
+  if (dniZbyva > 90) return 'na víc než 3 měsíce';
+  if (dniZbyva === 1) return 'na 1 den';
+  return `na ${dniZbyva} dní`;
+}
+
+// ---------- Vodoměr (db/041; elektroměr zatím ne – Michal 12. 12.) ----------
+/** Odečty seřazené podle data a ke každému spotřeba od minulého odečtu (m³, dní, m³ za den). */
+export function radaVodomeru(odecty) {
+  const rada = [...(odecty || [])].map((o) => ({ ...o, stav: Number(o.stav) }))
+    .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+  return rada.map((o, i) => {
+    const pred = rada[i - 1];
+    if (!pred) return { ...o, spotreba: null, dni: null, zaDen: null };
+    const dni = rozdilDni(pred.datum, o.datum);
+    const spotreba = Math.round((o.stav - pred.stav) * 1000) / 1000;
+    return { ...o, spotreba, dni, zaDen: dni > 0 ? spotreba / dni : null };
+  });
+}
+
+/** Stav měřidla k danému dni: mezi odečty lineárně; mimo rozsah odečtů nic (žádné hádání). */
+export function stavMeridlaKDatu(rada, datum) {
+  if (!rada?.length) return null;
+  let a = null;
+  let b = null;
+  for (const o of rada) {
+    if (o.datum <= datum) a = o;
+    else { b = o; break; }
+  }
+  if (a && a.datum === datum) return Number(a.stav);
+  if (a && b) return Number(a.stav) + (Number(b.stav) - Number(a.stav)) * rozdilDni(a.datum, datum) / rozdilDni(a.datum, b.datum);
+  return null;
+}
+
+/** Kontrola nového odečtu vodoměru proti sousedním dnům: menší než dřív nebo víc než potom = překlep. */
+export function kontrolaVodomeru(odecty, datum, stav) {
+  if (stav == null || Number.isNaN(Number(stav))) return 'Zadej stav vodoměru.';
+  if (Number(stav) < 0) return 'Stav nemůže být záporný.';
+  const rada = radaVodomeru((odecty || []).filter((o) => o.datum !== datum));
+  const pred = [...rada].reverse().find((o) => o.datum < datum);
+  const po = rada.find((o) => o.datum > datum);
+  if (pred && Number(stav) < pred.stav) return `Je to míň než ${formatDatum(pred.datum)} (${new Intl.NumberFormat('cs-CZ').format(pred.stav)} m³). Zkontroluj číslo.`;
+  if (po && Number(stav) > po.stav) return `Je to víc než ${formatDatum(po.datum)} (${new Intl.NumberFormat('cs-CZ').format(po.stav)} m³). Zkontroluj číslo.`;
+  return null;
+}
+
+/** Neobvykle velká spotřeba od minulého odečtu (víc než 4× obvyklá a aspoň 60 m³ za den) – jen varování, zapsat jde. */
+export function neobvyklyVodomer(odecty, datum, stav) {
+  const rada = radaVodomeru((odecty || []).filter((o) => o.datum !== datum));
+  const pred = [...rada].reverse().find((o) => o.datum < datum);
+  if (!pred) return null;
+  const dni = Math.max(1, rozdilDni(pred.datum, datum));
+  const zaDen = (Number(stav) - pred.stav) / dni;
+  const prumery = rada.filter((o) => o.zaDen != null).map((o) => o.zaDen).sort((a, b) => a - b);
+  const obvykle = prumery.length ? prumery[Math.floor(prumery.length / 2)] : null;
+  if (zaDen <= Math.max(60, (obvykle || 0) * 4)) return null;
+  return `To je ${Math.round(zaDen)} m³ za den od ${formatDatum(pred.datum)}${obvykle != null ? ` – obvykle bývá kolem ${Math.round(obvykle)} m³` : ''}. Zkontroluj číslo.`;
+}
+
+/** Spotřeba vody po kalendářních měsících (z odečtů, mezi nimi lineárně) – jen měsíce, které odečty pokrývají celé. */
+export function vodaPoMesicich(odecty) {
+  const rada = radaVodomeru(odecty);
+  if (rada.length < 2) return [];
+  const vysl = [];
+  let mesic = `${rada[0].datum.slice(0, 7)}-01`;
+  while (mesic <= rada[rada.length - 1].datum) {
+    const dalsi = pridejDny(konecMesice(mesic), 1);
+    const a = stavMeridlaKDatu(rada, mesic);
+    const b = stavMeridlaKDatu(rada, dalsi);
+    if (a != null && b != null) vysl.push({ mesic, m3: Math.round((b - a) * 10) / 10 });
+    mesic = dalsi;
+  }
+  return vysl.reverse();
+}
+
+// ---------- Vyúčtování energií (db/041) ----------
+/** Poslední den měsíce, který začíná daným dnem (2026-10-01 → 2026-10-31). */
+export function konecMesice(prvniDen) {
+  const [r, m] = [+prvniDen.slice(0, 4), +prvniDen.slice(5, 7)];
+  const dalsi = m === 12 ? `${r + 1}-01-01` : `${r}-${String(m + 1).padStart(2, '0')}-01`;
+  return pridejDny(dalsi, -1);
+}
+
+/** „říjen 2026“ */
+export function nazevMesice(prvniDen) {
+  return `${MESICE[+prvniDen.slice(5, 7) - 1]} ${prvniDen.slice(0, 4)}`;
+}
+
+/** Motohodiny všech boxů za období (od začátku prvního do konce posledního dne), z odečtů. Bez odečtů null. */
+export function mthZaObdobi(odecty, od, do_) {
+  let soucet = 0;
+  let boxu = 0;
+  for (const rada of radyOdectu(odecty || []).values()) {
+    if (!rada.length || rada[0].datum > od) continue;
+    const a = mthKDatu(rada, od);
+    const b = mthKDatu(rada, pridejDny(do_, 1));
+    if (a == null || b == null || b < a) continue;
+    soucet += b - a;
+    boxu += 1;
+  }
+  return boxu ? Math.round(soucet) : null;
+}
+
+/**
+ * Vyúčtování s kontrolou proti vlastním číslům: voda naměřená vodoměrem za stejný měsíc (rozdíl proti fakturované),
+ * motohodiny boxů za měsíc a z nich spotřeba a náklady na jednu motohodinu (jako dřív v Notionu).
+ */
+export function rozborVyuctovani(v, { vodomer = [], odecty = [] } = {}) {
+  const od = v.obdobi;
+  const do_ = v.obdobi_do || konecMesice(v.obdobi);
+  const rada = radaVodomeru(vodomer);
+  const a = stavMeridlaKDatu(rada, od);
+  const b = stavMeridlaKDatu(rada, pridejDny(do_, 1));
+  const vodaNamereno = a != null && b != null ? Math.round((b - a) * 10) / 10 : null;
+  const mth = mthZaObdobi(odecty, od, do_);
+  const n = (x) => (x == null ? null : Number(x));
+  const elektrinaKc = (n(v.elektrina_kc) || 0) + (n(v.elektrina_sprava_kc) || 0);
+  const vodaKc = (n(v.voda_kc) || 0) + (n(v.voda_sprava_kc) || 0);
+  const naMth = (x) => (mth && x != null ? x / mth : null);
+  return {
+    od, do: do_, nazev: nazevMesice(od),
+    elektrinaKc: v.elektrina_kc == null && v.elektrina_sprava_kc == null ? null : Math.round(elektrinaKc * 100) / 100,
+    vodaKc: v.voda_kc == null && v.voda_sprava_kc == null ? null : Math.round(vodaKc * 100) / 100,
+    cenaKwh: n(v.elektrina_kwh) ? elektrinaKc / n(v.elektrina_kwh) : null,
+    cenaM3: n(v.voda_m3) ? n(v.voda_kc) / n(v.voda_m3) : null,
+    cenaGj: n(v.teplo_gj) ? n(v.teplo_kc) / n(v.teplo_gj) : null,
+    vodaNamereno,
+    vodaRozdil: vodaNamereno != null && n(v.voda_m3) != null ? Math.round((n(v.voda_m3) - vodaNamereno) * 10) / 10 : null,
+    mth,
+    kwhNaMth: naMth(n(v.elektrina_kwh)),
+    litruNaMth: naMth(n(v.voda_m3) == null ? null : n(v.voda_m3) * 1000),
+    kcNaMth: naMth(n(v.zaklad_kc)),
+  };
+}

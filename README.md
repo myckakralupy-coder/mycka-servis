@@ -56,7 +56,13 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   správce chat člověku zapíná a vypíná),
   `040_zapisnik_odchod.sql` (zápisník: připomínka „🚪 Při odchodu z práce“ – po ťuknutí ODCHOD vyskočí v appce ještě
   před zápisem odchodu každému, kdo položku vidí, jednou; komu už vyskočila, drží `odchod_videli` a zapisuje jen
-  `zapisnik_odchod_videno`)
+  `zapisnik_odchod_videno`),
+  `041_chemie_zarizeni_energie.sql` (jen přidává: sklad chemie – pohyby s druhem příjem / výdej / inventura a cenou,
+  funkce `sklad_zapis` se `spocitano` = inventura, stará `sklad_pohyb` zůstává pro starší verze appky; katalog
+  `zarizeni`; vodoměr `meridlo_odecet` (elektroměr zatím ne); `vyuctovani` energií jen pro správce, PDF faktur
+  v soukromém úložišti `doklady`; klíč skriptu Gmailu v `vyuctovani_klic` (jen otisk), `vyuctovani_novy_klic` / `vyuctovani_stav`),
+  `042_vyuctovani_odesilatel.sql` (od koho faktury za energie chodí – adresa pronajímatele jen v databázi, ne v repozitáři;
+  `vyuctovani_odesilatel` přečte / uloží, jen správce)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -71,6 +77,13 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
 - `supabase/functions/zaloha` – noční záloha celé databáze a fotek na Google Disk a na server webu (viz Záloha a obnova).
 - `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
   dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
+- `supabase/functions/vyuctovani` – vyúčtování energií z faktur v PDF: přijme PDF (base64 v JSON) od skriptu Gmailu
+  (klíč `mkv_…`) nebo od správce z appky, přečte text (`npm:unpdf@2.2.3`) a položky (`cteni.js`, testy
+  `test/test_vyuctovani.mjs`), faktury za energie zapíše do `vyuctovani` (podle čísla faktury, znovu = přepíše čísla)
+  a PDF uloží do `doklady/vyuctovani/`; nájem přeskočí (verify_jwt vypnuté, klíč i přihlášení ověřuje sama).
+- `google/vyuctovani.gs.txt` – skript Gmailu (účet myckakralupy@gmail.com) pro vyúčtování: appka ho zkopíruje i s klíčem
+  a adresou, od které faktury chodí (Správa → Nastavení → 🧾 Vyúčtování energií z e-mailu), funkce `nastavit` projde
+  i starší poštu a zapne kontrolu každou hodinu; přečtená vlákna dostanou štítek „Myčka/Vyúčtování“.
 - `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
@@ -271,6 +284,26 @@ odečet nepřepíše a k odečtu přidá fotku obrazovky OPH. Kdyby SERVICE cht�
 (PIN pro SERVICE jde doplnit do `PANEL_ROBOT` jako `pin_servis=…`). Když něco nevyjde, pošle do appky i obrázek
 obrazovky, kterou viděl (jen správce, drží se u posledních 10 běhů). Večerní odečet robota stačí na den odečtu – ráno
 se nikdo nemusí ptát. Na úvodu (Dnes) zapisování motohodin není (Michal 7. 12.), ručně jdou zapsat v Servisu → ⏱️ Motohodiny.
+
+## Sklad chemie, katalog zařízení, voda a energie (Michal 12. 12.)
+
+**🧪 Chemie** (Nákup a sklad → Chemie): chemie je díl s okruhem `chemie`, ve skladu dílů není. Vzít kanystr = ťuknout
+na **−1** u položky. V detailu **+ Přišlo** (s cenou za kus – uloží se k položce), **− Vzal jsem** a **📋 Spočítat**;
+tlačítko **📋 Inventura** projde všechno najednou (zapíše se jen vyplněné, rozdíl proti appce jako pohyb). Appka
+z pohybů spočítá spotřebu za den (stav před 60 dny + co přišlo − stav teď) a na kolik dní zásoba vydrží; po 30 dnech
+bez spočítání připomene inventuru. Doručený nákup chemie se naskladní jako příjem. Pohyby z Notionu (od 1. 7. 2026)
+jsou převzaté s původními daty.
+
+**🔧 Katalog zařízení** (Více → Katalog zařízení): převzatý z Notionu „Zařízení“ – výrobce, model, výrobní číslo,
+parametry, rok a místa (boxy, vysavače, technická místnost). Hledání a filtr podle místa; „ověřit na štítku“ u údajů,
+které nejsou jisté. Upravuje správce (i fotky štítků).
+
+**💧 Voda a energie** (Více → Voda a energie): stav vodoměru zapíše kdokoli z týmu (den jen jednou, oprava = zapsat
+znovu, kontrola proti sousedním odečtům a varování při neobvyklé spotřebě); appka ukáže spotřebu mezi odečty a po
+měsících. Elektroměr zatím ne. **🧾 Vyúčtování** (jen správce): faktury za energie od pronajímatele chodí e-mailem jako
+PDF – skript Gmailu je pošle funkci `vyuctovani`, ta je přečte a zapíše (kWh, m³, GJ, Kč bez DPH, položky, PDF).
+U vyúčtování appka porovná vodu s vodoměrem za stejný měsíc a spočítá kWh, litry a Kč na motohodinu boxů. PDF jde
+nahrát i ručně, vyúčtování jde zapsat a opravit ručně. Faktury 05/2025 a 02/2026 jsou převzaté z Notionu.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

@@ -1,7 +1,7 @@
 // Více: návody, nákup a sklad, kontakty, ředění RIMu a (pro správce) správa.
 import { h } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
-import { zasobaDilu, formatTeplota, formatRozsah, pridejDny, okamzikVPraze } from '../logika.js';
+import { zasobaDilu, formatTeplota, formatRozsah, pridejDny, okamzikVPraze, formatDatum } from '../logika.js';
 import { nactiSud, kratkyRecept } from './rim_sud.js';
 import { kdyDen } from './kalendar.js';
 import { SPRAVA_KLUBU, otevriSpravuKlubu } from './sprava.js';
@@ -11,11 +11,13 @@ import { rezimTady } from '../oznameni.js';
 const litru = (x) => `${String(x).replace('.', ',')} l`;
 
 export async function obrazovkaVice(ctx) {
-  const [nakup, dily, navody, smeny, zadosti, zapisnik] = await Promise.all([
+  const [nakup, dily, navody, smeny, zadosti, zapisnik, zarizeni, vodomer] = await Promise.all([
     ctx.data.nakup().catch(() => []), ctx.data.dily().catch(() => []), ctx.data.navody().catch(() => []),
     ctx.data.smeny(ctx.dnes, pridejDny(ctx.dnes, 14)).catch(() => []),
     ctx.spravce ? ctx.data.zadosti().catch(() => []) : [],
     ctx.nahled ? [] : ctx.data.zapisnik().catch(() => []),
+    ctx.brigada ? [] : ctx.data.zarizeni().catch(() => []),
+    ctx.brigada ? [] : ctx.data.vodomer().catch(() => []),
   ]);
   const otevreneUkoly = zapisnik.filter((z) => z.ukol && !z.hotovo);
   const zmeskane = otevreneUkoly.filter((z) => z.pripomenout && new Date(z.pripomenout) <= new Date()).length;
@@ -23,7 +25,9 @@ export async function obrazovkaVice(ctx) {
     && Date.parse(okamzikVPraze(s.den, String(s.konec).slice(0, 5))) > Date.now())[0];
   const kNakupu = nakup.filter((n) => n.stav === 'k_nakupu');
   const urgentni = kNakupu.filter((n) => n.urgentni).length;
-  const dochazi = dily.filter((d) => ['dochazi', 'doslo'].includes(zasobaDilu(d))).length;
+  const dochazi = dily.filter((d) => d.okruh !== 'chemie' && ['dochazi', 'doslo'].includes(zasobaDilu(d))).length;
+  const dochaziChemie = dily.filter((d) => d.okruh === 'chemie' && ['dochazi', 'doslo'].includes(zasobaDilu(d))).length;
+  const posledniVoda = [...vodomer].sort((a, b) => (a.datum < b.datum ? 1 : -1))[0];
 
   // Ředění RIMu: dnešní kanystr podle stavu sudu, bez kalibrace aspoň řádek tabulky podle předpovědi.
   const rim = h('span', null, 'Kolik nemrzky do kanystru a do sudu');
@@ -45,8 +49,16 @@ export async function obrazovkaVice(ctx) {
     ['#/navody', '📖', 'Návody', `${navody.length} ${navody.length >= 2 && navody.length <= 4 ? 'postupy' : 'postupů'} s fotkami`, 'modra', 'navody'],
     ['#/sklad', '🛒', 'Nákup a sklad',
       [kNakupu.length ? `${kNakupu.length} k nákupu` : 'Nic k nákupu', urgentni ? `${urgentni} urgentní` : null,
-        dochazi ? `${dochazi} ${dochazi === 1 ? 'díl dochází' : 'díly docházejí'}` : null].filter(Boolean).join(' · '),
-      urgentni || dochazi ? 'cervena' : 'oranzova', 'sklad'],
+        dochazi ? `${dochazi} ${dochazi === 1 ? 'díl dochází' : 'díly docházejí'}` : null,
+        dochaziChemie ? `chemie: ${dochaziChemie} dochází` : null].filter(Boolean).join(' · '),
+      urgentni || dochazi || dochaziChemie ? 'cervena' : 'oranzova', 'sklad'],
+    // Katalog zařízení a vodoměr (db/041, Michal 12. 12.)
+    ...(ctx.brigada ? [] : [
+      ['#/zarizeni', '🔧', 'Katalog zařízení', zarizeni.length ? `${zarizeni.length} zařízení – výrobce, model, výrobní čísla` : 'Výrobce, model, výrobní čísla', 'seda', 'servis'],
+      ['#/energie', '💧', 'Voda a energie', posledniVoda
+        ? `Vodoměr ${new Intl.NumberFormat('cs-CZ').format(Number(posledniVoda.stav))} m³ (${formatDatum(posledniVoda.datum)})${ctx.spravce ? ' · vyúčtování' : ''}`
+        : 'Stav vodoměru' + (ctx.spravce ? ' a vyúčtování energií' : ''), 'modra', 'servis'],
+    ]),
     ['#/kontakty', '📇', 'Kontakty', 'Komu volat – i při havárii', 'zelena', 'navody'],
     ['#/rim', '🧪', 'Ředění RIMu', rim, 'fialova', 'rutina'],
   ].filter((x) => x[5] === null || ctx.smi(x[5]));

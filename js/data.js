@@ -10,6 +10,7 @@ import {
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
   zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky, NEDELANO_NEJVIC,
+  stavPoPohybu, kontrolaVodomeru,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -49,7 +50,10 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'odlozitUkon', 'zrusitOdklad',
   'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu', 'intervalKontroly',
   'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit',
-  'ulozNavod', 'smazNavod', 'ulozFotkuNavodu', 'smazFotkyNavodu'];
+  'ulozNavod', 'smazNavod', 'ulozFotkuNavodu', 'smazFotkyNavodu',
+  // Katalog zařízení, vodoměr a vyúčtování energií (db/041)
+  'ulozZarizeni', 'smazZarizeni', 'ulozVodomer', 'smazVodomer', 'ulozVyuctovani', 'smazVyuctovani', 'nahrajVyuctovani', 'vyuctovaniKlic',
+  'vyuctovaniOdesilatel'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -415,9 +419,27 @@ function supabaseData({ url, klic }) {
         ? { ...z, odchod_videli: [...(z.odchod_videli || []), ja()] } : z)),
     dily: (v, fr) => podleId(v, fr, 'ulozDil', null, () => ({ aktivni: true }))
       .map((x) => {
-        const zmena = zFronty(fr, 'skladPohyb').filter((p) => p.args.dil === x.id).reduce((s, p) => s + Number(p.args.zmena || 0), 0);
-        return zmena ? { ...x, skladem: Number(x.skladem || 0) + zmena, vFronte: true } : x;
+        const moje = zFronty(fr, 'skladPohyb').filter((p) => p.args.dil === x.id);
+        if (!moje.length) return x;
+        return { ...x, skladem: moje.reduce((s, p) => stavPoPohybu(s, p.args), Number(x.skladem || 0)), vFronte: true };
       }),
+    // Chemie (db/041): pohyby bez signálu se ukážou hned (přehled spotřeby i inventura)
+    pohybyChemie: (v, fr) => [...zFronty(fr, 'skladPohyb').filter((p) => !v.some((x) => x.id === p.args.pohyb_id)).map((p) => ({
+      id: p.args.pohyb_id, dil_id: p.args.dil, druh: p.args.druh || null, zmena: p.args.zmena ?? 0, stav_po: null, poznamka: p.args.poznamka,
+      zapsal: ja(), zapsano: p.cas, vFronte: true })), ...v].sort(sestupne('zapsano')),
+    zarizeni: (v, fr) => podleId(v, fr, 'ulozZarizeni', null, () => ({ aktivni: true })).filter((z) => z.aktivni !== false
+      && !zFronty(fr, 'smazZarizeni').some((p) => p.args.id === z.id)),
+    vodomer: (v, fr) => {
+      let vysl = [...v];
+      for (const p of fr) {
+        if (p.typ === 'ulozVodomer') {
+          const stary = vysl.find((o) => o.datum === p.args.datum);
+          vysl = [...vysl.filter((o) => o !== stary), { ...(stary || { id: `fronta-${p.id}` }), ...p.args, zapsal: ja(), zapsano: p.cas, vFronte: true }];
+        }
+        if (p.typ === 'smazVodomer') vysl = vysl.filter((o) => o.id !== p.args.id);
+      }
+      return vysl.sort(sestupne('datum'));
+    },
     posypy: (v, fr) => podleId(v, fr, 'zapisPosyp', 'zrusPosyp', () => ({ zapsal: ja() })).sort(sestupne('kdy')),
     dochazka: (v, fr, [kdo, od, do_]) => {
       if (kdo !== 'vse' && kdo !== ja()) return v;
@@ -487,7 +509,13 @@ function supabaseData({ url, klic }) {
     upravOdstavku: ({ id, zmeny }) => sb.update('odstavka', `id=eq.${id}`, zmeny),
     pridejNakup: (n) => sb.insert('nakup', n, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
     zmenNakup: ({ id, zmeny }) => sb.update('nakup', `id=eq.${id}`, zmeny),
-    skladPohyb: ({ dil, zmena, poznamka, pohyb_id }) => sb.rpc('sklad_pohyb', { dil, zmena, poznamka, pohyb_id }),
+    // sklad_zapis (db/041) umí i druh / spočítáno / cenu; starší zápisy ve frontě telefonů je nemají (= jako dřív)
+    skladPohyb: ({ dil, zmena, poznamka, pohyb_id, druh, spocitano, cena }) => sb.rpc('sklad_zapis', {
+      dil, zmena: zmena ?? null, poznamka, pohyb_id, ...(druh ? { druh } : {}), ...(spocitano != null ? { spocitano } : {}), ...(cena != null ? { cena } : {}) }),
+    ulozZarizeni: (z) => sb.insert('zarizeni', z, { upsert: true, naKonfliktu: 'id' }),
+    smazZarizeni: ({ id }) => sb.update('zarizeni', `id=eq.${id}`, { aktivni: false }),
+    ulozVodomer: (o) => sb.insert('meridlo_odecet', o, { upsert: true, naKonfliktu: 'meridlo,datum' }),
+    smazVodomer: ({ id }) => sb.delete('meridlo_odecet', `id=eq.${id}`),
     smazNakup: ({ id }) => sb.delete('nakup', `id=eq.${id}`),
     zrusPosyp: ({ id }) => sb.delete('posyp', `id=eq.${id}`),
     ulozKontakt: (k) => sb.insert('kontakt', k, { upsert: true, naKonfliktu: 'id' }),
@@ -870,7 +898,34 @@ function supabaseData({ url, klic }) {
   d.dily = () => cti('dily', () => sb.select('dil', 'select=*&aktivni=is.true&order=nazev'));
   d.ulozDil = (x) => zapis('ulozDil', { ...x, id: x.id || uuid() });
   d.pohybyDilu = (id) => cti(`pohyby.${id}`, () => sb.select('sklad_pohyb', `select=*&dil_id=eq.${id}&order=zapsano.desc&limit=15`));
-  d.skladPohyb = (dil, zmena, poznamka = null) => zapis('skladPohyb', { dil, zmena, poznamka, pohyb_id: uuid() });
+  // Pohyb na skladě; u chemie s druhem (db/041): { druh: 'prijem' | 'vydej' | 'inventura', spocitano, cena } – inventura nastaví spočítané.
+  d.skladPohyb = (dil, zmena, poznamka = null, { druh = null, spocitano = null, cena = null } = {}) =>
+    zapis('skladPohyb', { dil, zmena: spocitano != null ? null : zmena, poznamka, pohyb_id: uuid(), druh: spocitano != null ? 'inventura' : druh, spocitano, cena });
+  // Pohyby chemie za posledních 180 dní (přehled spotřeby, kdy se naposledy počítalo).
+  d.pohybyChemie = () => cti('pohybyChemie', () => sb.select('sklad_pohyb',
+    `select=id,dil_id,druh,zmena,stav_po,poznamka,zapsal,zapsano,dil!inner(okruh)&dil.okruh=eq.chemie&zapsano=gte.${pridejDny(dnesISO(), -180)}&order=zapsano.desc&limit=5000`));
+
+  // ---------- Katalog zařízení, vodoměr, vyúčtování energií (db/041) ----------
+  d.zarizeni = () => cti('zarizeni', () => sb.select('zarizeni', 'select=*&aktivni=is.true&order=okruh,poradi,nazev'));
+  d.ulozZarizeni = (z) => zapis('ulozZarizeni', { ...z, id: z.id || uuid() });
+  d.smazZarizeni = (id) => zapis('smazZarizeni', { id });
+  d.vodomer = () => cti('vodomer', () => sb.select('meridlo_odecet', 'select=*&meridlo=eq.voda&order=datum.desc&limit=1000'));
+  d.ulozVodomer = async ({ datum, stav, poznamka = null }) => {
+    const chybaStavu = kontrolaVodomeru(await d.vodomer().catch(() => []), datum, stav);
+    if (chybaStavu) throw new ChybaApi(chybaStavu, 400);
+    return zapis('ulozVodomer', { meridlo: 'voda', datum, stav: Number(stav), poznamka: poznamka || null });
+  };
+  d.smazVodomer = (id) => zapis('smazVodomer', { id });
+  d.vyuctovani = () => cti('vyuctovani', () => sb.select('vyuctovani', 'select=*&order=obdobi.desc,cislo.desc&limit=240'));
+  d.ulozVyuctovani = (v) => sb.insert('vyuctovani', { ...v, id: v.id || uuid() }, { upsert: true, naKonfliktu: 'id' });
+  d.smazVyuctovani = (id) => sb.delete('vyuctovani', `id=eq.${id}`);
+  // Faktura v PDF ručně: přečte ji stejná funkce jako faktury z e-mailu (supabase/functions/vyuctovani).
+  d.nahrajVyuctovani = (pdf, nazev) => sb.funkce('vyuctovani', { soubory: [{ nazev, pdf }] });
+  d.urlDokladu = (cesta) => sb.podepsanaUrl('doklady', cesta);
+  d.vyuctovaniStav = () => sb.rpc('vyuctovani_stav', {});
+  d.vyuctovaniKlic = () => sb.rpc('vyuctovani_novy_klic', {});
+  // Od koho faktury chodí (db/042): bez argumentu jen přečte, s adresou uloží.
+  d.vyuctovaniOdesilatel = (novy = null) => sb.rpc('vyuctovani_odesilatel', novy ? { p_novy: novy } : {});
   d.nakup = () => cti('nakup', () => sb.select('nakup',
     `select=*&or=(stav.neq.doruceno,doruceno.gte.${pridejDny(dnesISO(), -60)})&order=zalozeno.desc&limit=300`));
   d.zmenNakup = (id, zmeny) => zapis('zmenNakup', { id, zmeny });
@@ -1157,7 +1212,7 @@ function supabaseData({ url, klic }) {
       d.zaznamy({ limit: LIMIT_KNIHY }), d.zaznamyOd(pridejDny(dnes, -62), dnes),
       d.rutina(dnes), d.rutinaDen(dnes), d.rutinaOd(pridejDny(dnes, -31), dnes), d.rutinaDny(pridejDny(dnes, -62), dnes),
       d.rutinaOdkliky(pridejDny(dnes, -NEDELANO_NEJVIC), pridejDny(dnes, -1)),
-      d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)),
+      d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)), d.pohybyChemie(), d.zarizeni(), d.vodomer(),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
       ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
@@ -1392,6 +1447,30 @@ function ukazkaData(config) {
   st.akce ??= ukazkoveAkce(st.osoby);
   st.zadosti ??= [];
   st.zalohyVyplaty ??= [];
+  // Chemie, katalog zařízení, vodoměr a vyúčtování (db/041) – vymyšlené hodnoty pro ukázku
+  if (!st.ukazka041) {
+    st.ukazka041 = true;
+    const den = (n) => `${pridejDny(dnesISO(), n)}T09:00:00.000Z`;
+    for (const [nazev, skladem, min, spotreba] of [['Aktivní pěna', 14, 7, 1], ['Vosk', 9, 4, 0.5], ['Prášek', 3, 8, 0.4], ['Finisher', 11, 4, 0.3]]) {
+      const id = uuid();
+      st.dily.push({ id, nazev, okruh: 'chemie', jednotka: 'ks', skladem, min_zasoba: min, cena_kc: null, nabidky: [], aktivni: true });
+      st.pohyby.push({ id: uuid(), dil_id: id, druh: 'inventura', zmena: 0, stav_po: Math.round(skladem + spotreba * 20), poznamka: 'Inventura', zapsal: null, zapsano: den(-20) });
+      st.pohyby.push({ id: uuid(), dil_id: id, druh: 'vydej', zmena: -Math.round(spotreba * 20), stav_po: skladem, poznamka: null, zapsal: null, zapsano: den(-2) });
+    }
+    st.zarizeni = [
+      { id: uuid(), nazev: 'Vysokotlaké čerpadlo', okruh: 'vt_voda', vyrobce: 'Ukázka', model: 'VT 15', vyrobni_cislo: null, parametry: '15 l/min, 150 bar', rok: '2019', mista: ['box1'], overit: false, poznamka: null, fotky: [], poradi: 0, aktivni: true },
+      { id: uuid(), nazev: 'Změkčovač vody', okruh: 'uprava_vody', vyrobce: 'Ukázka', model: 'ZM 2', vyrobni_cislo: null, parametry: null, rok: null, mista: ['technicka'], overit: true, poznamka: 'Ověřit model na štítku.', fotky: [], poradi: 0, aktivni: true },
+      { id: uuid(), nazev: 'Vysavač', okruh: 'vysavace', vyrobce: 'Ukázka', model: 'V1', vyrobni_cislo: null, parametry: null, rok: null, mista: ['vys1', 'vys2'], overit: false, poznamka: null, fotky: [], poradi: 0, aktivni: true },
+    ];
+    st.vodomer = [[-45, 8100], [-31, 8310], [-17, 8520], [-3, 8735]].map(([n, stav]) => ({ id: uuid(), meridlo: 'voda', datum: pridejDny(dnesISO(), n), stav, poznamka: null, zapsal: null, zapsano: den(n) }));
+    const minuly = `${pridejDny(`${dnesISO().slice(0, 7)}-01`, -1).slice(0, 7)}-01`;
+    st.vyuctovani = [{ id: uuid(), cislo: 'UKAZKA-1', dodavatel: 'Pronajímatel (ukázka)', obdobi: minuly, obdobi_do: null, elektrina_kwh: 4000, elektrina_kc: 24000,
+      elektrina_sprava_kc: 7000, voda_m3: 420, voda_kc: 5600, voda_sprava_kc: 180, teplo_gj: 10, teplo_kc: 6100, ostatni_kc: null, zaklad_kc: 42880,
+      dph_kc: 9004.8, celkem_kc: 51884.8, k_uhrade_kc: 51885, polozky: [], pdf: null, zdroj: 'rucne', poznamka: 'Vymyšlená faktura pro ukázku.' }];
+  }
+  st.zarizeni ??= [];
+  st.vodomer ??= [];
+  st.vyuctovani ??= [];
   if (!st.zalohy027) {
     for (const u of st.dochazka) {
       if (Number(u.zaloha_kc) > 0) {
@@ -2133,16 +2212,57 @@ function ukazkaData(config) {
   d.dily = async () => st.dily.filter((x) => x.aktivni !== false).sort((a, b) => a.nazev.localeCompare(b.nazev, 'cs'));
   d.ulozDil = async (x) => { jenSpravce(); return upsert('dily', { nabidky: [], jednotka: 'ks', skladem: 0, ...x }); };
   d.pohybyDilu = async (id) => st.pohyby.filter((p) => p.dil_id === id).sort((a, b) => (a.zapsano < b.zapsano ? 1 : -1)).slice(0, 15);
-  d.skladPohyb = async (dilId, zmena, poznamka = null) => {
+  d.skladPohyb = async (dilId, zmena, poznamka = null, { druh = null, spocitano = null, cena = null } = {}) => {
     const x = st.dily.find((y) => y.id === dilId);
     if (!x) chyba('Díl nenalezen.');
-    if (!zmena) chyba('Zadej, kolik kusů.');
-    if (Number(x.skladem) + zmena < 0) chyba(`Na skladě tolik není – je tam ${x.skladem} ${x.jednotka}.`);
-    x.skladem = Math.round((Number(x.skladem) + zmena) * 1000) / 1000;
-    st.pohyby.push({ id: uuid(), dil_id: dilId, zmena, stav_po: x.skladem, poznamka, zapsal: kdo(), zapsano: ted() });
+    if (spocitano != null) {
+      if (Number(spocitano) < 0) chyba('Spočítaný stav nemůže být záporný.');
+      druh = 'inventura';
+    } else {
+      if (!zmena) chyba('Zadej, kolik kusů.');
+      const z = druh === 'prijem' ? Math.abs(zmena) : druh === 'vydej' ? -Math.abs(zmena) : zmena;
+      if (Number(x.skladem) + z < 0) chyba(`Na skladě tolik není – je tam ${x.skladem} ${x.jednotka}.`);
+    }
+    const pred = Number(x.skladem) || 0;
+    x.skladem = stavPoPohybu(pred, { zmena, druh, spocitano });
+    if (druh === 'prijem' && cena != null && Number(cena) >= 0) x.cena_kc = Number(cena);
+    st.pohyby.push({ id: uuid(), dil_id: dilId, druh, zmena: Math.round((x.skladem - pred) * 1000) / 1000, stav_po: x.skladem,
+      poznamka, cena_kc: cena ?? null, zapsal: kdo(), zapsano: ted() });
     ulozit();
     return x;
   };
+  d.pohybyChemie = async () => {
+    const chemie = new Set(st.dily.filter((x) => x.okruh === 'chemie').map((x) => x.id));
+    const od = pridejDny(dnesISO(), -180);
+    return st.pohyby.filter((p) => chemie.has(p.dil_id) && p.zapsano.slice(0, 10) >= od).sort((a, b) => (a.zapsano < b.zapsano ? 1 : -1));
+  };
+
+  // ---------- Katalog zařízení, vodoměr, vyúčtování energií (stejná pravidla jako db/041) ----------
+  const jeClen = () => { if (!['spravce', 'zamestnanec'].includes(d.ja?.role)) chyba(d.ja?.role === 'nahled' ? JEN_CTENI : 'Na tohle nemáš oprávnění.'); };
+  d.zarizeni = async () => (d.ja?.role === 'brigada' ? [] : st.zarizeni.filter((z) => z.aktivni !== false)
+    .sort((a, b) => a.okruh.localeCompare(b.okruh) || (a.poradi || 0) - (b.poradi || 0) || a.nazev.localeCompare(b.nazev, 'cs')));
+  d.ulozZarizeni = async (z) => { jenSpravce(); return upsert('zarizeni', { okruh: 'ostatni', mista: [], fotky: [], overit: false, aktivni: true, poradi: 0, ...z }); };
+  d.smazZarizeni = async (id) => { jenSpravce(); const z = st.zarizeni.find((x) => x.id === id); if (z) z.aktivni = false; ulozit(); };
+  d.vodomer = async () => (d.ja?.role === 'brigada' ? [] : [...st.vodomer].sort((a, b) => (a.datum < b.datum ? 1 : -1)));
+  d.ulozVodomer = async ({ datum, stav, poznamka = null }) => {
+    jeClen();
+    const chybaStavu = kontrolaVodomeru(st.vodomer, datum, stav);
+    if (chybaStavu) chyba(chybaStavu);
+    const stary = st.vodomer.find((o) => o.datum === datum);
+    const novy = { ...(stary || { id: uuid(), meridlo: 'voda' }), datum, stav: Number(stav), poznamka: poznamka || null, zapsal: kdo(), zapsano: ted() };
+    st.vodomer = [...st.vodomer.filter((o) => o !== stary), novy];
+    ulozit();
+    return [novy];
+  };
+  d.smazVodomer = async (id) => { jenSpravce(); st.vodomer = st.vodomer.filter((o) => o.id !== id); ulozit(); };
+  d.vyuctovani = async () => (d.ja?.role === 'spravce' ? [...st.vyuctovani].sort((a, b) => (a.obdobi < b.obdobi ? 1 : -1)) : []);
+  d.ulozVyuctovani = async (v) => { jenSpravce(); return upsert('vyuctovani', { zdroj: 'rucne', polozky: [], ...v }); };
+  d.smazVyuctovani = async (id) => { jenSpravce(); st.vyuctovani = st.vyuctovani.filter((v) => v.id !== id); ulozit(); };
+  d.nahrajVyuctovani = async () => { jenSpravce(); chyba('V ukázce se faktury nečtou – v ostré appce ano.'); };
+  d.urlDokladu = async () => chyba('V ukázce PDF faktur nejsou.');
+  d.vyuctovaniStav = async () => { jenSpravce(); return { klic: false, ukazka: true, pocet: st.vyuctovani.length }; };
+  d.vyuctovaniKlic = async () => { jenSpravce(); chyba('V ukázce se klíč pro e-maily nevytváří.'); };
+  d.vyuctovaniOdesilatel = async () => { jenSpravce(); return null; };
   d.nakup = async () => {
     const hranice = pridejDny(dnesISO(), -60);
     return st.nakup.filter((n) => n.stav !== 'doruceno' || (n.doruceno || n.zalozeno) >= hranice)

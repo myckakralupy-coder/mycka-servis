@@ -1,0 +1,117 @@
+/**
+ * Vyúčtování energií z e-mailu – appka Myčka Kralupy (Michal 12. 12. 2026).
+ *
+ * Skript běží v Google účtu se schránkou, kam chodí faktury od pronajímatele (myckakralupy@gmail.com).
+ * Každou hodinu projde poštu od pronajímatele (adresa OD), PDF z nových e-mailů pošle do appky a vlákno označí štítkem
+ * „Myčka/Vyúčtování“, ať se neposílá znovu. Appka faktury za energie přečte a zapíše (kWh, m³, GJ a Kč);
+ * ostatní faktury (nájem) přeskočí. Poprvé projde i starší poštu – vyúčtování se doplní zpětně.
+ * Fakturu, kterou appka nepřečte, označí štítkem „Myčka/Vyúčtování – nepřečteno“ (zkusit znovu = štítek smazat).
+ *
+ * Nastavení (jednou): vlož celý kód do nového projektu na script.google.com, nahoře vyber funkci „nastavit“
+ * a dej ▶ Spustit. Google se zeptá na povolení (číst Gmail, posílat do appky) – povol ho.
+ * Vypnutí: vyber funkci „vypnout“ a dej Spustit.
+ * KLIC (tajný klíč skriptu), ADRESA (funkce appky) a OD (od koho faktury chodí) vložila appka při kopírování.
+ */
+const KLIC = '__KLIC__';
+const ADRESA = '__ADRESA__';
+const OD = '__OD__';
+const HLEDAT = 'from:' + OD + ' has:attachment filename:pdf';
+const STITEK = 'Myčka/Vyúčtování';
+const STITEK_CHYBA = 'Myčka/Vyúčtování – nepřečteno';
+const DAVKA = 5; // PDF v jednom posílání do appky
+const VERZE = 1;
+
+function nastavit() {
+  overNastaveni();
+  vypnout();
+  ScriptApp.newTrigger('zkontrolovat').timeBased().everyHours(1).create();
+  const v = zkontrolovat();
+  Logger.log('Hotovo. Kontrola pošty je zapnutá každou hodinu. Teď: ' + JSON.stringify(v));
+  return v;
+}
+
+function vypnout() {
+  ScriptApp.getProjectTriggers()
+    .filter(function (t) { return t.getHandlerFunction() === 'zkontrolovat'; })
+    .forEach(function (t) { ScriptApp.deleteTrigger(t); });
+}
+
+function overNastaveni() {
+  if (!/^mkv_[0-9a-f]{64}$/.test(KLIC)) throw new Error('Skript nemá klíč – zkopíruj ho z appky znovu (Správa → Nastavení → Vyúčtování energií).');
+  if (!/^https:\/\/\S+\/functions\/v1\/vyuctovani$/.test(ADRESA)) throw new Error('Skript nemá adresu appky – zkopíruj ho z appky znovu.');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(OD)) throw new Error('Skript neví, od koho faktury chodí – zkopíruj ho z appky znovu.');
+}
+
+function stitek(nazev) {
+  return GmailApp.getUserLabelByName(nazev) || GmailApp.createLabel(nazev);
+}
+
+/** Projde poštu od pronajímatele a nová PDF pošle do appky. Vrací souhrn { vlaken, souboru, zapsano, preskoceno, chyb }. */
+function zkontrolovat() {
+  overNastaveni();
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(5000)) return { ok: false, chyba: 'Kontrola už běží.' };
+  try {
+    const hotovo = stitek(STITEK);
+    const nepovedlo = stitek(STITEK_CHYBA);
+    const souhrn = { ok: true, verze: VERZE, vlaken: 0, souboru: 0, zapsano: 0, preskoceno: 0, chyb: 0 };
+    const vlakna = [];
+    for (let start = 0; ; start += 100) {
+      const cast = GmailApp.search(HLEDAT, start, 100);
+      vlakna.push.apply(vlakna, cast);
+      if (cast.length < 100) break;
+    }
+    const nova = vlakna.filter(function (v) {
+      return !v.getLabels().some(function (l) { const n = l.getName(); return n === STITEK || n === STITEK_CHYBA; });
+    });
+    // nejstarší napřed, ať se vyúčtování doplňují popořadě
+    nova.sort(function (a, b) { return a.getLastMessageDate() - b.getLastMessageDate(); });
+    for (const vlakno of nova) {
+      const soubory = [];
+      for (const zprava of vlakno.getMessages()) {
+        if (zprava.getFrom().toLowerCase().indexOf(OD.toLowerCase()) < 0) continue;
+        for (const priloha of zprava.getAttachments({ includeInlineImages: false })) {
+          const pdf = priloha.getContentType() === 'application/pdf' || /\.pdf$/i.test(priloha.getName());
+          if (!pdf || priloha.getSize() > 10 * 1024 * 1024) continue;
+          soubory.push({
+            nazev: priloha.getName(), pdf: Utilities.base64Encode(priloha.getBytes()),
+            email_id: zprava.getId(), prijato: zprava.getDate().toISOString(),
+          });
+        }
+      }
+      souhrn.vlaken += 1;
+      if (!soubory.length) { vlakno.addLabel(hotovo); continue; }
+      let chybaVlakna = false;
+      for (let i = 0; i < soubory.length; i += DAVKA) {
+        const vysledky = poslat(soubory.slice(i, i + DAVKA)); // při výpadku appky vyhodí chybu → zkusí se příští hodinu
+        for (const v of vysledky) {
+          souhrn.souboru += 1;
+          if (v.stav === 'zapsano' || v.stav === 'aktualizovano') souhrn.zapsano += 1;
+          else if (v.stav === 'preskoceno') souhrn.preskoceno += 1;
+          else { souhrn.chyb += 1; chybaVlakna = true; Logger.log('Nepřečteno: ' + v.nazev + ' – ' + (v.zprava || v.stav)); }
+        }
+      }
+      vlakno.addLabel(chybaVlakna ? nepovedlo : hotovo);
+    }
+    if (souhrn.chyb) souhrn.ok = false;
+    return souhrn;
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+function poslat(soubory) {
+  const r = UrlFetchApp.fetch(ADRESA, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + KLIC },
+    payload: JSON.stringify({ soubory: soubory }),
+  });
+  const kod = r.getResponseCode();
+  let telo = null;
+  try { telo = JSON.parse(r.getContentText()); } catch (e) { telo = null; }
+  if (kod === 401) throw new Error('Appka klíč nepřijala – vytvoř v appce nový a zkopíruj skript znovu.');
+  if (kod !== 200 || !telo || !Array.isArray(telo.vysledky)) {
+    throw new Error('Appka neodpověděla (' + kod + '): ' + ((telo && telo.message) || r.getContentText().slice(0, 200)));
+  }
+  return telo.vysledky;
+}

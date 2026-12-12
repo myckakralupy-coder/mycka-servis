@@ -26,6 +26,9 @@ const STRANKY = [
   ['/kontakty', 'Kontakty', 'telefon servis havárie', (c) => c.smi('navody') && !c.brigada],
   ['/sklad', 'Nákup a sklad', 'nákupní seznam objednat koupit', (c) => c.smi('sklad') && !c.brigada],
   ['/sklad/dily', 'Sklad dílů', 'díly zásoba skladem', (c) => c.smi('sklad') && !c.brigada],
+  ['/sklad/chemie', 'Sklad chemie', 'chemie pěna vosk prášek kanystr inventura spočítat zásoba', (c) => c.smi('sklad') && !c.brigada],
+  ['/zarizeni', 'Katalog zařízení', 'zařízení výrobce model výrobní číslo štítek čerpadlo kotel', (c) => c.smi('servis') && !c.brigada],
+  ['/energie', 'Voda a energie', 'vodoměr odečet voda spotřeba m3 vyúčtování faktura elektřina teplo energie', (c) => c.smi('servis') && !c.brigada],
   ['/rim', 'Ředění RIMu', 'nemrzka kanystr sud refraktometr', (c) => c.smi('rutina') && !c.brigada],
   ['/upozorneni', 'Upozornění a oznámení v telefonu', 'notifikace oznámení závady firmy klub z webu', (c) => !c.nahled && !c.brigada],
   ['/trzby', 'Tržby', 'peníze měsíc', (c) => c.smi('trzby')],
@@ -44,7 +47,7 @@ const nacti = (slib) => Promise.resolve().then(slib).catch(() => []);
 /** Všechno, v čem se hledá, jako položky { skupina, nazev, text, popis, href | akce, stitek }. */
 async function nactiPolozky(ctx) {
   const servis = ctx.smi('servis');
-  const [zaznamy, ukoly, navody, kontakty, dily, nakup, zapisnik] = await Promise.all([
+  const [zaznamy, ukoly, navody, kontakty, dily, nakup, zapisnik, zarizeni] = await Promise.all([
     servis ? nacti(() => ctx.data.zaznamy({ limit: LIMIT_KNIHY })) : [],
     servis ? nacti(() => ctx.data.ukoly({ vsechny: true })) : [],
     ctx.smi('navody') && !ctx.brigada ? nacti(() => ctx.data.navody()) : [],
@@ -52,6 +55,7 @@ async function nactiPolozky(ctx) {
     ctx.smi('sklad') && !ctx.brigada ? nacti(() => ctx.data.dily()) : [],
     ctx.smi('sklad') && !ctx.brigada ? nacti(() => ctx.data.nakup()) : [],
     ctx.nahled ? [] : nacti(() => ctx.data.zapisnik()),
+    servis && !ctx.brigada ? nacti(() => ctx.data.zarizeni()) : [],
   ]);
   const mistaNazvy = (ids) => (ids || []).map((m) => ctx.misto(m)).join(' ');
   const plany = new Map(ctx.zaklad.plany.map((p) => [p.id, p]));
@@ -121,10 +125,19 @@ async function nactiPolozky(ctx) {
     });
   }
   for (const d of dily) {
+    const chemie = d.okruh === 'chemie';
     out.push({
       skupina: 'Sklad a nákup', nazev: d.nazev,
-      text: `${d.poznamka || ''} ${(d.nabidky || []).map((x) => `${x.dodavatel || ''} ${x.kod || ''}`).join(' ')} díl sklad`,
-      popis: `skladem ${d.skladem ?? 0} ${d.jednotka || 'ks'}`, href: `#/sklad/dily?dil=${d.id}`, ikona: '📦',
+      text: `${d.poznamka || ''} ${(d.nabidky || []).map((x) => `${x.dodavatel || ''} ${x.kod || ''}`).join(' ')} ${chemie ? 'chemie' : 'díl'} sklad`,
+      popis: `skladem ${d.skladem ?? 0} ${d.jednotka || 'ks'}`, href: `#/sklad/${chemie ? 'chemie' : 'dily'}?dil=${d.id}`, ikona: chemie ? '🧪' : '📦',
+    });
+  }
+  for (const z of zarizeni) {
+    out.push({
+      skupina: 'Katalog zařízení', nazev: z.nazev,
+      text: [z.vyrobce, z.model, z.vyrobni_cislo, z.parametry, z.poznamka, ...(z.mista || []).map((m) => ctx.misto(m) || m), 'zařízení'].filter(Boolean).join(' '),
+      popis: [[z.vyrobce, z.model].filter(Boolean).join(' '), z.vyrobni_cislo ? `v. č. ${z.vyrobni_cislo}` : null].filter(Boolean).join(' · '),
+      href: `#/zarizeni?id=${z.id}`, ikona: '🔧',
     });
   }
   for (const n of nakup) {
@@ -147,7 +160,7 @@ async function nactiPolozky(ctx) {
 }
 
 const PORADI_SKUPIN = ['Obrazovky', 'Zápisník / upomínky', 'Boxy a vysavače', 'Závady a úkoly', 'Plány servisu', 'Denní rutina', 'Servisní kniha',
-  'Návody', 'Kontakty', 'Sklad a nákup'];
+  'Návody', 'Kontakty', 'Sklad a nákup', 'Katalog zařízení'];
 
 function radekVysledku(x, mistaVDotazu = []) {
   const href = (mistaVDotazu.length && x.hrefPro?.(mistaVDotazu)) || x.href;

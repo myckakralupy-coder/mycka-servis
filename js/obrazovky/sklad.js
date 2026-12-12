@@ -1,9 +1,10 @@
-// Nákup a sklad: nákupní seznam (přidat, objednáno, doručeno → na sklad) a sklad náhradních dílů
-// (kolik je, co dochází, kde koupit). Každý pohyb na skladě i v nákupu podepíše databáze.
+// Nákup a sklad: nákupní seznam (přidat, objednáno, doručeno → na sklad), sklad náhradních dílů
+// (kolik je, co dochází, kde koupit) a chemie (vzal jsem / přišlo / inventura, na kolik dní vydrží – db/041).
+// Každý pohyb na skladě i v nákupu podepíše databáze.
 import { h, panel, potvrd, toast, prazdne, vyber, nahrad } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { OKRUHY_DILU, STAVY_DILU, KRITICNOST, KATEGORIE_NAKUPU } from '../vychozi.js';
-import { cenaDilu, zasobaDilu, doplnitDil, formatKc, formatDatum, formatCas, bezDiakritiky, dnesISO } from '../logika.js';
+import { cenaDilu, zasobaDilu, doplnitDil, formatKc, formatDatum, formatCas, bezDiakritiky, dnesISO, prehledChemie, textZasoby } from '../logika.js';
 
 const cz = (x) => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 }).format(x);
 const okruh = (id) => OKRUHY_DILU.find(([k]) => k === id) || OKRUHY_DILU[OKRUHY_DILU.length - 1];
@@ -20,22 +21,29 @@ function nejlepsiNabidka(d) {
 }
 
 export async function obrazovkaSklad(ctx, zalozka = 'nakup') {
-  const [nakup, dily] = await Promise.all([ctx.data.nakup(), ctx.data.dily()]);
-  const obsah = zalozka === 'dily' ? skladDilu(ctx, dily, nakup) : nakupniSeznam(ctx, nakup, dily);
+  const naChemii = zalozka === 'chemie';
+  const [nakup, vsechny, pohyby] = await Promise.all([ctx.data.nakup(), ctx.data.dily(), naChemii ? ctx.data.pohybyChemie().catch(() => []) : []]);
+  // Chemie má vlastní záložku (Michal 12. 12.), ve skladu dílů není.
+  const chemie = vsechny.filter((d) => d.okruh === 'chemie');
+  const dily = vsechny.filter((d) => d.okruh !== 'chemie');
+  const obsah = zalozka === 'dily' ? skladDilu(ctx, dily, nakup) : naChemii ? skladChemie(ctx, chemie, pohyby, nakup, vsechny) : nakupniSeznam(ctx, nakup, vsechny);
   const kNakupu = nakup.filter((n) => n.stav === 'k_nakupu').length;
-  const dochazi = dily.filter((d) => ['doslo', 'dochazi'].includes(zasobaDilu(d))).length;
+  const dochazi = (x) => x.filter((d) => ['doslo', 'dochazi'].includes(zasobaDilu(d))).length;
   const otevrit = ctx.parametry().get('dil');
-  if (zalozka === 'dily' && otevrit) {
-    const d = dily.find((x) => x.id === otevrit);
-    if (d) setTimeout(() => detailDilu(ctx, d, nakup), 50);
+  if (otevrit && (zalozka === 'dily' || naChemii)) {
+    const d = (naChemii ? chemie : dily).find((x) => x.id === otevrit);
+    if (d) setTimeout(() => (naChemii ? detailChemie(ctx, d, pohyby, nakup) : detailDilu(ctx, d, nakup)), 50);
   }
+  const zalozkaOdkaz = (kam, id, text, pocet, barva = '') => h('a', { href: kam, class: zalozka === id ? 'aktivni' : '' }, text,
+    pocet ? h('span', { class: `pocet ${barva}` }, String(pocet)) : null);
   return h('div', null,
     hlavicka(ctx, 'Nákup a sklad', { zpet: '/vice' }),
     obrazovka(
       pruhUkazky(ctx),
       h('nav', { class: 'zalozky' },
-        h('a', { href: '#/sklad', class: zalozka !== 'dily' ? 'aktivni' : '' }, '🛒 Nákup', kNakupu ? h('span', { class: 'pocet' }, String(kNakupu)) : null),
-        h('a', { href: '#/sklad/dily', class: zalozka === 'dily' ? 'aktivni' : '' }, '📦 Sklad', dochazi ? h('span', { class: 'pocet cerveny' }, String(dochazi)) : null)),
+        zalozkaOdkaz('#/sklad', 'nakup', '🛒 Nákup', kNakupu),
+        zalozkaOdkaz('#/sklad/dily', 'dily', '📦 Díly', dochazi(dily), 'cerveny'),
+        zalozkaOdkaz('#/sklad/chemie', 'chemie', '🧪 Chemie', dochazi(chemie), 'cerveny')),
       obsah));
 }
 
@@ -80,7 +88,7 @@ export async function pridatDoNakupu(ctx, { dily = null, dil = null } = {}) {
   const datalist = h('datalist', { id: 'dily-k-nakupu' }, seznamDilu.map((d) => h('option', { value: d.nazev })));
   const co = h('input', { class: 'vstup', list: 'dily-k-nakupu', value: dil?.nazev || '', placeholder: 'Co koupit…', 'aria-label': 'Co koupit', autocomplete: 'off' });
   const kolik = h('input', { class: 'vstup', value: dil ? `${cz(doplnitDil(dil))} ${dil.jednotka}` : '', placeholder: 'např. 2 ks, 5 l', 'aria-label': 'Kolik' });
-  const kategorie = vyber(KATEGORIE_NAKUPU, { vybrane: ['dil'], jednaJedina: true });
+  const kategorie = vyber(KATEGORIE_NAKUPU, { vybrane: [dil?.okruh === 'chemie' ? 'chemie' : 'dil'], jednaJedina: true });
   const urgentni = h('input', { type: 'checkbox', role: 'switch' });
   const poznamka = h('input', { class: 'vstup', placeholder: 'Poznámka (nepovinné)', 'aria-label': 'Poznámka' });
   const ok = await panel({
@@ -115,7 +123,7 @@ async function detailNakupu(ctx, n, d) {
     podtitulek: [n.kolik, n.urgentni ? '⚡ urgentní' : null, KATEGORIE_NAKUPU.find(([k]) => k === n.kategorie)?.[1]].filter(Boolean).join(' · '),
     obsah: (zavrit) => h('div', null,
       n.poznamka ? h('p', { style: { marginTop: 0 } }, n.poznamka) : null,
-      d ? h('a', { class: 'nakup-dil', href: `#/sklad/dily?dil=${d.id}`, onclick: () => zavrit(null) },
+      d ? h('a', { class: 'nakup-dil', href: `#/sklad/${d.okruh === 'chemie' ? 'chemie' : 'dily'}?dil=${d.id}`, onclick: () => zavrit(null) },
         `📦 Na skladě ${cz(d.skladem)} ${d.jednotka}${d.min_zasoba ? ` (min. ${cz(d.min_zasoba)})` : ''}`) : null,
       nab ? h('div', { class: 'nabidka' },
         h('b', null, nab.dodavatel, nab.preferovana ? ' ⭐' : ''),
@@ -165,7 +173,7 @@ async function naskladnit(ctx, d, navrh, poznamka) {
   });
   const kolik = Number(String(pocet.value).replace(',', '.'));
   if (!ok || !(kolik > 0)) return;
-  await ctx.data.skladPohyb(d.id, kolik, poznamka);
+  await ctx.data.skladPohyb(d.id, kolik, poznamka, { druh: 'prijem' });
   toast(`Na skladě +${cz(kolik)} ${d.jednotka}`);
 }
 
@@ -223,10 +231,8 @@ function skladDilu(ctx, dily, nakup) {
 
 async function detailDilu(ctx, d, nakup) {
   const historie = h('ul', { class: 'pohyby' }, h('li', { class: 'vedlejsi' }, 'Načítám…'));
-  ctx.data.pohybyDilu(d.id).then((p) => nahrad(historie, p.length ? p.map((x) => h('li', null,
-    h('b', { class: x.zmena < 0 ? 'minus' : 'plus' }, `${x.zmena > 0 ? '+' : '−'}${cz(Math.abs(x.zmena))}`),
-    ` ${ctx.jmeno(x.zapsal)} · ${formatDatum(dnesISO(new Date(x.zapsano)))} ${formatCas(x.zapsano)}`,
-    x.poznamka ? h('span', { class: 'vedlejsi' }, ` · ${x.poznamka}`) : null)) : h('li', { class: 'vedlejsi' }, 'Zatím žádný pohyb.'))).catch(() => nahrad(historie));
+  ctx.data.pohybyDilu(d.id).then((p) => nahrad(historie, p.length ? p.map((x) => radekPohybu(ctx, x, d)) : h('li', { class: 'vedlejsi' }, 'Zatím žádný pohyb.')))
+    .catch(() => nahrad(historie));
   const cena = cenaDilu(d);
   const [, ikona, nazevOkruhu] = okruh(d.okruh);
   const udaj = (nazev, hodnota) => (hodnota == null || hodnota === '' ? null : h('div', null, h('dt', null, nazev), h('dd', null, hodnota)));
@@ -285,10 +291,10 @@ async function pohyb(ctx, d, smer) {
   ctx.obnov();
 }
 
-async function upravitDil(ctx, d) {
+async function upravitDil(ctx, d, vychoziOkruh = 'ostatni') {
   const vstup = (klic, typ = 'text', extra = {}) => h('input', { class: 'vstup', type: typ, value: d?.[klic] ?? '', ...extra });
   const nazev = vstup('nazev', 'text', { 'aria-label': 'Název dílu' });
-  const okruhVyber = h('select', { class: 'vstup', 'aria-label': 'Okruh' }, OKRUHY_DILU.map(([id, ik, n]) => h('option', { value: id, selected: (d?.okruh || 'ostatni') === id }, `${ik} ${n}`)));
+  const okruhVyber = h('select', { class: 'vstup', 'aria-label': 'Okruh' }, OKRUHY_DILU.map(([id, ik, n]) => h('option', { value: id, selected: (d?.okruh || vychoziOkruh) === id }, `${ik} ${n}`)));
   const jednotka = vyber([['ks', 'ks'], ['m', 'm'], ['l', 'l'], ['kg', 'kg']], { vybrane: [d?.jednotka || 'ks'], jednaJedina: true });
   const skladem = vstup('skladem', 'number', { inputmode: 'decimal', min: '0', step: 'any', 'aria-label': 'Skladem', disabled: Boolean(d) });
   const min = vstup('min_zasoba', 'number', { inputmode: 'decimal', min: '0', step: 'any', 'aria-label': 'Minimální zásoba' });
@@ -300,10 +306,10 @@ async function upravitDil(ctx, d) {
   const poznamka = h('textarea', { class: 'vstup', 'aria-label': 'Poznámka', value: d?.poznamka || '' });
   const pole = (popis, uzel, napoveda) => h('div', { class: 'pole' }, h('div', { class: 'label' }, popis), uzel, napoveda ? h('div', { class: 'napoveda' }, napoveda) : null);
   const ok = await panel({
-    titulek: d ? 'Upravit díl' : 'Nový díl',
+    titulek: d ? (d.okruh === 'chemie' ? 'Upravit chemii' : 'Upravit díl') : vychoziOkruh === 'chemie' ? 'Nová chemie' : 'Nový díl',
     obsah: (zavrit) => h('div', null,
       pole('Název *', nazev), pole('Okruh', okruhVyber), pole('Jednotka', jednotka.uzel),
-      pole('Skladem', skladem, d ? 'Počet se mění tlačítky „Vzal jsem“ a „Přibylo“, aby byl vidět každý pohyb.' : null),
+      pole('Skladem', skladem, d ? 'Počet se mění tlačítky „Vzal jsem“, „Přibylo“ a inventurou, aby byl vidět každý pohyb.' : null),
       pole('Minimální zásoba', min, 'Pod tímhle počtem díl svítí jako „dochází“.'),
       pole('Cena za jednotku (Kč)', cena), pole('Kritičnost', kriticnost), pole('Stav', stav), pole('Poznámka', poznamka),
       h('button', { class: 'tl plne velke', onclick: () => { if (nazev.value.trim()) zavrit(true); else nazev.classList.add('chyba'); } }, 'Uložit')),
@@ -320,4 +326,182 @@ async function upravitDil(ctx, d) {
     toast('Uloženo');
     ctx.obnov();
   } catch (e) { ctx.chyba(e); }
+}
+
+/** Řádek historie pohybů: +přišlo / −vzal / 📋 spočítáno (s rozdílem), kdo a kdy. */
+function radekPohybu(ctx, x, d) {
+  const zmena = Number(x.zmena) || 0;
+  const kdoKdy = ` ${x.zapsal ? ctx.jmeno(x.zapsal) : 'Notion'} · ${formatDatum(dnesISO(new Date(x.zapsano)))}${x.zapsal ? ` ${formatCas(x.zapsano)}` : ''}`;
+  const hlavni = x.druh === 'inventura'
+    ? h('b', null, `📋 ${x.stav_po != null ? `spočítáno ${cz(x.stav_po)} ${d.jednotka}` : 'spočítáno'}${zmena ? ` (${zmena > 0 ? '+' : '−'}${cz(Math.abs(zmena))})` : ''}`)
+    : h('b', { class: zmena < 0 ? 'minus' : 'plus' }, `${zmena > 0 ? '+' : '−'}${cz(Math.abs(zmena))}`);
+  return h('li', null, hlavni, kdoKdy, x.vFronte ? ' · čeká na signál' : '',
+    x.cena_kc != null ? h('span', { class: 'vedlejsi' }, ` · ${formatKc(x.cena_kc)}/${d.jednotka}`) : null,
+    x.poznamka && !(x.druh === 'inventura' && x.poznamka === 'Inventura') ? h('span', { class: 'vedlejsi' }, ` · ${x.poznamka}`) : null);
+}
+
+// =====================================================================
+// Chemie (Michal 12. 12.: „skladové hospodářství chemie co nejjednodušší funkční“)
+// Vzal jsem (−1 jedním ťuknutím) · Přišlo (s cenou) · Inventura (spočítat všechno najednou).
+// Appka z pohybů spočítá spotřebu za den a na kolik dní zásoba vydrží.
+// =====================================================================
+function skladChemie(ctx, chemie, pohyby, nakup, vsechny) {
+  const prehled = new Map(chemie.map((d) => [d.id, prehledChemie(d, pohyby, ctx.dnes)]));
+  const vNakupu = (d) => nakup.some((n) => n.dil_id === d.id && n.stav !== 'doruceno');
+  const brzy = (d) => {
+    const p = prehled.get(d.id);
+    return ['doslo', 'dochazi'].includes(p.zasoba) || (p.dniZbyva != null && p.dniZbyva <= 7);
+  };
+  const dochazi = chemie.filter(brzy);
+  const kSpocitani = chemie.filter((d) => prehled.get(d.id).spocitat);
+  const posledni = chemie.map((d) => prehled.get(d.id).posledniInventura).filter(Boolean).sort().pop() || null;
+  const pise = !ctx.nahled;
+
+  const radek = (d) => {
+    const p = prehled.get(d.id);
+    const zasoba = p.zasoba;
+    const [barva, text] = ZASOBA[zasoba] || [];
+    const vydrzi = textZasoby(p.dniZbyva);
+    return h('li', { class: 'chemie-radek' },
+      h('button', { class: 'radek radek-tl dil-radek', type: 'button', onclick: () => detailChemie(ctx, d, pohyby, nakup) },
+        h('span', { class: `dil-pocet ${zasoba}` }, h('b', null, cz(d.skladem)), h('small', null, d.jednotka)),
+        h('div', { class: 'hlavni' },
+          h('div', { class: 'nazev' }, d.nazev),
+          h('div', { class: 'vedlejsi' }, [d.min_zasoba ? `min. ${cz(d.min_zasoba)} ${d.jednotka}` : null,
+            p.spotrebaDen ? `${spotrebaText(p.spotrebaDen, d.jednotka)}` : null, vydrzi].filter(Boolean).join(' · ')),
+          h('div', { class: 'stitky' },
+            text ? h('span', { class: `stitek ${barva}` }, text) : null,
+            !text && p.dniZbyva != null && p.dniZbyva <= 7 ? h('span', { class: 'stitek oranzovy' }, 'brzy dojde') : null,
+            vNakupu(d) ? h('span', { class: 'stitek modry' }, 'v nákupu') : null))),
+      pise ? h('button', {
+        class: 'tl svetle chemie-minus', type: 'button', disabled: !(Number(d.skladem) > 0), 'aria-label': `Vzal jsem 1 ${d.jednotka}: ${d.nazev}`,
+        onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          try {
+            const v = await ctx.data.skladPohyb(d.id, 1, null, { druh: 'vydej' });
+            toast(v?.vFronte ? `${d.nazev} −1 · odešle se, až bude signál` : `${d.nazev} −1 · zbývá ${cz(Number(v?.skladem ?? d.skladem - 1))} ${d.jednotka}`);
+            ctx.obnov();
+          } catch (err) { e.currentTarget.disabled = false; ctx.chyba(err); }
+        },
+      }, '−1') : null);
+  };
+
+  return h('div', null,
+    pise && chemie.length ? h('button', { class: `tl velke plne${kSpocitani.length ? ' oranzove' : ''}`, onclick: () => inventuraChemie(ctx, chemie) },
+      '📋 Inventura – spočítat chemii') : null,
+    chemie.length ? h('p', { class: 'sklad-souhrn' }, posledni ? `Naposledy spočítáno ${formatDatum(posledni, true)}` : 'Chemie se v appce ještě nepočítala',
+      kSpocitani.length && posledni ? ` · ${kSpocitani.length === chemie.length ? 'je čas spočítat znovu' : `${kSpocitani.length} ${kSpocitani.length < 5 ? 'položky' : 'položek'} spočítat`}` : '') : null,
+    dochazi.length ? h('section', { class: 'karta dochazi' },
+      h('h2', null, '⚠️ Dochází', h('span', { class: 'stitek cerveny' }, String(dochazi.length))),
+      h('ul', { class: 'seznam' }, dochazi.map((d) => h('li', { class: 'radek' },
+        h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, d.nazev),
+          h('div', { class: 'vedlejsi' }, [`skladem ${cz(d.skladem)} ${d.jednotka}`, d.min_zasoba ? `minimum ${cz(d.min_zasoba)} ${d.jednotka}` : null,
+            textZasoby(prehled.get(d.id).dniZbyva)].filter(Boolean).join(', '))),
+        vNakupu(d) ? h('span', { class: 'stitek modry' }, 'v nákupu ✓')
+          : pise ? h('button', { class: 'tl svetle', onclick: () => pridatDoNakupu(ctx, { dily: vsechny, dil: d }) }, '🛒 Do nákupu') : null)))) : null,
+    chemie.length ? h('section', { class: 'karta' },
+      h('h2', null, '🧪 Chemie', h('span', { class: 'pocet' }, String(chemie.length))),
+      pise ? h('p', { class: 'napoveda', style: { marginTop: 0 } }, 'Bereš kanystr? Ťukni na −1. Přišla dodávka nebo něco nesedí? Otevři položku.') : null,
+      h('ul', { class: 'seznam' }, chemie.map(radek))) : prazdne('🧪', 'Chemie zatím není zapsaná.'),
+    ctx.spravce ? h('button', { class: 'tl svetle plne', onclick: () => upravitDil(ctx, null, 'chemie') }, '+ Nová chemie') : null);
+}
+
+/** „1 ks za den“, „1 ks za 3 dny“, „2,5 ks za den“ – spotřeba čitelně. */
+function spotrebaText(zaDen, jednotka) {
+  const dni = Math.round(1 / zaDen);
+  if (dni < 2) return `${cz(Math.round(zaDen * 10) / 10)} ${jednotka} za den`;
+  return `1 ${jednotka} za ${dni} ${dni < 5 ? 'dny' : 'dní'}`;
+}
+
+async function detailChemie(ctx, d, pohyby, nakup) {
+  const p = prehledChemie(d, pohyby, ctx.dnes);
+  const historie = h('ul', { class: 'pohyby' }, h('li', { class: 'vedlejsi' }, 'Načítám…'));
+  ctx.data.pohybyDilu(d.id).then((x) => nahrad(historie, x.length ? x.map((y) => radekPohybu(ctx, y, d)) : h('li', { class: 'vedlejsi' }, 'Zatím žádný pohyb.')))
+    .catch(() => nahrad(historie));
+  const cena = cenaDilu(d);
+  const udaj = (nazev, hodnota) => (hodnota == null || hodnota === '' ? null : h('div', null, h('dt', null, nazev), h('dd', null, hodnota)));
+  const vNakupu = nakup.some((n) => n.dil_id === d.id && n.stav !== 'doruceno');
+  const pise = !ctx.nahled;
+  const akce = await panel({
+    titulek: `🧪 ${d.nazev}`,
+    podtitulek: d.min_zasoba ? `minimum ${cz(d.min_zasoba)} ${d.jednotka}` : 'Chemie',
+    obsah: (zavrit) => h('div', { class: 'dil-detail' },
+      h('div', { class: `dil-stav ${p.zasoba}` },
+        h('div', null, h('b', null, `${cz(d.skladem)} ${d.jednotka}`), h('span', null, 'skladem')),
+        pise ? h('div', { class: 'tlacitka' },
+          h('button', { class: 'tl svetle', disabled: !(Number(d.skladem) > 0), onclick: () => zavrit('vydej') }, '− Vzal jsem'),
+          h('button', { class: 'tl svetle', onclick: () => zavrit('prijem') }, '+ Přišlo'),
+          h('button', { class: 'tl svetle', onclick: () => zavrit('spocitat') }, '📋 Spočítat')) : null),
+      h('dl', { class: 'udaje' },
+        udaj('Spotřeba', p.spotrebaDen ? `${spotrebaText(p.spotrebaDen, d.jednotka)} (posledních 60 dní)` : 'zatím nevím – zapisuj, co bereš'),
+        udaj('Vydrží', textZasoby(p.dniZbyva)),
+        udaj('Naposledy spočítáno', p.posledniInventura ? formatDatum(p.posledniInventura, true) : 'zatím ne'),
+        udaj('Cena', cena != null ? `${formatKc(cena)} / ${d.jednotka}` : null),
+        udaj('Hodnota na skladě', cena != null ? formatKc(cena * (Number(d.skladem) || 0)) : null)),
+      d.poznamka ? h('p', { class: 'poznamka-dilu' }, d.poznamka) : null,
+      h('h3', null, 'Pohyby'),
+      historie,
+      h('div', { class: 'mezera' }),
+      h('div', { class: 'tlacitka' },
+        vNakupu ? h('span', { class: 'stitek modry' }, '🛒 už je v nákupu') : pise ? h('button', { class: 'tl plne', onclick: () => zavrit('nakup') }, '🛒 Do nákupu') : null,
+        ctx.spravce ? h('button', { class: 'tl svetle', onclick: () => zavrit('upravit') }, 'Upravit') : null)),
+  });
+  try {
+    if (akce === 'vydej' || akce === 'prijem') await pohybChemie(ctx, d, akce);
+    if (akce === 'spocitat') await inventuraChemie(ctx, [d]);
+    if (akce === 'nakup') await pridatDoNakupu(ctx, { dil: d });
+    if (akce === 'upravit') await upravitDil(ctx, d);
+  } catch (e) { ctx.chyba(e); }
+}
+
+async function pohybChemie(ctx, d, druh) {
+  const prijem = druh === 'prijem';
+  const pocet = h('input', { class: 'vstup velky', type: 'number', inputmode: 'decimal', min: '0', step: 'any', value: prijem ? '' : '1', 'aria-label': 'Kolik' });
+  const cena = h('input', { class: 'vstup', type: 'number', inputmode: 'decimal', min: '0', step: 'any', placeholder: d.cena_kc != null ? `minule ${cz(d.cena_kc)} Kč` : 'nepovinné', 'aria-label': 'Cena za kus v Kč' });
+  const poznamka = h('input', { class: 'vstup', placeholder: prijem ? 'Odkud (např. dodávka Mafra)' : 'Poznámka (nepovinné)', 'aria-label': 'Poznámka' });
+  const ok = await panel({
+    titulek: prijem ? `+ Přišlo: ${d.nazev}` : `− Vzal jsem: ${d.nazev}`,
+    podtitulek: `Teď skladem ${cz(d.skladem)} ${d.jednotka}`,
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, `Kolik (${d.jednotka})`), pocet),
+      prijem ? h('div', { class: 'pole' }, h('div', { class: 'label' }, `Cena za 1 ${d.jednotka} bez DPH (Kč)`), cena) : null,
+      h('div', { class: 'pole' }, poznamka),
+      h('button', { class: `tl velke plne ${prijem ? 'zelene' : ''}`, onclick: () => zavrit(true) }, 'Zapsat')),
+  });
+  const kolik = Number(String(pocet.value).replace(',', '.'));
+  if (!ok || !(kolik > 0)) return;
+  const kc = cena.value === '' ? null : Number(String(cena.value).replace(',', '.'));
+  const v = await ctx.data.skladPohyb(d.id, kolik, poznamka.value.trim() || null, { druh, cena: prijem && kc >= 0 ? kc : null });
+  toast(v?.vFronte ? 'Zapsáno – odešle se, až bude signál.' : `${d.nazev} ${prijem ? '+' : '−'}${cz(kolik)} ${d.jednotka}`);
+  ctx.obnov();
+}
+
+/** Inventura: napiš, kolik čeho je. Zapíše se jen to, co je vyplněné; rozdíl proti appce se uloží jako pohyb. */
+async function inventuraChemie(ctx, chemie) {
+  const pole = chemie.map((d) => [d, h('input', {
+    class: 'vstup', type: 'number', inputmode: 'decimal', min: '0', step: 'any', placeholder: `appka: ${cz(d.skladem)}`,
+    'aria-label': `${d.nazev} – kolik je na skladě (${d.jednotka})`,
+  })]);
+  const ok = await panel({
+    titulek: chemie.length === 1 ? `📋 Spočítat: ${chemie[0].nazev}` : '📋 Inventura chemie',
+    podtitulek: chemie.length === 1 ? `Kolik je teď na skladě? (${chemie[0].jednotka})` : 'Spočítej, kolik čeho je, a napiš to. Co nevyplníš, zůstane, jak je.',
+    obsah: (zavrit) => h('div', null,
+      h('div', { class: 'inventura' }, pole.map(([d, vstup]) => h('label', { class: 'inventura-radek' },
+        h('span', { class: 'nazev' }, d.nazev), vstup, h('span', { class: 'jednotka' }, d.jednotka)))),
+      h('button', { class: 'tl plne velke', style: { marginTop: '12px' }, onclick: () => zavrit(true) }, 'Uložit spočítané')),
+  });
+  if (!ok) return;
+  const vyplnene = pole.filter(([, v]) => v.value !== '' && Number(String(v.value).replace(',', '.')) >= 0);
+  if (!vyplnene.length) { toast('Nic nevyplněno – nic se nezměnilo.'); return; }
+  let rozdilu = 0;
+  let vFronte = false;
+  for (const [d, v] of vyplnene) {
+    const spocitano = Number(String(v.value).replace(',', '.'));
+    if (spocitano !== Number(d.skladem)) rozdilu += 1;
+    const r = await ctx.data.skladPohyb(d.id, null, 'Inventura', { spocitano });
+    vFronte ||= Boolean(r?.vFronte);
+  }
+  toast(`Spočítáno: ${vyplnene.length} ${vyplnene.length === 1 ? 'položka' : vyplnene.length < 5 ? 'položky' : 'položek'}`
+    + (rozdilu ? ` · opraveno ${rozdilu}` : ' · vše sedí') + (vFronte ? ' · odešle se, až bude signál' : ''));
+  ctx.obnov();
 }

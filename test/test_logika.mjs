@@ -996,5 +996,69 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('úklid', uklidOdklady({ a: t - 2 * 86400e3, b: t }, t), { b: t });
 }
 
+// ---------- Sklad chemie, vodoměr, vyúčtování energií (Michal 12. 12.) ----------
+{
+  const { prehledChemie, textZasoby, radaVodomeru, stavMeridlaKDatu, kontrolaVodomeru, neobvyklyVodomer, konecMesice, nazevMesice, mthZaObdobi, rozborVyuctovani } = await import('../js/logika.js');
+  const pena = { id: 'p', skladem: 46, min_zasoba: 7, jednotka: 'ks' };
+  const pohyby = [
+    { dil_id: 'p', zmena: 4, stav_po: 4, druh: 'inventura', zapsano: '2026-07-01T10:00:00Z' },
+    { dil_id: 'p', zmena: 48, stav_po: 52, druh: 'prijem', zapsano: '2026-07-02T10:00:00Z' },
+    { dil_id: 'p', zmena: -1, stav_po: 51, druh: 'vydej', zapsano: '2026-07-03T10:00:00Z' },
+    { dil_id: 'p', zmena: -5, stav_po: 46, druh: 'inventura', zapsano: '2026-07-20T10:00:00Z' },
+    { dil_id: 'jina', zmena: -10, stav_po: 0, druh: 'vydej', zapsano: '2026-07-05T10:00:00Z' },
+  ];
+  let p = prehledChemie(pena, pohyby, '2026-07-31');
+  over('chemie: spotřeba z výdejů i rozdílu inventury, příjem ne', [p.spotrebaDen, p.dniZbyva, p.posledniInventura, p.spocitat, p.zasoba], [0.2, 230, '2026-07-20', false, 'ok']);
+  p = prehledChemie(pena, pohyby, '2026-12-12');
+  over('chemie: bez pohybu 60 dní spotřebu neznáme, chce spočítat', [p.spotrebaDen, p.dniZbyva, p.spocitat], [null, null, true]);
+  p = prehledChemie(pena, pohyby.slice(0, 2), '2026-07-04');
+  over('chemie: pár dní od začátku spotřebu neukáže', [p.spotrebaDen, p.spocitat], [null, false]);
+  p = prehledChemie({ id: 'x', skladem: 0, min_zasoba: 2 }, [], '2026-12-12');
+  over('chemie bez pohybů', [p.spotrebaDen, p.posledniInventura, p.spocitat, p.zasoba], [null, null, true, 'doslo']);
+  p = prehledChemie({ id: 'p', skladem: 20, min_zasoba: 4 }, [
+    { dil_id: 'p', zmena: 30, stav_po: 30, druh: 'inventura', zapsano: '2026-09-01T08:00:00Z' },
+    { dil_id: 'p', zmena: -1, stav_po: 29, druh: 'vydej', zapsano: '2026-10-20T08:00:00Z' },
+    { dil_id: 'p', zmena: 10, stav_po: 39, druh: 'prijem', zapsano: '2026-11-01T08:00:00Z' },
+    { dil_id: 'p', zmena: -19, stav_po: 20, druh: 'inventura', zapsano: '2026-12-01T08:00:00Z' },
+  ], '2026-12-12');
+  over('chemie: stav před 60 dny + příjmy − stav teď', [Math.round(p.spotrebaDen * 1000) / 1000, p.dniZbyva], [0.333, 60]);
+  p = prehledChemie({ id: 'p', skladem: 3 }, [{ dil_id: 'p', zmena: 5, stav_po: 5, druh: null, zapsano: '2026-11-01T08:00:00Z' }, { dil_id: 'p', zmena: -2, stav_po: 3, druh: null, zapsano: '2026-11-20T08:00:00Z' }], '2026-12-12');
+  over('chemie: starší pohyby bez druhu (kladný = příjem)', Math.round(p.spotrebaDen * 1000) / 1000, Math.round(2 / 41 * 1000) / 1000);
+  const { stavPoPohybu } = await import('../js/logika.js');
+  over('stav po pohybu', [stavPoPohybu(5, { spocitano: 3 }), stavPoPohybu(5, { spocitano: '0' }), stavPoPohybu(5, { zmena: -2, druh: 'prijem' }), stavPoPohybu(5, { zmena: 2, druh: 'vydej' }), stavPoPohybu(5, { zmena: -2 }), stavPoPohybu('1.5', { zmena: 0.25 }), stavPoPohybu(1, { zmena: 3, druh: 'vydej' })], [3, 0, 7, 3, 3, 1.75, 0]);
+  over('text zásoby', [textZasoby(null), textZasoby(0), textZasoby(1), textZasoby(12), textZasoby(200)], [null, 'dochází dnes', 'na 1 den', 'na 12 dní', 'na víc než 3 měsíce']);
+
+  const vodomer = [{ datum: '2026-07-31', stav: '8381' }, { datum: '2026-07-28', stav: 8336 }, { datum: '2026-08-14', stav: 8585 }];
+  const r = radaVodomeru(vodomer);
+  over('vodoměr: seřazené a spotřeba mezi odečty', r.map((o) => [o.datum, o.stav, o.spotreba, o.dni]), [['2026-07-28', 8336, null, null], ['2026-07-31', 8381, 45, 3], ['2026-08-14', 8585, 204, 14]]);
+  over('vodoměr: m³ za den', Math.round(r[2].zaDen * 100) / 100, 14.57);
+  over('stav k datu: přesně, mezi odečty, mimo nic', [stavMeridlaKDatu(r, '2026-07-31'), stavMeridlaKDatu(r, '2026-08-07'), stavMeridlaKDatu(r, '2026-07-01'), stavMeridlaKDatu(r, '2026-09-01')], [8381, 8483, null, null]);
+  over('kontrola vodoměru', [kontrolaVodomeru(vodomer, '2026-08-20', 8500), kontrolaVodomeru(vodomer, '2026-07-30', 8400), kontrolaVodomeru(vodomer, '2026-08-20', 8600), kontrolaVodomeru(vodomer, '2026-08-14', 8590), kontrolaVodomeru(vodomer, '2026-08-20', null)],
+    ['Je to míň než 14. 8. (8\u00a0585 m³). Zkontroluj číslo.', 'Je to víc než 31. 7. (8\u00a0381 m³). Zkontroluj číslo.', null, null, 'Zadej stav vodoměru.']);
+  over('neobvyklá spotřeba vody', [neobvyklyVodomer(vodomer, '2026-08-15', 8600), neobvyklyVodomer(vodomer, '2026-08-15', 8700)], [null, 'To je 115 m³ za den od 14. 8. – obvykle bývá kolem 15 m³. Zkontroluj číslo.']);
+
+  const { vodaPoMesicich } = await import('../js/logika.js');
+  over('neobvyklá spotřeba podle obvyklé', neobvyklyVodomer([{ datum: '2026-01-01', stav: 0 }, { datum: '2026-01-11', stav: 300 }], '2026-01-12', 400), null);
+  over('neobvyklá spotřeba bez historie: jen nad 60 m³', [neobvyklyVodomer([{ datum: '2026-01-01', stav: 0 }], '2026-01-02', 61), neobvyklyVodomer([], '2026-01-02', 61)],
+    ['To je 61 m³ za den od 1. 1.. Zkontroluj číslo.', null]);
+  over('voda po měsících: jen celé pokryté měsíce, nejnovější první', vodaPoMesicich([{ datum: '2026-07-28', stav: 8336 }, { datum: '2026-09-15', stav: 8800 }, { datum: '2026-11-01', stav: 9400 }]),
+    [{ mesic: '2026-10-01', m3: 395.7 }, { mesic: '2026-09-01', m3: 336.8 }, { mesic: '2026-08-01', m3: 293.6 }]);
+  over('voda po měsících: málo odečtů', vodaPoMesicich([{ datum: '2026-07-28', stav: 8336 }]), []);
+  over('konec a název měsíce', [konecMesice('2026-02-01'), konecMesice('2026-12-01'), nazevMesice('2026-10-01')], ['2026-02-28', '2026-12-31', 'říjen 2026']);
+  const odecty = [
+    { misto_id: 'box1', datum: '2026-09-25', mth: 1000 }, { misto_id: 'box1', datum: '2026-11-04', mth: 1400 },
+    { misto_id: 'box2', datum: '2026-10-01', mth: 500 }, { misto_id: 'box2', datum: '2026-11-01', mth: 562 },
+    { misto_id: 'box3', datum: '2026-10-15', mth: 10 }, { misto_id: 'box3', datum: '2026-11-15', mth: 50 },
+  ];
+  over('motohodiny boxů za měsíc (box s odečty až uprostřed měsíce se nepočítá)', mthZaObdobi(odecty, '2026-10-01', '2026-10-31'), 310 + 62);
+  const v = { obdobi: '2026-08-01', elektrina_kwh: 4000, elektrina_kc: 24000, elektrina_sprava_kc: 7000, voda_m3: 300, voda_kc: 4000, voda_sprava_kc: 180, teplo_gj: 10, teplo_kc: 6100, zaklad_kc: 41280 };
+  const vod = [{ datum: '2026-07-31', stav: 8381 }, { datum: '2026-08-14', stav: 8585 }, { datum: '2026-09-01', stav: 8700 }];
+  const ro = rozborVyuctovani(v, { vodomer: vod, odecty: [{ misto_id: 'box1', datum: '2026-07-20', mth: 100 }, { misto_id: 'box1', datum: '2026-09-10', mth: 616 }] });
+  over('rozbor vyúčtování', [ro.nazev, ro.do, ro.elektrinaKc, ro.vodaKc, ro.cenaKwh, Math.round(ro.cenaM3 * 100) / 100, ro.cenaGj, ro.vodaNamereno, ro.vodaRozdil, ro.mth, ro.kwhNaMth, ro.litruNaMth, Math.round(ro.kcNaMth * 100) / 100],
+    ['srpen 2026', '2026-08-31', 31000, 4180, 7.75, 13.33, 610, 304.4, -4.4, 308, 4000 / 308, 300000 / 308, 134.03]);
+  const prazdne = rozborVyuctovani({ obdobi: '2025-05-01', voda_m3: 403 });
+  over('rozbor bez odečtů a bez elektřiny', [prazdne.elektrinaKc, prazdne.vodaNamereno, prazdne.vodaRozdil, prazdne.mth, prazdne.kcNaMth], [null, null, null, null, null]);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

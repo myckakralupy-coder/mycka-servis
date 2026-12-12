@@ -184,6 +184,7 @@ export const OKRUHY_DILU = [
   ['platby', '🪙', 'Mincovník a platby'],
   ['elektro', '🔌', 'Elektronika a senzory'],
   ['ostatni', '📦', 'Ostatní'],
+  ['chemie', '🧪', 'Chemie'],   // vlastní záložka ve skladu (db/041)
 ];
 export const STAVY_DILU = { novy: 'nový', repasovany: 'repasovaný', pouzity: 'použitý', nekompletni: 'nekompletní', nefunkcni: 'nefunkční', k_prodeji: 'k prodeji' };
 export const KRITICNOST = { kriticky: 'kritický – stojí provoz', stredni: 'střední', nizka: 'nízká' };
@@ -198,4 +199,20 @@ export const KATEGORIE_NAVODU = [
   ['cerpadla', '⚙️', 'Čerpadla a ventily'],
   ['platby', '🪙', 'Totem a platby'],
   ['ostatni', '📖', 'Ostatní'],
+];
+
+// Katalog zařízení (db/041, z Notionu „Zařízení“): okruhy a místa, kde zařízení je.
+export const OKRUHY_ZARIZENI = [
+  ['vt_voda', '💦', 'Vysokotlaká voda'],
+  ['uprava_vody', '💧', 'Úprava vody'],
+  ['vytapeni', '🔥', 'Vytápění'],
+  ['vysavace', '🌀', 'Vysavače'],
+  ['chemie', '🧪', 'Chemie'],
+  ['platby', '🪙', 'Platby'],
+  ['elektro', '🔌', 'Elektro'],
+  ['ostatni', '📦', 'Ostatní'],
+];
+export const MISTA_ZARIZENI = [
+  ['box1', 'Box 1'], ['box2', 'Box 2'], ['box3', 'Box 3'], ['box4', 'Box 4'], ['box5', 'Box 5'],
+  ['vys1', 'Vysavač 1'], ['vys2', 'Vysavač 2'], ['vys3', 'Vysavač 3'], ['vys4', 'Vysavač 4'], ['technicka', 'Technická místnost'],
 ];

@@ -708,6 +708,102 @@ function kartaTokenuRobota(ctx) {
 }
 
 
+// Vyúčtování energií z e-mailu (db/041, Michal 12. 12.): skript Gmailu posílá PDF faktur od pronajímatele do funkce
+// vyuctovani, ta je přečte a zapíše (Voda a energie → Vyúčtování). Klíč skriptu se ukáže jen při vytvoření – rovnou
+// se vloží do kódu skriptu, který se zkopíruje.
+const ADRESA_VYUCTOVANI = ADRESA_BOTA.replace(/panel-bot$/, 'vyuctovani');
+function kartaVyuctovani(ctx) {
+  const stav = h('div', { class: 'web-stav' }, '⏳ Zjišťuji stav…');
+  const tlacitko = h('button', { class: 'tl zelene plne', type: 'button' }, '🔑 Nastavit čtení e-mailů');
+  const casText = (ts) => (ts ? `${formatDatum(dnesISO(new Date(ts)))} v ${formatCas(ts)}` : '');
+  let maKlic = false;
+  const ukazStav = async () => {
+    try {
+      const s = await ctx.data.vyuctovaniStav();
+      maKlic = Boolean(s?.klic);
+      tlacitko.textContent = maKlic ? '🔑 Nový klíč a kód skriptu' : '🔑 Nastavit čtení e-mailů';
+      const casti = [];
+      if (s?.ukazka) casti.push('V ukázce se e-maily nečtou.');
+      else if (!maKlic) casti.push('⚠️ Ještě není nastavené – faktury z e-mailu se samy nezapisují.');
+      else {
+        casti.push(`✅ Klíč vytvořen ${casText(s.vytvoreno)}.`);
+        casti.push(s.naposledy ? `Skript naposledy poslal ${casText(s.naposledy)}.` : 'Skript zatím nic neposlal – spustil jsi v něm funkci „nastavit“?');
+      }
+      if (s?.pocet) casti.push(`Vyúčtování v appce: ${s.pocet}${s.posledni_obdobi ? `, poslední za ${MESICE_VYUCTOVANI[Number(s.posledni_obdobi.slice(5, 7)) - 1]} ${s.posledni_obdobi.slice(0, 4)}` : ''}.`);
+      stav.className = `web-stav pruh ${!s?.ukazka && !maKlic ? 'varovani' : 'info'}`;
+      stav.textContent = casti.join(' ');
+    } catch {
+      stav.className = 'web-stav pruh varovani';
+      stav.textContent = 'Stav teď nejde zjistit (možná chybí signál).';
+    }
+  };
+  tlacitko.onclick = async () => {
+    if (maKlic && !await potvrd('Vytvořit nový klíč?', 'Starý klíč přestane platit – do Apps Scriptu pak vložíš nový kód.', { ano: 'Vytvořit' })) return;
+    tlacitko.disabled = true;
+    try {
+      const klic = await ctx.data.vyuctovaniKlic();
+      await ukazSkriptVyuctovani(ctx, klic);
+      ukazStav();
+    } catch (e) { ctx.chyba(e); }
+    tlacitko.disabled = false;
+  };
+  ukazStav();
+  return h('section', { class: 'karta' },
+    h('h2', null, '🧾 Vyúčtování energií z e-mailu'),
+    h('p', { class: 'popis', style: { marginBottom: '12px' } },
+      'Skript v Gmailu myčky každou hodinu najde nové faktury od pronajímatele (PDF) a pošle je do appky. Appka faktury za '
+      + 'elektřinu, vodu a teplo přečte a zapíše (Více → Voda a energie → Vyúčtování), nájem přeskočí. Poprvé doplní i starší faktury.'),
+    stav,
+    h('div', { style: { marginTop: '10px' } }, tlacitko));
+}
+const MESICE_VYUCTOVANI = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
+
+async function ukazSkriptVyuctovani(ctx, klic) {
+  const zprava = h('div', { class: 'popis', 'aria-live': 'polite' });
+  // Od koho faktury chodí: adresa pronajímatele je jen v databázi (db/042), do veřejného kódu appky nepatří.
+  const ulozeny = await ctx.data.vyuctovaniOdesilatel().catch(() => null);
+  const od = h('input', {
+    class: 'vstup', type: 'email', inputmode: 'email', autocomplete: 'off', autocapitalize: 'off', spellcheck: false,
+    value: ulozeny || '', placeholder: 'faktury@pronajimatel.cz', 'aria-label': 'Od koho chodí faktury za energie',
+  });
+  const kopirovat = async () => {
+    try {
+      const adresa = od.value.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(adresa)) { od.classList.add('chyba'); throw new Error('napiš, z jaké adresy faktury chodí'); }
+      if (adresa !== ulozeny) await ctx.data.vyuctovaniOdesilatel(adresa);
+      const r = await fetch('google/vyuctovani.gs.txt', { cache: 'no-store' });
+      const sablona = r.ok ? await r.text() : '';
+      if (!sablona.includes("const KLIC = '__KLIC__';") || !sablona.includes("const ADRESA = '__ADRESA__';") || !sablona.includes("const OD = '__OD__';")
+        || !sablona.includes('function zkontrolovat')) {
+        throw new Error('soubor se skriptem chybí (signál?)');
+      }
+      const kod = sablona.replace("'__KLIC__'", () => `'${klic}'`).replace("'__ADRESA__'", () => `'${ADRESA_VYUCTOVANI}'`).replace("'__OD__'", () => `'${adresa}'`);
+      try {
+        await navigator.clipboard.writeText(kod);
+        nahrad(zprava, '✓ Kód i s klíčem je ve schránce. Vlož ho do Apps Scriptu.');
+      } catch {
+        nahrad(zprava, 'Zkopíruj kód ručně:',
+          h('textarea', { class: 'vstup', readonly: true, style: { minHeight: '160px', fontFamily: 'monospace', fontSize: '.75rem' }, value: kod }));
+      }
+    } catch (e) { nahrad(zprava, h('span', { class: 'chyba-text' }, `Kód se nepodařilo připravit: ${e.message}`)); }
+  };
+  return panel({
+    titulek: '🧾 Čtení faktur z e-mailu',
+    podtitulek: 'Klíč je už v kódu skriptu. Appka ho znovu neukáže – kód zkopíruj teď.',
+    obsah: (zavrit) => h('div', { class: 'google-navod' },
+      h('ol', null,
+        h('li', null, 'Od koho faktury za energie chodí (e-mail pronajímatele):', od),
+        h('li', null, h('button', { class: 'tl plne', type: 'button', onclick: kopirovat }, '📋 Zkopírovat kód skriptu'), zprava),
+        h('li', null, 'Otevři ', h('a', { href: 'https://script.google.com/home/projects/create', target: '_blank', rel: 'noopener' }, 'script.google.com'),
+          ' přihlášený jako ', h('b', null, 'myckakralupy@gmail.com'), ' (tam chodí faktury) – otevře se nový projekt.'),
+        h('li', null, 'Smaž, co tam je, vlož zkopírovaný kód a ulož (💾).'),
+        h('li', null, 'Nahoře vyber funkci ', h('b', null, 'nastavit'), ' a dej ', h('b', null, '▶ Spustit'),
+          '. Google se zeptá na povolení (číst Gmail, posílat do appky) – povol ho.'),
+        h('li', null, 'Hotovo. Skript hned projde i starší faktury a pak každou hodinu nové. Přečtené vlákno dostane v Gmailu štítek „Myčka/Vyúčtování“.')),
+      h('button', { class: 'tl plne velke', type: 'button', onclick: () => zavrit(true) }, 'Hotovo')),
+  });
+}
+
 function ukazKlicBota(klic) {
   return panel({
     titulek: '🔑 Klíč pro bota',
@@ -819,6 +915,7 @@ function nastaveni(ctx) {
     kartaZalohy(ctx),
     kartaWebu(ctx),
     kartaBota(ctx),
+    kartaVyuctovani(ctx),
     h('section', { class: 'karta' },
       h('h2', null, 'Provoz'),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Zimní položky v Denní rutině ❄️'), zima.uzel,
