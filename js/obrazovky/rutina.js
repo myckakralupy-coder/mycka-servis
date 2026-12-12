@@ -169,16 +169,21 @@ export async function obrazovkaRutina(ctx) {
         h('b', null, `${pocetPolozek(sVykricnikem.length)} se ${nedela(sVykricnikem.length)} už ${NEDELANO_VYKRICNIK} a víc dní po sobě.`), ' ',
         zbyvaDlouho ? `V rutině mají ❗ a počet dní – zbývá ${zbyvaDlouho}.` : 'Dnes už jsou hotové ✓'));
     }
-    // Do dne, od kterého se hříšníci počítají, jen upozornění pro všechny (Michal 12. 12.).
+    // Do dne, od kterého se hříšníci počítají, jen upozornění pro všechny (Michal 12. 12.), i s varováním před
+    // odklikáváním bez kontroly („pokud se bude švindlovat a doklikávat bez kontrol, přibude před každým úkolem
+    // odklikávání startu úkonu a AI kontrola z kamer“).
     const odH = predchozi.hrisnici?.od;
+    const svindl = h('div', { class: 'svindl' },
+      h('b', null, '⚠️ Když se bude švindlovat a odklikávat bez kontroly,'),
+      ' přibude před každým úkonem odklikávání startu a AI kontrola z kamer.');
     if (odH && den < odH) {
       radky.push(radekPruhu('📣',
         h('b', null, `Od ${odDne(odH)} se začne počítat, kdo co z rutiny vynechá.`),
-        ' Uvidí to všichni: tady nahoře největší hříšník a u nehotových položek 😈 se jménem.'));
+        ' Uvidí to všichni: tady nahoře největší hříšník a u nehotových položek 😈 se jménem.', svindl));
     } else if (odH && den === odH) {
       radky.push(radekPruhu('📣',
         h('b', null, 'Od dneška se počítá, kdo co z rutiny vynechá.'),
-        ' Od zítřka tu všichni uvidí, kdo neplní: největší hříšník a u nehotových položek 😈 se jménem.'));
+        ' Od zítřka tu všichni uvidí, kdo neplní: největší hříšník a u nehotových položek 😈 se jménem.', svindl));
     }
     if (hrisniciTydne.length) {
       const nej = nejvetsiHrisnici(hrisniciTydne);

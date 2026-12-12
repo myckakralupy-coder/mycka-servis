@@ -121,7 +121,8 @@ rutiny, jinak kdo byl v práci, jinak kdo dělal cokoli z rutiny – správce s�
 posledních 7 dní (kolik vynechaných úkonů). Hříšníky vidí celý tým stejně (Michal 12. 12.: „Ať vidí všichni všechno
 a počítej to od pondělí“): kdo byl který den v práci, dává všem funkce `rutina_v_praci` (`db/045`, jen den a člověk
 z docházky, bez časů, nejvýš 40 dní dozadu). Dny před nastavením `hrisnik_od` (výchozí 14. 12. 2026, `js/vychozi.js`) se
-do hříšníků nepočítají; do toho dne je v rutině nahoře 📣 upozornění, že se to bude počítat a uvidí to všichni, a dokud
+do hříšníků nepočítají; do toho dne je v rutině nahoře 📣 upozornění, že se to bude počítat a uvidí to všichni (i s varováním,
+že když se bude švindlovat a odklikávat bez kontroly, přibude před každým úkonem odklikávání startu a AI kontrola z kamer), a dokud
 se nepočítá celý týden, stojí tam „od pondělí 14. 12.“ místo „za 7 dní“. ⏰ a ❗ s počtem dní se počítají dál jako dřív.
 
 ## Bezpečnost

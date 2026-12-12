@@ -1654,6 +1654,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .vcera-pocet:not(:empty) + .pocet { margin-left: 8px; }
 .vcera-pruh.hotovo { background: var(--zelena-bg); color: var(--zelena); }
 .vcera-mimo { margin-top: 4px; font-size: .9rem; }
+.vcera-pruh .svindl { margin-top: 6px; }
 
 /* ---------- Denní rutina: kolik dní po sobě se položka nedělá, kdo je největší hříšník (Michal 11. 12.) ---------- */
 .polozka.dlouho:not(.ok):not(.problem) { box-shadow: inset 3px 0 0 var(--cervena); padding-left: 10px; margin-left: -4px; }
@@ -1665,7 +1666,11 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .vcera-pocet > span + span { margin-left: 6px; }
 .vcera-pocet .dlouho { color: var(--cervena); }
 .box-volba.dlouho { box-shadow: inset 0 0 0 2px var(--cervena); }
-.vcera-pruh .pruh-radky { flex: 1; min-width: 0; display: grid; gap: 7px; }
+/* Pruh nahoře v rutině o kus větším písmem (Michal 12. 12.: „trochu zvětši písmo“) */
+.vcera-pruh { font-size: 1.04rem; line-height: 1.42; }
+.vcera-pruh .vcera-mimo { font-size: .96rem; }
+.vcera-pruh .hrisnik-dalsi { font-size: .96rem; }
+.vcera-pruh .pruh-radky { flex: 1; min-width: 0; display: grid; gap: 9px; }
 .vcera-pruh .pruh-radek { display: flex; gap: 10px; align-items: flex-start; }
 .vcera-pruh.dlouho { background: var(--cervena-bg); color: #8f1520; }
 .hrisnik-dalsi { font-size: .88rem; opacity: .85; }
