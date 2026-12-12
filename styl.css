@@ -901,7 +901,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .vyber-metriky { margin-bottom: 8px; }
 .vyber-metriky button { font-size: .82rem; padding: 6px 10px; }
 .graf-obal { margin: 4px -4px 0; }
-.graf-energie { width: 100%; height: auto; display: block; }
+.graf-energie { width: 100%; max-width: 560px; height: auto; display: block; }   /* na počítači by se graf i s písmem nafoukl přes celou šířku */
 .graf-energie text { font-size: 9px; fill: var(--text2); font-family: inherit; }
 .graf-energie text.hodnota { font-size: 8.5px; fill: var(--text); font-weight: 700; }
 .graf-energie .mrizka { stroke: var(--cara); stroke-width: 1; }
