@@ -62,7 +62,10 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `zarizeni`; vodoměr `meridlo_odecet` (elektroměr zatím ne); `vyuctovani` energií jen pro správce, PDF faktur
   v soukromém úložišti `doklady`; klíč skriptu Gmailu v `vyuctovani_klic` (jen otisk), `vyuctovani_novy_klic` / `vyuctovani_stav`),
   `042_vyuctovani_odesilatel.sql` (od koho faktury za energie chodí – adresa pronajímatele jen v databázi, ne v repozitáři;
-  `vyuctovani_odesilatel` přečte / uloží, jen správce)
+  `vyuctovani_odesilatel` přečte / uloží, jen správce),
+  `043_vykyvy_energii.sql` (jen přidává: nestandardní výkyvy energií – nové nejnovější vyúčtování a čerstvý odečet
+  vodoměru databáze porovná s obvyklými hodnotami (`vykyvy_vyuctovani`, `vykyvy_vodomer`, stejné prahy jako `VYKYVY`
+  v `js/logika.js`) a výkyv ohlásí hlídači `hlidac_ohlas` s klíčem `vykyv:…` – oznámení do telefonu správci)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -304,6 +307,24 @@ měsících. Elektroměr zatím ne. **🧾 Vyúčtování** (jen správce): fakt
 PDF – skript Gmailu je pošle funkci `vyuctovani`, ta je přečte a zapíše (kWh, m³, GJ, Kč bez DPH, položky, PDF).
 U vyúčtování appka porovná vodu s vodoměrem za stejný měsíc a spočítá kWh, litry a Kč na motohodinu boxů. PDF jde
 nahrát i ručně, vyúčtování jde zapsat a opravit ručně. Faktury 05/2025 a 02/2026 jsou převzaté z Notionu.
+
+**📈 Rozbor** (Voda a energie → Rozbor, jen správce; Michal 12. 12.: „vývoj spotřeby a ceny za jednotku, přehledy spolu
+s provozem, abych odhalil úniky, a upozornění na nestandardní výkyvy“): po měsících z vyúčtování spojí spotřebu
+s provozem – motohodiny boxů, auta z kamer (jen celé měsíce, od 25. 9. 2026), tržby – a ukáže graf vybrané veličiny
+(l, kWh, MJ a Kč na motohodinu, m³, kWh, GJ, motohodiny, energie v % z tržeb) s čárkovanou obvyklou hodnotou (medián), vývoj cen za jednotku
+(silová elektřina, s ní i správa el. zařízení, voda, teplo), tabulku měsíců s provozem a vodoměr mezi odečty.
+Měsíce, kde motohodiny jen odhaduje z řídkých odečtů, jsou v grafu bledé a výkyvy spotřeby se u nich nehlásí
+(změřené = u ≥ 80 % boxů odečet nejvýš týden od začátku i konce měsíce, prakticky od srpna 2026).
+
+Nahoře karta **⚠️ Nestandardní výkyvy** (prahy `VYKYVY` v `js/logika.js`): cena za jednotku proti minulému vyúčtování
+(silová elektřina nad 10 % = oranžová, nad 25 % červená; správa nad 5 %; voda a teplo nad 3 %; za rok elektřina nad 25 %),
+spotřeba na motohodinu proti stejnému měsíci loni, jinak proti mediánu stejné sezóny (topná říjen–duben, aspoň 3 měsíce):
+víc než +25 % (nad +50 % červená) nebo podezřele míň než −30 %; faktura proti vodoměru (odečty nejvýš týden od začátku
+i konce měsíce, rozdíl přes 10 m³ a 5 %); vodoměr mezi odečty nad 1,5× obvyklou spotřebu za den (nad 2× červená)
+nebo voda bez provozu boxů; připomínka odečtu vodoměru po 8 dnech. Nové výkyvy hlásí databáze sama (`db/043`):
+po zápisu nejnovějšího vyúčtování (z e-mailu i ručně) a čerstvého odečtu vodoměru přijde správci oznámení do telefonu
+a na úvodu (Dnes) se ukáže karta s odkazem do rozboru; doplňování starších vyúčtování zpětně ani opakované poslání
+stejné faktury nic nehlásí.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

@@ -1471,6 +1471,29 @@ function ukazkaData(config) {
   st.zarizeni ??= [];
   st.vodomer ??= [];
   st.vyuctovani ??= [];
+  // Rozbor energií (db/043): půl roku vymyšlených vyúčtování a týdenní odečty vodoměru s jedním únikem
+  if (!st.ukazka043) {
+    st.ukazka043 = true;
+    const prvni = (n) => `${pridejDny(`${dnesISO().slice(0, 7)}-01`, -28 * n).slice(0, 7)}-01`;
+    const mesicu = [6, 5, 4, 3, 2].map(prvni).filter((m, i, a) => a.indexOf(m) === i && !st.vyuctovani.some((v) => v.obdobi === m));
+    mesicu.forEach((obdobi, i) => {
+      const kwh = 3200 + i * 250;
+      const cena = 3.6 + i * 0.35;
+      const m3 = 300 + (i === 2 ? 140 : i * 8);
+      st.vyuctovani.push({ id: uuid(), cislo: `UKAZKA-${i + 2}`, dodavatel: 'Pronajímatel (ukázka)', obdobi, obdobi_do: null, elektrina_kwh: kwh,
+        elektrina_kc: Math.round(kwh * cena * 100) / 100, elektrina_sprava_kc: Math.round(kwh * 1.75 * 100) / 100, voda_m3: m3, voda_kc: Math.round(m3 * 13.33 * 100) / 100,
+        voda_sprava_kc: 180, teplo_gj: 12 + i, teplo_kc: (12 + i) * 610, ostatni_kc: null, zaklad_kc: null, dph_kc: null, celkem_kc: null, k_uhrade_kc: null,
+        polozky: [], pdf: null, zdroj: 'rucne', poznamka: 'Vymyšlená faktura pro ukázku.' });
+    });
+    if (st.vodomer.length < 6) {
+      const zaklad = Number(st.vodomer.reduce((m, o) => Math.max(m, Number(o.stav) || 0), 0)) || 8000;
+      st.vodomer = [];
+      for (let t = 8, stav = zaklad; t >= 1; t--) {
+        stav += t === 2 ? 190 : 98;   // předposlední týden únik
+        st.vodomer.push({ id: uuid(), meridlo: 'voda', datum: pridejDny(dnesISO(), -7 * t), stav, poznamka: null, zapsal: null, zapsano: `${pridejDny(dnesISO(), -7 * t)}T08:00:00.000Z` });
+      }
+    }
+  }
   if (!st.zalohy027) {
     for (const u of st.dochazka) {
       if (Number(u.zaloha_kc) > 0) {

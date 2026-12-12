@@ -3256,6 +3256,9 @@ export function rozborVyuctovani(v, { vodomer = [], odecty = [] } = {}) {
   const a = stavMeridlaKDatu(rada, od);
   const b = stavMeridlaKDatu(rada, pridejDny(do_, 1));
   const vodaNamereno = a != null && b != null ? Math.round((b - a) * 10) / 10 : null;
+  // změřeno = odečet vodoměru nejvýš týden od začátku i od konce měsíce (jinak jen odhad mezi vzdálenými odečty)
+  const blizko = (den) => rada.some((o) => Math.abs(rozdilDni(o.datum, den)) <= 7);
+  const vodaPresne = vodaNamereno != null && blizko(od) && blizko(pridejDny(do_, 1));
   const mth = mthZaObdobi(odecty, od, do_);
   const n = (x) => (x == null ? null : Number(x));
   const elektrinaKc = (n(v.elektrina_kc) || 0) + (n(v.elektrina_sprava_kc) || 0);
@@ -3269,10 +3272,260 @@ export function rozborVyuctovani(v, { vodomer = [], odecty = [] } = {}) {
     cenaM3: n(v.voda_m3) ? n(v.voda_kc) / n(v.voda_m3) : null,
     cenaGj: n(v.teplo_gj) ? n(v.teplo_kc) / n(v.teplo_gj) : null,
     vodaNamereno,
+    vodaPresne,
     vodaRozdil: vodaNamereno != null && n(v.voda_m3) != null ? Math.round((n(v.voda_m3) - vodaNamereno) * 10) / 10 : null,
     mth,
     kwhNaMth: naMth(n(v.elektrina_kwh)),
     litruNaMth: naMth(n(v.voda_m3) == null ? null : n(v.voda_m3) * 1000),
     kcNaMth: naMth(n(v.zaklad_kc)),
   };
+}
+
+// ---------- Rozbor energií: vývoj spotřeby a cen spolu s provozem, nestandardní výkyvy (Michal 12. 12.) ----------
+// „Udělej mi vývoj spotřeby a ceny za jednotku a přehledy spolu s provozem, abych odhalil úniky.
+//  A upozornění na nestandardní výkyvy.“ Stejné prahy hlídá databáze (db/043) a pošle oznámení správci.
+export const VYKYVY = {
+  spotreba: 0.25,          // spotřeba na motohodinu o víc než 25 % nad obvyklou (medián ostatních měsíců)
+  spotrebaVysoko: 0.5,     // od +50 % červeně
+  pokles: 0.3,             // o víc než 30 % pod obvyklou – chyba odečtu nebo fakturace?
+  cenaElektriny: 0.10,     // silová elektřina proti minulému vyúčtování
+  cenaElektrinyVysoko: 0.25,
+  cenaSpravy: 0.05,        // správa el. zařízení (Kč/kWh)
+  cenaPevna: 0.03,         // voda a teplo mají cenu za jednotku jinak stálou
+  trendElektriny: 0.25,    // silová elektřina za posledních 12 měsíců
+  vodomer: 0.05,           // faktura proti vodoměru: rozdíl víc než 5 % …
+  vodomerM3: 10,           // … a zároveň víc než 10 m³
+  interval: 1.5,           // voda mezi odečty: víc než 1,5× obvyklá spotřeba za den
+  intervalVysoko: 2,
+  bezOdectuDni: 8,         // vodoměr bez odečtu déle než týden → připomenout (únik se pozná jen z častých odečtů)
+  presnostDni: 7,          // motohodiny i vodoměr odečtené nejvýš týden od začátku a konce měsíce = změřeno, jinak odhad
+  minMesicu: 3,            // obvyklá hodnota až ze 3 měsíců
+  minIntervalu: 2,
+};
+
+/** Medián čísel (prázdné hodnoty se přeskočí). */
+export function median(cisla) {
+  const c = (cisla || []).filter((x) => x != null && Number.isFinite(Number(x))).map(Number).sort((a, b) => a - b);
+  if (!c.length) return null;
+  const s = Math.floor(c.length / 2);
+  return c.length % 2 ? c[s] : (c[s - 1] + c[s]) / 2;
+}
+
+/** Topná sezóna (říjen–duben): teplo se porovnává jen s měsíci stejné sezóny. */
+export const topnaSezona = (obdobi) => [10, 11, 12, 1, 2, 3, 4].includes(Number(String(obdobi).slice(5, 7)));
+
+/** Motohodiny všech boxů mezi dvěma dny (od začátku prvního do začátku druhého), z odečtů. Bez odečtů null. */
+export function mthMezi(odecty, od, do_) {
+  if (!(do_ > od)) return null;
+  let soucet = 0;
+  let boxu = 0;
+  for (const rada of radyOdectu(odecty || []).values()) {
+    if (!rada.length || rada[0].datum > od) continue;
+    const a = mthKDatu(rada, od);
+    const b = mthKDatu(rada, do_);
+    if (a == null || b == null || b < a) continue;
+    soucet += b - a;
+    boxu += 1;
+  }
+  return boxu ? Math.round(soucet) : null;
+}
+
+/** Jsou motohodiny za dobu změřené (u ≥ 80 % boxů odečet nejvýš týden od začátku i konce), nebo jen odhad z řídkých odečtů? */
+export function mthPresne(odecty, od, do_) {
+  let boxu = 0;
+  let presnych = 0;
+  for (const rada of radyOdectu(odecty || []).values()) {
+    if (!rada.length || rada[0].datum > od) continue;
+    boxu += 1;
+    const blizko = (den) => rada.some((o) => Math.abs(rozdilDni(o.datum, den)) <= VYKYVY.presnostDni);
+    if (blizko(od) && blizko(do_)) presnych += 1;
+  }
+  return boxu > 0 && presnych >= 0.8 * boxu;
+}
+
+/** Stejný měsíc o rok dřív: 2026-10-01 → 2025-10-01. */
+export const rokPred = (obdobi) => `${Number(obdobi.slice(0, 4)) - 1}${obdobi.slice(4)}`;
+
+/** Auta z kamer za měsíc – jen když kamery měsíc pokrývají celý (jinak null). */
+export function autZaMesic(nav, prvniDen) {
+  if (!nav?.dny?.length) return null;
+  const dny = new Set(nav.dny.map((d) => d.den));
+  const konec = konecMesice(prvniDen);
+  for (let d = prvniDen; d <= konec; d = pridejDny(d, 1)) if (!dny.has(d)) return null;
+  return Math.round(autMezi(nav, okamzikVPraze(prvniDen, '00:00'), okamzikVPraze(pridejDny(konec, 1), '00:00')));
+}
+
+/**
+ * Měsíční přehled energií spolu s provozem (vzestupně podle měsíce). Víc faktur za jeden měsíc se sečte.
+ * trzby = { 'YYYY-MM': Kč } (tržba podle počítadel), nav = navstevnost.json z kamer.
+ */
+export function prehledEnergii(vyuctovani = [], { vodomer = [], odecty = [], trzby = {}, nav = null } = {}) {
+  const n = (x) => (x == null || x === '' ? null : Number(x));
+  const plus = (a, b) => (a == null && b == null ? null : (a || 0) + (b || 0));
+  const POLE = ['elektrina_kwh', 'elektrina_kc', 'elektrina_sprava_kc', 'voda_m3', 'voda_kc', 'voda_sprava_kc', 'teplo_gj', 'teplo_kc', 'ostatni_kc', 'zaklad_kc'];
+  const poMesicich = new Map();
+  for (const v of vyuctovani || []) {
+    if (!v?.obdobi) continue;
+    const m = poMesicich.get(v.obdobi);
+    if (!m) { poMesicich.set(v.obdobi, { ...v, faktury: [v.cislo] }); continue; }
+    for (const p of POLE) m[p] = plus(n(m[p]), n(v[p]));
+    m.faktury.push(v.cislo);
+  }
+  const podil = (a, b) => (a != null && b ? a / b : null);
+  return [...poMesicich.values()].sort((a, b) => (a.obdobi < b.obdobi ? -1 : 1)).map((v) => {
+    const r = rozborVyuctovani(v, { vodomer, odecty });
+    const kwh = n(v.elektrina_kwh);
+    const m3 = n(v.voda_m3);
+    const gj = n(v.teplo_gj);
+    const soucetSlozek = [v.elektrina_kc, v.elektrina_sprava_kc, v.voda_kc, v.voda_sprava_kc, v.teplo_kc, v.ostatni_kc].map(n).filter((x) => x != null);
+    const kc = n(v.zaklad_kc) ?? (soucetSlozek.length ? soucetSlozek.reduce((a, x) => a + x, 0) : null);
+    const aut = autZaMesic(nav, v.obdobi);
+    const trzba = trzby?.[v.obdobi.slice(0, 7)] ?? null;
+    const dni = rozdilDni(v.obdobi, pridejDny(konecMesice(v.obdobi), 1));
+    return {
+      obdobi: v.obdobi, nazev: r.nazev, faktury: v.faktury, kwh, m3, gj, kc, mth: r.mth, aut, trzba, dni,
+      mthPresne: r.mth != null && mthPresne(odecty, v.obdobi, pridejDny(konecMesice(v.obdobi), 1)),
+      ceny: { elektrina: podil(n(v.elektrina_kc), kwh), sprava: podil(n(v.elektrina_sprava_kc), kwh), elektrinaCelkem: r.cenaKwh, voda: r.cenaM3, teplo: r.cenaGj },
+      naMth: { kwh: podil(kwh, r.mth), l: m3 == null ? null : podil(m3 * 1000, r.mth), mj: gj == null ? null : podil(gj * 1000, r.mth), kc: podil(kc, r.mth) },
+      naAuto: { kwh: podil(kwh, aut), l: m3 == null ? null : podil(m3 * 1000, aut), kc: podil(kc, aut) },
+      naDen: { kwh: podil(kwh, dni), m3: podil(m3, dni), gj: podil(gj, dni) },
+      podilTrzeb: podil(kc, trzba),
+      vodaNamereno: r.vodaNamereno, vodaPresne: r.vodaPresne, vodaRozdil: r.vodaRozdil,
+    };
+  });
+}
+
+/** Spotřeba vody mezi po sobě jdoucími odečty vodoměru, s motohodinami boxů za stejnou dobu. */
+export function intervalyVodomeru(vodomer = [], odecty = []) {
+  return radaVodomeru(vodomer).filter((o) => o.spotreba != null && o.dni > 0).map((o) => {
+    const od = pridejDny(o.datum, -o.dni);
+    const mth = mthMezi(odecty, od, o.datum);
+    return { od, do: o.datum, dni: o.dni, m3: o.spotreba, zaDen: o.zaDen, mth, lNaMth: mth ? (o.spotreba * 1000) / mth : null };
+  });
+}
+
+const POCTY = (x) => `${x > 0 ? '+' : '−'}${Math.round(Math.abs(x) * 100)} %`;
+const cisloCs = (x, des = 2) => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: des }).format(x);
+const UROVNE = { cervena: 0, oranzova: 1, info: 2 };
+
+/**
+ * Nestandardní výkyvy z přehledu (prehledEnergii) a vodoměru. Vrací [{ id, druh, uroven, ikona, nazev, text, obdobi, klic? }],
+ * nejvážnější a nejnovější první. Prahy viz VYKYVY.
+ */
+export function vykyvyEnergii(mesice = [], { vodomer = [], odecty = [], dnes = dnesISO() } = {}) {
+  const V = VYKYVY;
+  const out = [];
+  // 1) Cena za jednotku proti minulému vyúčtování
+  const CENY = [
+    ['elektrina', '⚡', 'Silová elektřina', 'Kč/kWh', V.cenaElektriny, V.cenaElektrinyVysoko, ['zdražila', 'zlevnila']],
+    ['sprava', '⚡', 'Správa el. zařízení', 'Kč/kWh', V.cenaSpravy, null, ['zdražila', 'zlevnila']],
+    ['voda', '💧', 'Voda', 'Kč/m³', V.cenaPevna, null, ['zdražila', 'zlevnila']],
+    ['teplo', '🔥', 'Teplo', 'Kč/GJ', V.cenaPevna, null, ['zdražilo', 'zlevnilo']],
+  ];
+  for (let i = 1; i < mesice.length; i += 1) {
+    const m = mesice[i];
+    const p = mesice[i - 1];
+    for (const [klic, ikona, nazev, jednotka, prah, prahVysoko, [nahoru, dolu]] of CENY) {
+      const a = p.ceny[klic];
+      const b = m.ceny[klic];
+      if (a == null || b == null || a <= 0) continue;
+      const zmena = b / a - 1;
+      if (Math.abs(zmena) <= prah) continue;
+      out.push({
+        id: `cena:${klic}:${m.obdobi}`, druh: 'cena', klic, obdobi: m.obdobi, ikona,
+        uroven: zmena > 0 ? (prahVysoko && zmena > prahVysoko ? 'cervena' : 'oranzova') : 'info',
+        nazev: `${nazev} ${zmena > 0 ? nahoru : dolu} o ${Math.round(Math.abs(zmena) * 100)} % (${m.nazev})`,
+        text: `${cisloCs(b)} ${jednotka}, předtím ${cisloCs(a)} ${jednotka} (${p.nazev}).`,
+      });
+    }
+  }
+  // Silová elektřina dlouhodobě (posledních 12 měsíců): první proti poslednímu vyúčtování
+  const posledni = mesice[mesice.length - 1];
+  if (posledni) {
+    const okno = mesice.filter((m) => m.obdobi > pridejDny(posledni.obdobi, -365) && m.ceny.elektrina != null);
+    if (okno.length >= 3) {
+      const a = okno[0];
+      const b = okno[okno.length - 1];
+      const zmena = b.ceny.elektrina / a.ceny.elektrina - 1;
+      if (zmena > V.trendElektriny) {
+        out.push({
+          id: `trend:elektrina:${b.obdobi}`, druh: 'trend', klic: 'elektrina', obdobi: b.obdobi, ikona: '📈', uroven: 'oranzova',
+          nazev: `Silová elektřina za rok dražší o ${Math.round(zmena * 100)} %`,
+          text: `${a.nazev}: ${cisloCs(a.ceny.elektrina)} Kč/kWh → ${b.nazev}: ${cisloCs(b.ceny.elektrina)} Kč/kWh. Zeptej se pronajímatele, podle čeho cenu účtuje.`,
+        });
+      }
+    }
+  }
+  // 2) Spotřeba na motohodinu proti obvyklé: stejný měsíc loni, jinak medián ostatních měsíců stejné sezóny
+  //    (topná říjen–duben / mimo). Jen měsíce se změřenými motohodinami – odhad z řídkých odečtů by plašil.
+  const SPOTREBA = [
+    ['kwh', '⚡', 'Elektřina', 'kWh/mth', 1, 'Běží něco i mimo mytí (topení, čerpadlo, osvětlení)?'],
+    ['l', '💧', 'Voda', 'l/mth', 0, 'Zkontroluj, jestli někde neteče voda (ventily, hadice, osmóza, WC).'],
+    ['mj', '🔥', 'Teplo', 'MJ/mth', 0, 'Zkontroluj topení a bojler.'],
+  ];
+  for (const [klic, ikona, nazev, jednotka, des, rada] of SPOTREBA) {
+    for (const m of mesice) {
+      const hodnota = m.naMth[klic];
+      if (hodnota == null || !m.mthPresne) continue;
+      const loni = mesice.find((x) => x.obdobi === rokPred(m.obdobi) && x.naMth[klic] != null);
+      let obvykle;
+      let srovnani;
+      if (loni) {
+        obvykle = loni.naMth[klic];
+        srovnani = `loni (${loni.nazev}) ${cisloCs(obvykle, des)} ${jednotka}`;
+      } else {
+        const ostatni = mesice.filter((x) => x !== m && x.naMth[klic] != null && topnaSezona(x.obdobi) === topnaSezona(m.obdobi));
+        if (ostatni.length < V.minMesicu) continue;
+        obvykle = median(ostatni.map((x) => x.naMth[klic]));
+        srovnani = `obvykle ${cisloCs(obvykle, des)} ${jednotka} (${topnaSezona(m.obdobi) ? 'v topné sezóně' : 'mimo topnou sezónu'})`;
+      }
+      if (!obvykle) continue;
+      const odchylka = hodnota / obvykle - 1;
+      const zaklad = { druh: 'spotreba', klic, obdobi: m.obdobi, ikona, hodnota, obvykle, odchylka, id: `spotreba:${klic}:${m.obdobi}` };
+      if (odchylka > V.spotreba) {
+        out.push({ ...zaklad, uroven: odchylka > V.spotrebaVysoko ? 'cervena' : 'oranzova',
+          nazev: `${nazev}: o ${Math.round(odchylka * 100)} % víc na motohodinu (${m.nazev})`,
+          text: `${cisloCs(hodnota, des)} ${jednotka}, ${srovnani}. ${rada}` });
+      } else if (odchylka < -V.pokles) {
+        out.push({ ...zaklad, uroven: 'info',
+          nazev: `${nazev}: o ${Math.round(-odchylka * 100)} % míň na motohodinu (${m.nazev})`,
+          text: `${cisloCs(hodnota, des)} ${jednotka}, ${srovnani}. Podezřele málo – chyba odečtu, motohodin nebo faktury?` });
+      }
+    }
+  }
+  // 3) Faktura proti vodoměru za stejný měsíc
+  for (const m of mesice) {
+    if (m.vodaRozdil == null || m.m3 == null || !m.vodaPresne) continue;
+    if (Math.abs(m.vodaRozdil) <= Math.max(V.vodomerM3, m.m3 * V.vodomer)) continue;
+    out.push({
+      id: `vodomer:${m.obdobi}`, druh: 'vodomer', obdobi: m.obdobi, ikona: '💧', uroven: 'oranzova',
+      nazev: `Voda: faktura nesedí s vodoměrem (${m.nazev})`,
+      text: `Fakturováno ${cisloCs(m.m3, 1)} m³, vodoměr ukázal ${cisloCs(m.vodaNamereno, 1)} m³ – o ${cisloCs(Math.abs(m.vodaRozdil), 1)} m³ ${m.vodaRozdil > 0 ? 'víc' : 'míň'}.`,
+    });
+  }
+  // 4) Vodoměr mezi odečty: neobvykle vysoká spotřeba, nebo voda bez provozu
+  const intervaly = intervalyVodomeru(vodomer, odecty);
+  for (const iv of intervaly) {
+    const kdy = `${formatDatum(iv.od)} – ${formatDatum(iv.do, true)}`;
+    if (iv.mth != null && iv.mth < 1 && iv.m3 >= 1) {
+      out.push({ id: `bezprovozu:${iv.do}`, druh: 'unik', obdobi: iv.do, ikona: '🚨', uroven: 'cervena',
+        nazev: 'Voda teče i bez provozu', text: `${kdy}: ${cisloCs(iv.m3, 1)} m³, ale boxy neběžely. Hledej únik vody.` });
+      continue;
+    }
+    const ostatni = intervaly.filter((x) => x !== iv && x.zaDen != null);
+    if (ostatni.length < V.minIntervalu || iv.zaDen == null) continue;
+    const obvykle = median(ostatni.map((x) => x.zaDen));
+    if (!obvykle || iv.zaDen <= obvykle * V.interval) continue;
+    out.push({ id: `interval:${iv.do}`, druh: 'unik', obdobi: iv.do, ikona: '💧', uroven: iv.zaDen > obvykle * V.intervalVysoko ? 'cervena' : 'oranzova',
+      nazev: `Vodoměr: ${cisloCs(iv.zaDen / obvykle, 1)}× víc vody za den než obvykle`,
+      text: `${kdy}: ${cisloCs(iv.zaDen, 1)} m³ za den, obvykle ${cisloCs(obvykle, 1)} m³${iv.lNaMth ? ` (${cisloCs(iv.lNaMth, 0)} l na motohodinu)` : ''}. Zkontroluj únik vody.` });
+  }
+  // 5) Bez odečtů vodoměru únik včas nepoznáš
+  const posledniOdecet = radaVodomeru(vodomer).pop();
+  if (!posledniOdecet || rozdilDni(posledniOdecet.datum, dnes) > V.bezOdectuDni) {
+    out.push({ id: 'pripominka:vodomer', druh: 'pripominka', obdobi: dnes, ikona: '📟', uroven: 'info', nazev: 'Zapiš stav vodoměru',
+      text: posledniOdecet ? `Naposledy ${formatDatum(posledniOdecet.datum, true)}. Bez pravidelných odečtů (ideálně každý týden, třeba v pondělí ráno) únik vody nepoznáš včas.`
+        : 'Zatím žádný odečet. Bez pravidelných odečtů (ideálně každý týden) únik vody nepoznáš včas.' });
+  }
+  return out.sort((a, b) => (UROVNE[a.uroven] - UROVNE[b.uroven]) || (a.obdobi < b.obdobi ? 1 : a.obdobi > b.obdobi ? -1 : 0));
 }

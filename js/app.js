@@ -62,7 +62,7 @@ const TRASY = [
   [/^\/rim$/, obrazovkaRim],
   [/^\/sklad(?:\/(dily|chemie))?$/, obrazovkaSklad],
   [/^\/zarizeni$/, obrazovkaZarizeni],
-  [/^\/energie(?:\/(vyuctovani))?$/, obrazovkaEnergie],
+  [/^\/energie(?:\/(vyuctovani|rozbor))?$/, obrazovkaEnergie],
   [/^\/kalendar$/, obrazovkaKalendar],
   [/^\/hledat$/, obrazovkaHledat],
   [/^\/trzby(?:\/(\d{4}-\d{1,2}|naklady|pocitadla|rozdeleni|vycetka|banka|ucet|flotily|srovnani))?$/, obrazovkaTrzby],

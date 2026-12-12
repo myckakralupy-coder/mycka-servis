@@ -191,8 +191,12 @@ function kartaHlidace(ctx, zaznamy) {
   const nove = (zaznamy || []).filter((x) => !x.videno);
   if (!nove.length) return null;
   const n = nove.length;
+  // Nestandardní výkyvy energií (db/043) chodí taky přes hlídač
+  const vykyvy = nove.filter((x) => String(x.klic || '').startsWith('vykyv:')).length;
+  const titulek = vykyvy === n ? (n === 1 ? 'nestandardní výkyv' : `${n} ${n < 5 ? 'nestandardní výkyvy' : 'nestandardních výkyvů'}`)
+    : n === 1 ? 'něco se nepovedlo' : `${n} ${n < 5 ? 'problémy' : 'problémů'}`;
   const karta = h('section', { class: 'karta hlidac-domu' },
-    h('h2', null, `⚠️ Hlídač: ${n === 1 ? 'něco se nepovedlo' : `${n} ${n < 5 ? 'problémy' : 'problémů'}`}`),
+    h('h2', null, `⚠️ Hlídač: ${titulek}`),
     h('ul', { class: 'seznam' }, nove.slice(0, 5).map((x) => h('li', null,
       h('div', { class: 'nazev' }, x.nazev),
       h('div', { class: 'vedlejsi' }, [kdyBeh(x.vytvoreno), x.text].filter(Boolean).join(' · '))))),
@@ -200,7 +204,8 @@ function kartaHlidace(ctx, zaznamy) {
       h('button', { class: 'tl svetle', type: 'button', onclick: async () => {
         try { await ctx.data.hlidacVideno(); karta.remove(); } catch (e) { ctx.chyba(e); }
       } }, '✓ Beru na vědomí'),
-      h('a', { class: 'tl svetle', href: '#/servis/panel' }, '🛡️ Hlídač →')));
+      vykyvy ? h('a', { class: 'tl svetle', href: '#/energie/rozbor' }, '📈 Rozbor →') : null,
+      vykyvy < n ? h('a', { class: 'tl svetle', href: '#/servis/panel' }, '🛡️ Hlídač →') : null));
   return karta;
 }
 

@@ -1060,5 +1060,63 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('rozbor bez odečtů a bez elektřiny', [prazdne.elektrinaKc, prazdne.vodaNamereno, prazdne.vodaRozdil, prazdne.mth, prazdne.kcNaMth], [null, null, null, null, null]);
 }
 
+// ---------- Rozbor energií: vývoj spotřeby a cen s provozem, nestandardní výkyvy (Michal 12. 12.) ----------
+{
+  const { median, topnaSezona, mthMezi, mthPresne, rokPred, autZaMesic, prehledEnergii, intervalyVodomeru, vykyvyEnergii, VYKYVY } = await import('../js/logika.js');
+  over('medián', [median([3, 1, 2]), median([4, 1, 3, 2]), median([]), median([null, 5, undefined])], [2, 2.5, null, 5]);
+  over('topná sezóna a rok předtím', [topnaSezona('2026-10-01'), topnaSezona('2026-04-01'), topnaSezona('2026-05-01'), rokPred('2026-10-01')], [true, true, false, '2025-10-01']);
+  const dvaBoxy = [
+    { misto_id: 'box1', datum: '2026-09-01', mth: 100 }, { misto_id: 'box1', datum: '2026-10-01', mth: 400 }, { misto_id: 'box1', datum: '2026-11-01', mth: 700 },
+    { misto_id: 'box2', datum: '2026-08-01', mth: 0 }, { misto_id: 'box2', datum: '2026-12-01', mth: 400 },
+  ];
+  over('motohodiny mezi dny a jestli jsou změřené', [mthMezi(dvaBoxy, '2026-10-01', '2026-11-01'), mthPresne(dvaBoxy, '2026-10-01', '2026-11-01'), mthPresne(dvaBoxy.slice(0, 3), '2026-10-01', '2026-11-01'), mthMezi(dvaBoxy, '2026-11-01', '2026-11-01')],
+    [402, false, true, null]);
+
+  // Jeden box odečtený vždy 1. v měsíci (100 mth za měsíc), v listopadu zavřeno 10.–12.
+  const odecty = ['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']
+    .map((m, i) => ({ misto_id: 'box1', datum: `${m}-01`, mth: i * 100 }))
+    .concat([{ misto_id: 'box1', datum: '2026-11-10', mth: 830 }, { misto_id: 'box1', datum: '2026-11-12', mth: 830 }]);
+  const faktura = (obdobi, kwh, cenaKwh, m3) => ({ id: obdobi, cislo: `F${obdobi.slice(0, 7)}`, obdobi, elektrina_kwh: kwh, elektrina_kc: Math.round(kwh * cenaKwh * 100) / 100,
+    elektrina_sprava_kc: Math.round(kwh * 1.75 * 100) / 100, voda_m3: m3, voda_kc: Math.round(m3 * 13.33 * 100) / 100, voda_sprava_kc: 180, teplo_gj: 3, teplo_kc: 1830 });
+  const vyuctovani = [faktura('2026-10-01', 640, 5.16, 64), faktura('2026-05-01', 600, 4, 60), faktura('2026-06-01', 620, 4, 62), faktura('2026-07-01', 600, 4, 58),
+    faktura('2026-08-01', 610, 4, 61), faktura('2026-09-01', 600, 4.3, 95)];
+  const vodomer = [['2026-08-01', 1000], ['2026-09-01', 1100], ['2026-11-01', 1500], ['2026-11-08', 1570], ['2026-11-10', 1590], ['2026-11-12', 1592], ['2026-11-19', 1662], ['2026-11-26', 1872]]
+    .map(([datum, stav]) => ({ datum, stav }));
+  const nav = { aktualizovano: '2026-12-12T10:00:00', na_den: 80, hodiny: Array(24).fill(1),
+    dny: Array.from({ length: 30 }, (_, i) => ({ den: `2026-09-${String(i + 1).padStart(2, '0')}`, cely: true, hodin: 24, aut: 80 })) };
+  const mesice = prehledEnergii(vyuctovani, { vodomer, odecty, trzby: { '2026-09': 50000 }, nav });
+  const zari = mesice.find((m) => m.obdobi === '2026-09-01');
+  over('přehled: měsíce popořadě se spotřebou na motohodinu', mesice.map((m) => [m.obdobi.slice(0, 7), m.mth, m.mthPresne, Math.round(m.naMth.l)]),
+    [['2026-05', 100, true, 600], ['2026-06', 100, true, 620], ['2026-07', 100, true, 580], ['2026-08', 100, true, 610], ['2026-09', 100, true, 950], ['2026-10', 100, true, 640]]);
+  over('přehled září: ceny, auta, tržby', [zari.ceny.elektrina, zari.ceny.sprava, Math.round(zari.ceny.voda * 1000) / 1000, zari.ceny.teplo, zari.aut, Math.round(zari.naAuto.l * 100) / 100,
+    Math.round(zari.podilTrzeb * 10000) / 10000, zari.dni], [4.3, 1.75, 13.33, 610, 2400, 39.58, Math.round((2580 + 1050 + Math.round(95 * 13.33 * 100) / 100 + 180 + 1830) / 50000 * 10000) / 10000, 30]);
+  over('auta jen za celý měsíc z kamer', [autZaMesic(nav, '2026-09-01'), autZaMesic(nav, '2026-10-01'), autZaMesic(null, '2026-09-01')], [2400, null, null]);
+  over('srpen: faktura proti změřenému vodoměru', [mesice[3].vodaNamereno, mesice[3].vodaPresne, mesice[3].vodaRozdil, mesice[4].vodaPresne], [100, true, -39, false]);
+  const iv = intervalyVodomeru(vodomer, odecty);
+  over('vodoměr mezi odečty s motohodinami', iv.map((x) => [x.do, x.dni, x.m3, Math.round(x.zaDen * 100) / 100, x.mth]),
+    [['2026-09-01', 31, 100, 3.23, 100], ['2026-11-01', 61, 400, 6.56, 200], ['2026-11-08', 7, 70, 10, 23], ['2026-11-10', 2, 20, 10, 7], ['2026-11-12', 2, 2, 1, 0], ['2026-11-19', 7, 70, 10, 26], ['2026-11-26', 7, 210, 30, 26]]);
+  const v = vykyvyEnergii(mesice, { vodomer, odecty, dnes: '2026-12-12' });
+  over('výkyvy: nejvážnější a nejnovější první', v.map((x) => [x.id, x.uroven]), [
+    ['interval:2026-11-26', 'cervena'], ['bezprovozu:2026-11-12', 'cervena'], ['spotreba:l:2026-09-01', 'cervena'],
+    ['cena:elektrina:2026-10-01', 'oranzova'], ['trend:elektrina:2026-10-01', 'oranzova'], ['vodomer:2026-08-01', 'oranzova'], ['pripominka:vodomer', 'info']]);
+  over('výkyvy: texty', v.slice(0, 6).map((x) => `${x.nazev} | ${x.text}`), [
+    'Vodoměr: 3,6× víc vody za den než obvykle | 19. 11. – 26. 11. 2026: 30 m³ za den, obvykle 8,3 m³ (8\u00a0077 l na motohodinu). Zkontroluj únik vody.',
+    'Voda teče i bez provozu | 10. 11. – 12. 11. 2026: 2 m³, ale boxy neběžely. Hledej únik vody.',
+    'Voda: o 57 % víc na motohodinu (září 2026) | 950 l/mth, obvykle 605 l/mth (mimo topnou sezónu). Zkontroluj, jestli někde neteče voda (ventily, hadice, osmóza, WC).',
+    'Silová elektřina zdražila o 20 % (říjen 2026) | 5,16 Kč/kWh, předtím 4,3 Kč/kWh (září 2026).',
+    'Silová elektřina za rok dražší o 29 % | květen 2026: 4 Kč/kWh → říjen 2026: 5,16 Kč/kWh. Zeptej se pronajímatele, podle čeho cenu účtuje.',
+    'Voda: faktura nesedí s vodoměrem (srpen 2026) | Fakturováno 61 m³, vodoměr ukázal 100 m³ – o 39 m³ míň.']);
+  over('připomínka vodoměru po týdnu bez odečtu', [vykyvyEnergii(mesice, { vodomer, odecty, dnes: '2026-12-03' }).some((x) => x.druh === 'pripominka'), VYKYVY.bezOdectuDni], [false, 8]);
+  // Odhad motohodin z řídkých odečtů výkyvy nehlásí (jen změřené měsíce)
+  const ridke = [{ misto_id: 'box1', datum: '2026-04-20', mth: 0 }, { misto_id: 'box1', datum: '2026-11-20', mth: 700 }];
+  over('řídké odečty motohodin: žádné výkyvy spotřeby', vykyvyEnergii(prehledEnergii(vyuctovani, { odecty: ridke }), { odecty: ridke, dnes: '2026-12-12' }).filter((x) => x.druh === 'spotreba').length, 0);
+  // Stejný měsíc loni má přednost před sezónou
+  const loniOdecty = [['2025-11-01', 0], ['2025-12-01', 100], ['2026-11-01', 1000], ['2026-12-01', 1100]].map(([datum, mth]) => ({ misto_id: 'box1', datum, mth }));
+  const loni = prehledEnergii([faktura('2025-11-01', 500, 4, 50), faktura('2026-11-01', 800, 4, 50)], { odecty: loniOdecty });
+  over('proti loňsku', vykyvyEnergii(loni, { odecty: loniOdecty, dnes: '2026-12-12' }).map((x) => [x.id, x.uroven, x.text]), [
+    ['spotreba:kwh:2026-11-01', 'cervena', '8 kWh/mth, loni (listopad 2025) 5 kWh/mth. Běží něco i mimo mytí (topení, čerpadlo, osvětlení)?'],
+    ['pripominka:vodomer', 'info', 'Zatím žádný odečet. Bez pravidelných odečtů (ideálně každý týden) únik vody nepoznáš včas.']]);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;
