@@ -347,24 +347,29 @@ export function dnyRutiny({ dnes, polozky = [], dny = [], zapisy = [], prvni = n
     const ulozeny = ulozene.get(den);
     const seznam = ulozeny?.length ? ulozeny
       : polozkyDne({ polozky, dnes: den, zimniProvoz: zimaUzDnes({ polozky, zapisy: zDne }) }).map((p) => p.klic);
+    const hotove = preved(zDne.map((z) => `${z.polozka_id}|${z.misto_id || 'mycka'}`));
     out.push({
-      den, seznam: preved(seznam), zapisy: zDne, nikdo: !ulozeny?.length && !zDne.length,
-      hotove: preved(zDne.map((z) => `${z.polozka_id}|${z.misto_id || 'mycka'}`)),
+      den, seznam: preved(seznam), zapisy: zDne, nikdo: !ulozeny?.length && !zDne.length, hotove,
+      // Co se ten den nestihlo, jak to tehdy v rutině bylo: pistole za celou myčku je jedna položka, ne pět
+      // (Michal 12. 12.: „koukni, jestli se něco v rutině nezdvojuje“ – pruh hlásil 13 místo 5).
+      nestihnute: [...new Set(seznam)].filter((k) => klicePoBoxech(k, poBoxech).some((x) => !hotove.has(x))),
     });
   }
   return { dny: out, dal: konec > prvni };
 
-  // Položka, která se dřív odškrtávala jednou za celou myčku a teď po boxech (Michal 12. 12.: pistole, spáry), platí
-  // ve starších dnech pro všechny boxy: neudělaná = neudělaná na každém boxu, odkliknutá = hotová na každém.
   function preved(klice) {
-    const out2 = new Set();
-    for (const k of klice) {
-      const [id, misto] = k.split('|');
-      if (misto === 'mycka' && poBoxech.has(id)) for (const b of BOXY) out2.add(`${id}|${b}`);
-      else out2.add(k);
-    }
-    return out2;
+    return new Set(klice.flatMap((k) => klicePoBoxech(k, poBoxech)));
   }
+}
+
+/**
+ * Položka, která se dřív odškrtávala jednou za celou myčku a teď po boxech (Michal 12. 12.: pistole, spáry), platí
+ * ve starších dnech pro všechny boxy: neudělaná = neudělaná na každém boxu, odkliknutá = hotová na každém.
+ * poBoxech = id položek, které jsou teď „pro každý box“.
+ */
+export function klicePoBoxech(klic, poBoxech) {
+  const [id, misto] = String(klic).split('|');
+  return misto === 'mycka' && poBoxech.has(id) ? BOXY.map((b) => `${id}|${b}`) : [klic];
 }
 
 /**

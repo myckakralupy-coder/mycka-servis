@@ -76,7 +76,9 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `zaloha_web_spust_planovane` v noci a dohánění každou hodinu, denní `zaloha_kontrola` pro hlídač; `zaloha_data`
   bez souborů z `zalohy`),
   `047_rutina_pistole_spary_boxy.sql` (Umýt pistole a Práškem vyčistit spáry po boxech v jednom řádku vedle sebe;
-  dnešní odkliknutí za celou myčku se zapíše i na každý box, starší dny bere appka za všechny boxy)
+  dnešní odkliknutí za celou myčku se zapíše i na každý box, starší dny bere appka za všechny boxy),
+  `048_rutina_posyp_jednou.sql` (posyp jen jednou: „✓ Posypáno“ na kartě odklikne v rutině „Posypat kolem boxů“ a
+  odkliknutí v rutině zapíše posyp a vyřídí výzvu; zrušení jednoho zruší i druhé)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -273,6 +275,12 @@ stejné ⏰ Odložit mají hlášky, odhrnutí sněhu a připomínky ze zápisn�
 1.42 – událost `posyp_vyzva`) dostane jen ten, kdo je v práci (běží mu docházka, nebo má podle rozpisu směnu):
 10 minut po vzniku výzvy, pak po 30 minutách (nejvýš 6×), po odkladu hned; v nočním klidu nic. Při sněžení zůstává
 odhrnout → posypat (posyp platí 6 hodin); bez výzev (bez signálu, starší databáze) se při mrazu posype jako dřív.
+Posyp se nezapisuje dvakrát (`db/048`, Michal 12. 12.: „koukni, jestli se něco v rutině nezdvojuje“): posyp z karty
+odklikne v dnešní rutině „Posypat kolem boxů ❄️“ (poznámka „Posypáno na kartě Posyp“) a odkliknutí té položky v rutině
+zapíše posyp s důvodem `rutina` (když za poslední 2 hodiny žádný není) – vyřídí tím výzvu a razítko na kartě uvidí
+všichni. „Posypat nevyhřívané části betonu u Boxu 5“ zůstává zvlášť. Pruh nahoře v rutině počítá, co se včera
+nestihlo, jak to tehdy v rutině bylo: po přepnutí položky na boxy (pistole, spáry) je včerejší jedna položka
+za celou myčku pořád jedna, ne pět (`nestihnute` v `dnyRutiny`).
 
 **🤖 AI ovládá appku** (`db/034`, `supabase/functions/ai`, `ai/navod.md`, Michal 6. 12.: „potřebuju, aby appku mohla
 ovládat AI, která do appky bude přistupovat zvenku … a rád bych měl přístup do své AI přímo z aplikace, ale bez placené

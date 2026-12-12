@@ -2,7 +2,7 @@
 import { h, ikona, panel, toast, vyber, fotky } from '../ui.js';
 import {
   polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ, zimaUzDnes,
-  dnyRutiny, nedelaneDny, vPraciPoDnech, hrisniciPolozek, hrisniciRutiny, nejvetsiHrisnici,
+  dnyRutiny, nedelaneDny, vPraciPoDnech, hrisniciPolozek, hrisniciRutiny, nejvetsiHrisnici, klicePoBoxech,
   NEDELANO_NEJVIC, NEDELANO_VYKRICNIK, HRISNIK_DNI,
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
@@ -56,6 +56,8 @@ async function predchoziDny(ctx, den) {
       rutina,
       nikdo: Boolean(vceraDen?.nikdo),
       vcerejsi: new Set(vceraDen && !vceraDen.nikdo ? [...vceraDen.seznam].filter((k) => !vceraDen.hotove.has(k)) : []),
+      // Totéž, jak to včera v rutině bylo (na počet v pruhu): co se včera odškrtávalo za celou myčku, je jedna položka.
+      vcerejsiPolozky: vceraDen && !vceraDen.nikdo ? vceraDen.nestihnute : [],
       // Kdo co vynechal („největší hříšník“) vidí všichni, počítá se od hrisnik_od.
       hrisnici: {
         sekce: new Map(ctx.zaklad.rutina.map((p) => [p.id, p.sekce])),
@@ -66,7 +68,7 @@ async function predchoziDny(ctx, den) {
     };
   } catch (e) {
     console.warn('Předchozí dny rutiny se nenačetly:', e);
-    return { rutina: { dny: [], dal: false }, nikdo: false, vcerejsi: new Set(), hrisnici: null };
+    return { rutina: { dny: [], dal: false }, nikdo: false, vcerejsi: new Set(), vcerejsiPolozky: [], hrisnici: null };
   }
 }
 
@@ -150,18 +152,23 @@ export async function obrazovkaRutina(ctx) {
     return misto === 'mycka' ? nazev : `${ctx.misto(misto)} – ${nazev}`;
   };
   const vceraMimoDnes = [...vcerejsi].filter((k) => !polozky.some((p) => p.klic === k));
+  const dnesKlice = new Set(polozky.map((p) => p.klic));
+  const poBoxech = new Set(ctx.zaklad.rutina.filter((x) => x.pro_kazdy_box).map((x) => x.id));
   const radekPruhu = (ikona, ...obsah) => h('div', { class: 'pruh-radek' }, h('span', null, ikona), h('div', null, ...obsah));
   function aktualizujVcera() {
     const kdy = `Včera (${nazevDne(vcera)} ${formatDatum(vcera)})`;
     const radky = [];
-    const zbyvaVcera = polozky.filter((p) => vcerejsi.has(p.klic) && !zapisy.has(p.klic)).length;
+    // Počty jako včera v rutině (pistole odškrtávané za celou myčku = jedna položka), i když je dnes po boxech.
+    const pocetVcera = predchozi.vcerejsiPolozky.length;
+    const zbyvaVcera = predchozi.vcerejsiPolozky
+      .filter((k) => klicePoBoxech(k, poBoxech).some((x) => dnesKlice.has(x) && !zapisy.has(x))).length;
     const sVykricnikem = polozky.filter((p) => dlouho(p.klic));
     const zbyvaDlouho = sVykricnikem.filter((p) => !zapisy.has(p.klic)).length;
     if (predchozi.nikdo) radky.push(radekPruhu('⏰', h('b', null, `${kdy} rutinu nikdo neodklikl.`)));
-    else if (vcerejsi.size) {
+    else if (pocetVcera) {
       const dnesTaky = vcerejsi.size - vceraMimoDnes.length;
       radky.push(radekPruhu('⏰',
-        h('b', null, `${kdy} se ${nestihlo(vcerejsi.size)} ${pocetPolozek(vcerejsi.size)}.`), ' ',
+        h('b', null, `${kdy} se ${nestihlo(pocetVcera)} ${pocetPolozek(pocetVcera)}.`), ' ',
         dnesTaky ? (zbyvaVcera ? `V dnešní rutině jsou označené ⏰${sVykricnikem.length ? ' nebo ❗' : ''} – zbývá ${zbyvaVcera}.` : 'Dnes už jsou hotové ✓') : null,
         vceraMimoDnes.length ? h('div', { class: 'vcera-mimo' }, `Dnes v rutině nejsou: ${vceraMimoDnes.map(jmenoKlice).join(', ')}.`) : null));
     }

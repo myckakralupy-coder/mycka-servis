@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -3080,6 +3080,74 @@ ok++;
   over((await db.query('select public.zaloha_kontrola() n')).rows[0].n === 0, 'záloha dat webu ještě nikdy neběžela → nic');
   r = await jako(S, 'select public.zaloha_kontrola()');
   over(Boolean(r.chyba), 'appka kontrolu záloh přímo nespustí');
+}
+
+// ---------- 048: posyp jen jednou – karta Posyp a „Posypat kolem boxů“ v rutině se odkliknou navzájem (Michal 12. 12.) ----------
+{
+  await db.exec(sql('db/048_rutina_posyp_jednou.sql'));
+  await db.exec(sql('db/048_rutina_posyp_jednou.sql'));   // jde pustit znovu
+  await db.exec(`delete from public.posyp_vyzva; delete from public.posyp;
+    delete from public.rutina_zapis where polozka_id in ('posyp_boxy', 'posyp_box5', 'kose') and den = public.dnes();
+    update public.rutina_polozka set aktivni = true where id = 'posyp_boxy';`);
+  const tik = async (id = 'posyp_boxy') => (await db.query('select * from public.rutina_zapis where den = public.dnes() and polozka_id = $1', [id])).rows[0];
+  const posypy = async () => (await db.query("select * from public.posyp where druh = 'posyp' order by kdy")).rows;
+  await db.query("insert into public.dochazka (osoba_id, den, prichod) values ($1, public.dnes(), now() - interval '5 minutes')", [A]);
+  let r = await jako(A, "select public.posyp_vyzvat('prichod', -3) v");
+  over(r.rows?.[0]?.v?.stav === 'ceka', 'posyp+rutina: výzva čeká', JSON.stringify(r));
+
+  // Posypáno na kartě → v rutině odkliknuté „Posypat kolem boxů“ (Box 5 zůstává)
+  r = await jako(A, "insert into public.posyp (druh, duvod, teplota) values ('posyp', 'mrzne', -3) returning id, kdy");
+  const pos = r.rows?.[0];
+  let t = await tik();
+  over(t?.vysledek === 'ok' && t.zapsal === A && t.poznamka === 'Posypáno na kartě Posyp' && +new Date(t.odklik) === +new Date(pos.kdy),
+    'posyp+rutina: Posypáno na kartě odklikne v rutině Posypat kolem boxů (kdo a kdy)', JSON.stringify(t));
+  over(!(await tik('posyp_box5')), 'posyp+rutina: Box 5 se neodklikne (jiné místo)');
+  over((await posypy()).length === 1, 'posyp+rutina: odkliknutí z karty nezaloží druhý posyp');
+  await jako(A, 'delete from public.posyp where id = $1', [pos.id]);
+  over(!(await tik()), 'posyp+rutina: zrušený posyp zruší i odkliknutí v rutině');
+
+  // Odkliknutí v rutině → posyp (vyřídí výzvu), zrušené odkliknutí ho smaže
+  r = await jako(B, "insert into public.rutina_zapis (den, polozka_id, misto_id, vysledek) values (public.dnes(), 'posyp_boxy', 'mycka', 'ok')");
+  over(!r.chyba, 'posyp+rutina: odkliknutí v rutině projde', r.chyba);
+  let p = await posypy();
+  let v = (await db.query("select * from public.posyp_vyzva where den = public.dnes() and slot = 'prichod'")).rows[0];
+  over(p.length === 1 && p[0].duvod === 'rutina' && p[0].zapsal === B && v.stav === 'posypano' && v.vyridil === B,
+    'posyp+rutina: odkliknutí v rutině zapíše posyp a vyřídí výzvu na kartě', JSON.stringify({ p, v }));
+  over(!(await tik()).poznamka, 'posyp+rutina: odkliknutí v rutině zůstane, jak bylo');
+  await jako(B, "delete from public.rutina_zapis where den = public.dnes() and polozka_id = 'posyp_boxy'");
+  v = (await db.query("select * from public.posyp_vyzva where den = public.dnes() and slot = 'prichod'")).rows[0];
+  over((await posypy()).length === 0 && v.stav === 'ceka', 'posyp+rutina: zrušené odkliknutí smaže posyp a výzva zase čeká');
+
+  // Problém v rutině posyp nezapíše, oprava na ✓ ano; posyp před chvílí → druhý nevznikne
+  await jako(B, "insert into public.rutina_zapis (den, polozka_id, misto_id, vysledek, poznamka) values (public.dnes(), 'posyp_boxy', 'mycka', 'problem', 'Došla sůl')");
+  over((await posypy()).length === 0, 'posyp+rutina: problém (došla sůl) posyp nezapíše');
+  await jako(B, "update public.rutina_zapis set vysledek = 'ok' where den = public.dnes() and polozka_id = 'posyp_boxy'");
+  over((await posypy()).length === 1, 'posyp+rutina: oprava na ✓ posyp zapíše');
+  await jako(B, "update public.rutina_zapis set poznamka = 'jo' where den = public.dnes() and polozka_id = 'posyp_boxy'");
+  over((await posypy()).length === 1, 'posyp+rutina: další úprava odkliknutí druhý posyp nezaloží');
+  await db.exec("delete from public.rutina_zapis where den = public.dnes() and polozka_id = 'posyp_boxy'; delete from public.posyp;");
+  await jako(A, "insert into public.posyp (druh, duvod) values ('posyp', 'snezi')");
+  await db.query("delete from public.rutina_zapis where den = public.dnes() and polozka_id = 'posyp_boxy'");
+  await jako(B, "insert into public.rutina_zapis (den, polozka_id, misto_id, vysledek) values (public.dnes(), 'posyp_boxy', 'mycka', 'ok')");
+  over((await posypy()).length === 1, 'posyp+rutina: posyp před chvílí už je → z rutiny druhý nevznikne');
+
+  // Není třeba sypat ani odhrnutí rutinu neodklikají; vypnutá položka taky ne; jiné položky nic
+  await db.exec("delete from public.rutina_zapis where den = public.dnes() and polozka_id = 'posyp_boxy'; delete from public.posyp;");
+  await jako(A, "insert into public.posyp (druh, duvod) values ('nesypat', 'mrzne')");
+  await jako(A, "insert into public.posyp (druh, duvod) values ('odhrnuti', 'snezi')");
+  over(!(await tik()), 'posyp+rutina: Není třeba sypat ani odhrnutí rutinu neodkliknou');
+  await jako(A, "insert into public.rutina_zapis (den, polozka_id, misto_id, vysledek) values (public.dnes(), 'kose', 'mycka', 'ok')");
+  over((await posypy()).length === 0, 'posyp+rutina: jiná položka rutiny posyp nezapíše');
+  await db.query("update public.rutina_polozka set aktivni = false where id = 'posyp_boxy'");
+  await jako(A, "insert into public.posyp (druh, duvod) values ('posyp', 'mrzne')");
+  over(!(await tik()), 'posyp+rutina: vypnutou položku rutiny posyp neodklikne');
+  await db.query("update public.rutina_polozka set aktivni = true where id = 'posyp_boxy'");
+
+  // Nahlížející posyp nezapíše a odkliknutí mu neprojde – spojení nic neobchází
+  await db.exec("delete from public.posyp; delete from public.rutina_zapis where den = public.dnes() and polozka_id in ('posyp_boxy', 'kose');");
+  over(Boolean((await jako(N, "insert into public.posyp (druh, duvod) values ('posyp', 'mrzne')")).chyba) && !(await tik()), 'posyp+rutina: nahlížející nic nezapíše');
+  await db.exec(`delete from public.posyp_vyzva; delete from public.posyp; delete from public.dochazka where odchod is null;
+    delete from public.rutina_zapis where den = public.dnes() and polozka_id in ('posyp_boxy', 'kose');`);
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);
