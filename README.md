@@ -71,7 +71,10 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   + na motohodinu, jako `modelVody` v appce), nová `vykyvy_vodomer`, večerní `voda_kontrola` přes pg_cron ve 21:37 UTC
   po robotovi motohodin, i posledních 7–14 dní),
   `045_rutina_hrisnici_vsem.sql` (jen přidává: `rutina_v_praci` – kdo byl který den v práci, jen den a člověk, pro
-  hříšníky rutiny, které teď vidí celý tým)
+  hříšníky rutiny, které teď vidí celý tým),
+  `046_zaloha_webu.sql` (jen přidává: záloha dat webu – stav v `zaloha_stav`, soukromé úložiště `zalohy`, plánovač
+  `zaloha_web_spust_planovane` v noci a dohánění každou hodinu, denní `zaloha_kontrola` pro hlídač; `zaloha_data`
+  bez souborů z `zalohy`)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -418,10 +421,41 @@ Každou noc (pg_cron, 2:17 UTC) a tlačítkem ve Správě → Nastavení → �
   (vyrobí ho skript, pak ho už nikomu nevydá) a uloží adresu i klíč do Supabase Vault. Na Disku ve složce
   „Myčka – zálohy“ drží 30 dní dokola (starší jdou do koše, nejnovějších 5 zůstane vždycky), fotky ve stejných
   složkách jako v appce (posílají se jen nové a změněné). Když záloha 48 hodin nepřijde, skript pošle e-mail.
-- na **server webu** (Cloudflare), pokud ho nová verze serveru přijímá.
+- na **server webu** (Cloudflare, mycka-api od verze 1.43): drží posledních 7 nocí a kopie souborů z úložiště.
+  Posílá se jako base64 po kusech do 1,8 MB (`/api/servis/zaloha/kus`, pak potvrzení s názvem, velikostí
+  a kontrolním součtem), soubory stejně (`/soubor`); co ze servisu zmizí, smaže server po 30 dnech.
 
 Hesla, tokeny a obsah trezoru (token Fio, klíč webu, klíč Disku) v záloze nejsou. Stav poslední zálohy vidí
 správce v appce.
+
+### Data webu (Michal 12. 12.: „Udělej to neprůstřelný i s daty“ a „účty všech lidí a flotil s galeriemi“)
+
+Server webu má svá data jen u Cloudflare (D1): členy Klubu a jejich účty, firmy, karty a použití karet, vouchery,
+hlášení, nastavení i fotky z galerií flotil a fotky závad. `db/046_zaloha_webu.sql` a funkce `zaloha`
+(`{ akce: 'zalohuj_web' }`, logika v `supabase/functions/zaloha/web.js`) je každou noc ve 2:47 UTC stáhnou přes
+`/api/servis/zaloha-webu` (jen čtení, klíč propojení; tabulky po stránkách, fotky po jedné) a uloží mimo Cloudflare:
+
+- jako `web-zaloha-RRRR-MM-DD-HHMM.json.gz` (formát `mycka-web-zaloha`, fotky v něm jen odkazem) do soukromého
+  úložiště Supabase `zalohy/web/…` a na Google Disk do „Myčka – zálohy/Web myčky“ – obojí 30 dní dokola,
+  nejnovějších 5 zůstane vždycky;
+- fotky na Disk zvlášť do „Web myčky/fleet_photos/12.jpg“, „reports/45.jpg“ (jen nové; seznam toho, co na Disku je,
+  drží skript v `seznam-fotek.json` a jednou za týden ho sestaví znovu podle složek). Co se za noc nestihne, dožene
+  plánovač každou hodinu v :52 (`zaloha_web_spust_planovane(true)` – volá se, jen když je co dohánět; když noční
+  záloha nevyšla, zkusí ji celou znovu nejdřív po 6 hodinách). Fotka, která z webu zmizela (k flotilám se po 60 dnech
+  mažou, firmám to slibujeme), jde na Disku do koše hned další noc; když jich zmizí naráz moc (víc než třetina),
+  nic se nemaže a hlídač to ohlásí.
+
+Do zálohy webu nejdou počítadla pokusů, přihlašovací kódy (platí hodinu), výřezy fotek (server je z fotky udělá
+znovu) a zálohy servisu, které na serveru webu leží. Záloha webu obsahuje i klíče serveru (podpisy odkazů, oznámení
+do telefonů, klíč propojení) – po obnově tak všechno funguje jako dřív; drží se jen na Disku myčky a v Supabase.
+
+Skript na Disku musí být verze 2 (`google/zaloha.gs.txt`): starý data webu nezná a appka ve Správě ukáže, jak ho
+aktualizovat (stejný projekt, nový kód, Implementovat → Spravovat implementace → ✏️ → Nová verze; adresa zůstane).
+Hlídání: hlídač servisu (`zaloha_kontrola`, 7:41 UTC) jednou denně jedním upozorněním ohlásí, co ze záloh nejde
+(kopie na server webu, data webu, fotky), skript na Disku pošle e-mail, když 48 hodin nepřijde záloha servisu nebo
+dat webu, a server webu sám ozve správci do telefonu, když mu dva dny nepřišla záloha servisu nebo si servis nestáhl
+data (i když je Supabase mimo provoz). Testy: `test/test_zaloha_skript.mjs` (skript Disku nad napodobeninou Googlu
+`test/gas_mock.mjs`, stažení dat webu, dávky fotek), `test/test_db.mjs` (046), v mycka-api `test/zalohy.mjs`.
 
 Obnova do čisté databáze (třeba nový projekt Supabase):
 
@@ -436,6 +470,15 @@ Obnova do čisté databáze (třeba nový projekt Supabase):
    `supabase/functions/*` a upravit `config.js`.
 
 Obnovu testuje `test/test_db.mjs`: záloha se nahraje do čisté databáze po migracích a porovná se obsah všech tabulek.
+
+Když není Google Disk, je záloha servisu i na serveru webu (posledních 7 nocí):
+`ADMIN_HESLO=… node scripts/stahni_zalohu_z_webu.mjs [složka]` (heslo správy webu; `--seznam` jen vypíše, `--zaloha …`
+vybere starší) ji stáhne i se soubory do složky ve stejném tvaru jako na Disku a ověří kontrolní součet; dál bod 2.
+
+Obnova dat webu (nová D1, když se data u Cloudflare ztratí): v mycka-api README → Záloha a obnova webu –
+`ADMIN_HESLO=… node scripts/zaloha_webu.mjs obnov web-zaloha-….json.gz` se složkou „Web myčky“ stáhnutou z Disku
+(nebo zálohou z úložiště Supabase `zalohy/web/…`; fotky jsou jen na Disku). Pro rychlý návrat o pár dní zpátky má
+Cloudflare D1 i vlastní Time Travel (posledních 7 dní zdarma, 30 dní s placeným Workers).
 
 ## Odhad provozu podle počasí
 

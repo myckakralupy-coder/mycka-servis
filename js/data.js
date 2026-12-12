@@ -1001,6 +1001,8 @@ function supabaseData({ url, klic }) {
   // ukáže stav, spustí zálohu hned a připojí Disk; adresa a klíč skriptu jsou v trezoru, appka je zpátky nedostane.
   d.stavZalohy = async () => (await sb.select('zaloha_stav', 'select=*'))[0] || null;
   d.zalohujTed = () => sb.funkce('zaloha', { akce: 'zalohuj' });
+  // Záloha dat webu (db/046): členové Klubu, firmy, vouchery a fotky z galerií na Disk a do Supabase.
+  d.zalohujWebTed = () => sb.funkce('zaloha', { akce: 'zalohuj_web' });
   d.pripojDiskZalohy = (url) => sb.funkce('zaloha', { akce: 'pripojit_disk', url });
   d.odpojDiskZalohy = () => sb.funkce('zaloha', { akce: 'odpojit_disk' });
   // Flotily (Michal 1. 12.): útrata firemních karet z A5 (posílá server webu ve 20:00) a platby z Fio přiřazené k firmám.
@@ -2527,12 +2529,16 @@ function ukazkaData(config) {
   d.stavZalohy = async () => {
     jenSpravce();
     const dnes3 = new Date(`${dnesISO()}T03:17:00`).toISOString();
+    const dnes347 = new Date(`${dnesISO()}T03:47:00`).toISOString();
     return {
       ukazka: true, posledni_pokus: dnes3, posledni_uspech: dnes3, chyba: null, velikost: 3_874_211, radku: 2417, tabulek: 39, souboru: 2,
-      disk_pripojen: dnes3, disk_slozka: null, disk_posledni: dnes3, disk_chyba: null, web_posledni: dnes3, web_chyba: null,
+      disk_pripojen: dnes3, disk_slozka: null, disk_posledni: dnes3, disk_chyba: null, web_posledni: dnes3, web_chyba: null, disk_verze: 2,
+      web_data_pokus: dnes347, web_data_uspech: dnes347, web_data_disk: dnes347, web_data_supabase: dnes347, web_data_chyba: null,
+      web_data_radku: 18_406, web_data_tabulek: 29, web_data_velikost: 1_204_331, web_fotky: 812, web_fotky_zbyva: 0, web_fotky_chyba: null, web_server: '1.43.0',
     };
   };
   d.zalohujTed = async () => { jenSpravce(); return { ok: true, ukazka: true }; };
+  d.zalohujWebTed = async () => { jenSpravce(); return { ok: true, ukazka: true }; };
   d.pripojDiskZalohy = async () => { jenSpravce(); chyba('V ukázce se Google Disk nepřipojuje – v ostré appce ano.'); };
   d.odpojDiskZalohy = async () => { jenSpravce(); chyba('V ukázce se Disk neodpojuje.'); };
   // Flotily v ukázce: tři vymyšlené firmy za poslední tři měsíce (jedna dluží, jedna čeká, jedna zaplatila).

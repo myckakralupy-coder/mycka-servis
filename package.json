@@ -5,7 +5,7 @@
   "description": "Servisní aplikace myčky Kralupy (PWA + Supabase)",
   "scripts": {
     "sql": "node scripts/generuj_sql.mjs",
-    "test": "node test/test_logika.mjs && node test/test_offline.mjs && node test/test_google.mjs && node test/test_vyuctovani.mjs && node test/test_robot.mjs && node test/test_db.mjs && node test/test_ai_chat.mjs && node test/test_sw.mjs && python3 test/test_pocasi.py && python3 test/test_provoz_pocasi.py",
+    "test": "node test/test_logika.mjs && node test/test_offline.mjs && node test/test_google.mjs && node test/test_zaloha_skript.mjs && node test/test_vyuctovani.mjs && node test/test_robot.mjs && node test/test_db.mjs && node test/test_ai_chat.mjs && node test/test_sw.mjs && python3 test/test_pocasi.py && python3 test/test_provoz_pocasi.py",
     "sw": "node scripts/generuj_sw.mjs"
   },
   "devDependencies": {

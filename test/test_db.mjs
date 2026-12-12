@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -3006,6 +3006,80 @@ ok++;
   v = await vPraci(null);
   over(Boolean(v.chyba), 'veřejný klíč funkci nezavolá', JSON.stringify(v.rows));
   await db.query('delete from public.dochazka where den in ($1, $2, $3) and osoba_id in ($4, $5)', [den(-3), den(-50), den(-4), A, B]);
+}
+
+// ---------- 046: záloha dat webu (Michal 12. 12.: „Udělej to neprůstřelný i s daty“, „účty všech lidí a flotil s galeriemi“) ----------
+{
+  await db.exec(sql('db/046_zaloha_webu.sql'));   // po znovu puštěné 014 výš (vrací starou zaloha_zapis a zaloha_data)
+  await db.exec(sql('db/046_zaloha_webu.sql'));   // jde pustit znovu
+  const zapis = (p) => jakoSluzba('select public.zaloha_zapis($1::jsonb)', [JSON.stringify(p)]);
+  const odeslane = async () => (await db.query("select body, headers from net.odeslane where body ->> 'akce' = 'zalohuj_web' order by id")).rows;
+  const spust = async (dohnat) => (await db.query('select public.zaloha_web_spust_planovane($1) as id', [dohnat])).rows[0].id;
+  let r = await zapis({ web_data_pokus: '2026-12-12T02:47:00Z', web_data_uspech: '2026-12-12T02:48:30Z', web_data_radku: 1234, web_data_tabulek: 29,
+    web_data_velikost: 456789, web_data_disk: '2026-12-12T02:48:20Z', web_data_supabase: '2026-12-12T02:48:10Z', web_fotky: 812, web_fotky_zbyva: 300,
+    web_fotky_chyba: null, web_data_chyba: null, web_server: '1.43.0', disk_verze: 2 });
+  over(!r.chyba, 'funkce zaloha zapíše stav dat webu', r.chyba);
+  r = await jako(S, 'select web_data_radku, web_fotky, web_fotky_zbyva, web_server, disk_verze from public.zaloha_stav');
+  over(JSON.stringify(r.rows?.[0]) === JSON.stringify({ web_data_radku: 1234, web_fotky: 812, web_fotky_zbyva: 300, web_server: '1.43.0', disk_verze: 2 }), 'správce vidí stav dat webu', JSON.stringify(r));
+  r = await jako(A, 'select web_data_radku from public.zaloha_stav');
+  over(!r.chyba && !r.rows.length, 'zaměstnanec stav záloh nevidí', JSON.stringify(r));
+  r = await jako(S, "select public.zaloha_zapis('{}'::jsonb)");
+  over(Boolean(r.chyba), 'appka stav záloh sama nezapíše');
+  // úložiště „zalohy“: soukromé, a jeho soubory nejdou do zálohy servisu (jinak by se zálohovaly dvakrát)
+  const b = (await db.query("select public from storage.buckets where id = 'zalohy'")).rows[0];
+  over(b && b.public === false, 'úložiště zalohy je soukromé', JSON.stringify(b));
+  await db.query("insert into storage.objects (bucket_id, name, metadata) values ('zalohy', 'web/web-zaloha-2026-12-12-0347.json.gz', '{\"size\": 5}')");
+  r = await jakoSluzba('select public.zaloha_data() as z');
+  over(!r.rows[0].z.soubory.some((x) => x.bucket === 'zalohy') && r.rows[0].z.soubory.some((x) => x.bucket === 'fotky'), 'zálohy webu nejdou do seznamu souborů servisu', JSON.stringify(r.rows[0].z.soubory.map((x) => x.bucket)));
+  await db.query("delete from storage.objects where bucket_id = 'zalohy'");
+  // plánovač: celá záloha v noci, dohánění jen když je co
+  if (!(await db.query("select 1 from vault.secrets where name = 'zaloha_planovac'")).rows.length) {
+    await db.query("select vault.create_secret($1, 'zaloha_planovac', '')", ['p'.repeat(64)]);
+  }
+  const klicPlanovace = (await db.query("select decrypted_secret k from vault.decrypted_secrets where name = 'zaloha_planovac'")).rows[0].k;
+  const pred = (await odeslane()).length;
+  over(Boolean(await spust(false)), 'noční záloha dat webu se zavolá');
+  let o = (await odeslane()).slice(pred);
+  over(o.length === 1 && JSON.stringify(o[0].body) === JSON.stringify({ akce: 'zalohuj_web', dohnat: false, planovane: true }) && o[0].headers.Authorization === `Bearer ${klicPlanovace}`,
+    'volá funkci zaloha s klíčem plánovače', JSON.stringify(o));
+  const nastav = (p) => db.query('update public.zaloha_stav set web_data_pokus = $1, web_data_uspech = $2, web_fotky_zbyva = $3 where id = 1', p);
+  const hod = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  await nastav([hod(2), hod(2), 300]);
+  over(Boolean(await spust(true)), 'fotky zbývají → dohánění');
+  o = (await odeslane()).at(-1);
+  over(o.body.dohnat === true, 'dohánění jen fotky', JSON.stringify(o.body));
+  await nastav([hod(0.2), hod(0.2), 300]);
+  over((await spust(true)) === null, 'těsně po noční záloze se nedohání');
+  await nastav([hod(2), hod(2), 0]);
+  over((await spust(true)) === null, 'nic nezbývá → nic se nevolá');
+  await nastav([hod(7), hod(31), 0]);
+  over(Boolean(await spust(true)) && (await odeslane()).at(-1).body.dohnat === false, 'noční nevyšla → celá znovu (nejdřív po 6 hodinách)');
+  await nastav([hod(2), hod(31), 0]);
+  over((await spust(true)) === null, 'nevyšla, ale zkoušelo se před 2 hodinami → zatím ne');
+  r = await jako(S, 'select public.zaloha_web_spust_planovane(false)');
+  over(Boolean(r.chyba), 'appka plánovač zálohy webu přímo nespustí');
+  // hlídač záloh: jednou denně jedno upozornění se vším, co nejde
+  const hlidac = async () => (await db.query("select nazev, text from public.hlidac where klic = 'zaloha:denni' order by vytvoreno")).rows;
+  await db.query("delete from public.hlidac where klic = 'zaloha:denni'");
+  await db.query("update public.zaloha_stav set posledni_pokus = now() - interval '5 hours', web_chyba = null, web_data_pokus = now() - interval '5 hours', web_data_uspech = now() - interval '5 hours', web_data_chyba = null, web_fotky_chyba = null where id = 1");
+  over((await db.query('select public.zaloha_kontrola() n')).rows[0].n === 0 && !(await hlidac()).length, 'všechno v pořádku → nic');
+  const STARY = 'Skript zálohy na Google Disku je starý – data webu a fotky z galerií na Disk zatím nejdou.';
+  await db.query("update public.zaloha_stav set web_chyba = 'Server webu zálohy zatím nepřijímá (čeká se na novou verzi serveru).', web_data_chyba = $1, web_fotky_chyba = $1 where id = 1", [STARY]);
+  over((await db.query('select public.zaloha_kontrola() n')).rows[0].n === 1, 'něco nejde → jedno upozornění');
+  let h = await hlidac();
+  over(h.length === 1 && h[0].nazev === 'Zálohy: něco nejde' && h[0].text === `Kopie zálohy servisu na serveru webu: Server webu zálohy zatím nepřijímá (čeká se na novou verzi serveru). · ${STARY}`,
+    'text: co nejde, stejné věci jen jednou', JSON.stringify(h));
+  over((await db.query('select public.zaloha_kontrola() n')).rows[0].n === 0 && (await hlidac()).length === 1, 'podruhé do 20 hodin nic');
+  await db.query("delete from public.hlidac where klic = 'zaloha:denni'");
+  await db.query("update public.zaloha_stav set web_chyba = null, web_data_chyba = null, web_fotky_chyba = null, web_data_uspech = now() - interval '40 hours' where id = 1");
+  await db.query('select public.zaloha_kontrola()');
+  h = await hlidac();
+  over(h.length === 1 && /^Data webu \(Klub, firmy, galerie\) se nezálohují, poslední povedená \d+\. \d+\.\.$/.test(h[0].text), 'data webu se 40 hodin nezálohují → upozornění', JSON.stringify(h));
+  await db.query("delete from public.hlidac where klic = 'zaloha:denni'");
+  await db.query("update public.zaloha_stav set web_data_pokus = null, web_data_uspech = null where id = 1");
+  over((await db.query('select public.zaloha_kontrola() n')).rows[0].n === 0, 'záloha dat webu ještě nikdy neběžela → nic');
+  r = await jako(S, 'select public.zaloha_kontrola()');
+  over(Boolean(r.chyba), 'appka kontrolu záloh přímo nespustí');
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

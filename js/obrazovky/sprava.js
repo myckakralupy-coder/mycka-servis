@@ -438,7 +438,9 @@ function kartaWebu(ctx) {
 
 // Záloha dat (Michal 1. 12.: „Potřebuji mít všechna data zálohovaná proti chybě serveru“). Každou noc funkce zaloha
 // uloží celou databázi i fotky na Google Disk (myckakralupy@gmail.com, složka „Myčka – zálohy“, 30 dní dokola) a na
-// server webu. Tady je vidět, jak poslední záloha dopadla, jde zálohovat hned a připojit Disk.
+// server webu. Od 12. 12. („Udělej to neprůstřelný i s daty“, db/046) i data webu – členy Klubu, firmy, karty, vouchery,
+// hlášení a fotky z galerií – na Disk („Web myčky“) a do Supabase. Tady je vidět, jak poslední zálohy dopadly, jde
+// zálohovat hned, připojit Disk a aktualizovat na něm skript.
 const velikost = (b) => (b >= 1048576
   ? `${(b / 1048576).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} MB`
   : `${Math.max(1, Math.round((b || 0) / 1024))} kB`);
@@ -474,40 +476,64 @@ function kartaZalohy(ctx) {
     const disk = !s?.disk_pripojen ? 'nepřipojený'
       : s.disk_chyba ? `⚠️ ${s.disk_chyba}` : s.disk_posledni ? `✅ naposledy ${kdy(s.disk_posledni)}` : '✅ připojený';
     const web = s?.web_chyba ? `⚠️ ${s.web_chyba}` : s?.web_posledni ? `✅ naposledy ${kdy(s.web_posledni)}` : 'zatím nic';
+    // data webu (db/046): kdy, kolik, kam; fotky z galerií na Disk
+    const kam = [s?.web_data_disk && s.web_data_disk >= (s.web_data_pokus || '') ? 'Disk' : '', s?.web_data_supabase && s.web_data_supabase >= (s.web_data_pokus || '') ? 'Supabase' : '']
+      .filter(Boolean).join(' i ');
+    const dataWebu = !s?.web_data_pokus ? 'zatím neběžela'
+      : [s.web_data_uspech ? `✅ naposledy ${kdy(s.web_data_uspech)}${s.web_data_radku ? ` · ${kusu(s.web_data_radku, ['řádek', 'řádky', 'řádků'])}` : ''}${kam ? ` · ${kam}` : ''}` : '❌ zatím se nepovedla',
+        s.web_data_chyba ? `⚠️ ${s.web_data_chyba}` : ''].filter(Boolean).join(' · ');
+    const fotkyWebu = s?.web_fotky_chyba ? `⚠️ ${s.web_fotky_chyba}`
+      : s?.web_fotky == null ? 'zatím nic'
+        : s.web_fotky_zbyva > 0 ? `⏳ nahrávají se, zbývá ${kusu(s.web_fotky_zbyva, ['fotka', 'fotky', 'fotek'])} z ${s.web_fotky.toLocaleString('cs-CZ')} (dohání se každou hodinu)`
+          : `✅ všech ${kusu(s.web_fotky, ['fotka', 'fotky', 'fotek'])}`;
+    const staryskript = s?.disk_pripojen && Number(s.disk_verze || 1) < 2;
     nahrad(mista,
       h('li', null, h('b', null, 'Google Disk: '), disk,
         s?.disk_slozka ? [' · ', h('a', { href: s.disk_slozka, target: '_blank', rel: 'noopener' }, 'otevřít složku')] : null),
-      h('li', null, h('b', null, 'Server webu: '), web));
+      h('li', null, h('b', null, 'Server webu: '), web),
+      h('li', null, h('b', null, 'Data webu (Klub, firmy, vouchery): '), dataWebu),
+      h('li', null, h('b', null, 'Fotky z galerií webu na Disku: '), fotkyWebu),
+      staryskript ? h('li', { class: 'chyba-text' }, h('b', null, '⚠️ Skript zálohy na Disku je starý. '),
+        'Data webu a fotky z galerií na Disk nepůjdou, dokud ho neaktualizuješ (jednou, pár minut): ',
+        h('button', { class: 'tl text', type: 'button', onclick: async () => { if (await pripojitDisk(ctx, s, { aktualizace: true })) ukaz(); } }, 'jak na to →')) : null);
     tlDisk.textContent = s?.disk_pripojen ? '☁️ Google Disk' : '☁️ Připojit Google Disk';
   };
   tlZalohovat.onclick = async () => {
     const puvodni = tlZalohovat.textContent;
     tlZalohovat.disabled = true;
-    tlZalohovat.textContent = '⏳ Zálohuji, chvíli to trvá…';
+    tlZalohovat.textContent = '⏳ Zálohuji servis, chvíli to trvá…';
     try {
       const v = await ctx.data.zalohujTed();
       if (v?.ukazka) toast('V ukázce se nic nezálohuje.');
       else if (v?.ok) {
         const kam = [v.disk?.ok ? 'na Google Disk' : '', v.web?.ok ? 'na server webu' : ''].filter(Boolean).join(' i ');
-        toast(`Zálohováno ${kam} (${velikost(v.velikost)}) ✓`);
-      } else toast(`Záloha se nepovedla: ${[v?.disk?.chyba, v?.web?.chyba].filter(Boolean).join(' · ')}`, 'chyba');
+        toast(`Servis zálohovaný ${kam} (${velikost(v.velikost)}) ✓`);
+      } else toast(`Záloha servisu se nepovedla: ${[v?.disk?.chyba, v?.web?.chyba].filter(Boolean).join(' · ')}`, 'chyba');
+      if (!v?.ukazka) {
+        tlZalohovat.textContent = '⏳ Zálohuji data webu…';
+        ukaz();
+        const w = await ctx.data.zalohujWebTed().catch((e) => ({ ok: false, chyba: e.message }));
+        if (w?.ok) {
+          toast(`Data webu zálohovaná (${kusu(w.radku, ['řádek', 'řádky', 'řádků'])}${w.fotkyPoslano ? `, ${kusu(w.fotkyPoslano, ['nová fotka', 'nové fotky', 'nových fotek'])} na Disk` : ''})${w.fotkyZbyva ? ` – další fotky se dohrají samy` : ''} ✓`);
+        } else toast(`Záloha dat webu: ${w?.chyba || 'nepovedla se'}`, 'chyba');
+      }
     } catch (e) { ctx.chyba(e); }
     tlZalohovat.disabled = false;
     tlZalohovat.textContent = puvodni;
     ukaz();
   };
-  tlDisk.onclick = async () => { if (await pripojitDisk(ctx, s)) ukaz(); };
+  tlDisk.onclick = async () => { if (await pripojitDisk(ctx, s, { aktualizace: Boolean(s?.disk_pripojen && Number(s.disk_verze || 1) < 2) })) ukaz(); };
   ukaz();
   return h('section', { class: 'karta' },
     h('h2', null, '💾 Záloha dat'),
     h('p', { class: 'popis', style: { marginBottom: '12px' } },
-      'Každou noc se celá databáze i fotky uloží mimo server appky: na Google Disk (složka „Myčka – zálohy“, posledních 30 dní) a na server webu. Hesla a klíče se nezálohují.'),
+      'Každou noc se celá databáze i fotky uloží mimo server appky: na Google Disk (složka „Myčka – zálohy“, posledních 30 dní) a na server webu. Data webu – účty členů Klubu, firmy s kartami, vouchery a fotky z galerií – jdou na Google Disk („Web myčky“) a do Supabase. Hesla a klíče appky se nezálohují.'),
     stav,
     mista,
     h('div', { class: 'tlacitka' }, tlZalohovat, tlDisk));
 }
 
-async function pripojitDisk(ctx, s) {
+async function pripojitDisk(ctx, s, { aktualizace = false } = {}) {
   const adresa = h('input', {
     class: 'vstup', type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: false, autocapitalize: 'off',
     placeholder: 'https://script.google.com/macros/s/…/exec', 'aria-label': 'Adresa webové aplikace',
@@ -530,10 +556,43 @@ async function pripojitDisk(ctx, s) {
   };
   return panel({
     titulek: '☁️ Záloha na Google Disk',
-    podtitulek: s?.disk_pripojen
-      ? 'Disk je připojený. Znovu ho připojíš jen při novém skriptu nebo jiném účtu.'
-      : 'Jednou, nejlépe na počítači. Zálohy pak budou na Disk chodit samy každou noc.',
+    podtitulek: aktualizace
+      ? 'Skript na Disku je starý (verze 1): neumí data webu a fotky z galerií. Aktualizace je jednou a adresa zůstane stejná.'
+      : s?.disk_pripojen
+        ? 'Disk je připojený. Znovu ho připojíš jen při novém skriptu nebo jiném účtu.'
+        : 'Jednou, nejlépe na počítači. Zálohy pak budou na Disk chodit samy každou noc.',
     obsah: (zavrit) => {
+      // Aktualizace skriptu z verze 1 (db/046, data webu): stejný projekt, nový kód, nová verze stejné implementace
+      if (aktualizace) {
+        const tlHotovo = h('button', { class: 'tl plne velke', type: 'button' }, 'Hotovo, vyzkoušet');
+        tlHotovo.onclick = async () => {
+          tlHotovo.disabled = true;
+          nahrad(zprava, '⏳ Zkouším zálohu dat webu na Disk…');
+          try {
+            const v = await ctx.data.zalohujWebTed();
+            if (v?.ukazka) { toast('V ukázce se nic nezálohuje.'); zavrit(true); return; }
+            if (v?.ok && !/je starý/.test(v.chyba || '')) {
+              toast(`Skript je aktuální, data webu jsou na Disku ✓${v.fotkyZbyva ? ' Fotky z galerií se dohrají samy.' : ''}`);
+              zavrit(true);
+              return;
+            }
+            chybaZpravy(/je starý/.test(v?.chyba || '') ? 'Na Disku je pořád starý skript. Je v něm vložený nový kód a nasazená nová verze (krok 3)?' : `Nepovedlo se: ${v?.chyba || 'neznámá chyba'}`);
+          } catch (e) { chybaZpravy(`Nepovedlo se: ${e.message}`); }
+          tlHotovo.disabled = false;
+        };
+        return h('div', { class: 'google-navod' },
+          h('ol', null,
+            h('li', null, 'Otevři ', h('a', { href: 'https://script.google.com/home', target: '_blank', rel: 'noopener' }, 'script.google.com'),
+              ' přihlášený jako ', h('b', null, 'myckakralupy@gmail.com'), ' a otevři projekt se zálohou (ten, který je už připojený).'),
+            h('li', null, 'Smaž celý kód a vlož nový: ',
+              h('button', { class: 'tl svetle', type: 'button', onclick: kopirovat }, '📋 Zkopírovat kód skriptu'), ' Pak ulož (💾).'),
+            h('li', null, h('b', null, 'Implementovat → Spravovat implementace'), ' (Deploy → Manage deployments) → u webové aplikace ', h('b', null, '✏️ upravit'),
+              ' → Verze: ', h('b', null, 'Nová verze'), ' → ', h('b', null, 'Implementovat'), '. Adresa zůstane stejná, nic se znovu nepřipojuje.'),
+            h('li', null, 'Dej ', h('b', null, 'Hotovo, vyzkoušet'), ' – appka hned zkusí zálohu dat webu na Disk.')),
+          zprava,
+          h('div', { class: 'mezera' }),
+          tlHotovo);
+      }
       const tl = h('button', { class: 'tl plne velke', type: 'button' }, 'Připojit a zálohovat');
       tl.onclick = async () => {
         const url = adresa.value.trim();

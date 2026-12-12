@@ -9,16 +9,31 @@
 //  3. fotky z úložiště pošle na obě místa zvlášť, a to jen ty, které tam ještě nejsou.
 // Stav (kdy a jak to dopadlo) zapíše do public.zaloha_stav, appka ho ukáže ve Správě.
 //
+// Data webu (Michal 12. 12.: „Udělej to neprůstřelný i s daty“ a „účty všech lidí a flotil s galeriemi“, db/046):
+// POST { akce: 'zalohuj_web' } každou noc (a hodinu co hodinu dohánění, { dohnat: true }) stáhne ze serveru webu
+// všechna data D1 (členové Klubu, firmy, karty, použití, vouchery, hlášení…, web.js) a uloží je mimo Cloudflare:
+// do Supabase (úložiště zalohy/web/…, 30 dní) a na Google Disk (Web myčky/…, 30 dní). Fotky z galerií flotil
+// a fotky závad jdou na Disk zvlášť, jen nové; co se za běh nestihne, dožene další hodina.
+//
 // Jen správce (přihlášení appky v hlavičce Authorization):
 // POST { akce: 'zalohuj' }               → záloha hned
+// POST { akce: 'zalohuj_web' }           → záloha dat webu hned
 // POST { akce: 'pripojit_disk', url }    → adresa webové aplikace skriptu; funkce si od skriptu vyzvedne klíč, uloží
 //                                          adresu i klíč do trezoru (appka je zpátky nedostane) a hned zálohuje
 // POST { akce: 'odpojit_disk' }          → zapomene adresu a klíč Disku (zálohy na Disku zůstanou)
-// Plánovač smí jen { akce: 'zalohuj' }. Hesla, klíče ani obsah trezoru do zálohy nejdou.
+// Plánovač smí jen { akce: 'zalohuj' } a { akce: 'zalohuj_web' }. Hesla, klíče ani obsah trezoru do zálohy nejdou.
+
+import { exportWebu, blobyNaDisk, zalohyKeSmazani } from './web.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const WEB = 'https://api.myckakralupy.cz/api/servis/zaloha';
+// server webu (proměnná WEB_API jen pro zkoušku proti místnímu serveru; v Supabase není nastavená)
+const API = (Deno.env.get('WEB_API') || 'https://api.myckakralupy.cz').replace(/\/$/, '');
+const WEB = `${API}/api/servis/zaloha`;
+const WEB_DATA = `${API}/api/servis/zaloha-webu`;
+const KUS = 1_800_000; // znaků base64 v jednom kusu pro server webu (D1 bere řádek do 2 MB)
+const ULOZISTE = 'zalohy'; // soukromé úložiště Supabase na zálohy dat webu (db/046)
+const STARY_SKRIPT = 'Skript zálohy na Google Disku je starý – data webu a fotky z galerií na Disk zatím nejdou. Aktualizuj ho: Správa → Nastavení → Záloha dat → ☁️ Google Disk.';
 const SKRIPT = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,200}\/exec$/;
 const CAS_NA_BEH_MS = 105_000; // funkce smí běžet 150 s; fotky, které se nevejdou, se pošlou příště
 const DAVKA_FOTEK = 6 * 1024 * 1024; // bajtů fotek v jednom odeslání na Disk
@@ -149,6 +164,17 @@ async function fotkyNaDisk(url: string, klic: string, soubory: Soubor[], start: 
 }
 
 // ---------- Server webu (Cloudflare) ----------
+// Server webu bere data jako base64 po kusech do 1,8 MB (každý kus zvlášť) a pak jedno potvrzení s názvem a velikostí.
+async function naWebKusy(hlavicka: string, data: Uint8Array): Promise<{ 'X-Kus-Id': string; 'X-Kusu': string }> {
+  const text = base64(data);
+  const id = `${Date.now().toString(36)}-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  let kusu = 0;
+  for (let i = 0; i < text.length; i += KUS) {
+    await naWeb(hlavicka, '/kus', text.slice(i, i + KUS), { 'Content-Type': 'text/plain', 'X-Kus-Id': id, 'X-Kus': String(kusu) });
+    kusu++;
+  }
+  return { 'X-Kus-Id': id, 'X-Kusu': String(kusu) };
+}
 async function naWeb(hlavicka: string, cesta: string, body: BodyInit, hlavicky: Record<string, string>) {
   let r: Response;
   try {
@@ -174,8 +200,10 @@ async function fotkyNaWeb(hlavicka: string, soubory: Soubor[], start: number) {
     if (Date.now() - start > CAS_NA_BEH_MS) { zbyva++; continue; }
     const f = await stahniSoubor(s);
     if (f.data.length > NEJVETSI_SOUBOR) continue;
-    await naWeb(hlavicka, '/soubor', f.data, {
-      'Content-Type': f.typ, 'X-Soubor-Nazev': encodeURIComponent(n), 'X-Soubor-Verze': encodeURIComponent(String(s.verze || '')),
+    const kusy = await naWebKusy(hlavicka, f.data);
+    await naWeb(hlavicka, '/soubor', '', {
+      'X-Soubor-Nazev': encodeURIComponent(n), 'X-Soubor-Verze': encodeURIComponent(String(s.verze || '')),
+      'X-Soubor-Typ': f.typ, 'X-Soubor-Velikost': String(f.data.length), ...kusy,
     });
     poslano++;
   }
@@ -206,6 +234,7 @@ async function zalohuj() {
       const d = await naDisk(cile.disk_url, { akce: 'zaloha', klic: cile.disk_klic, nazev, data: base64(gz), velikost: gz.length, sha256: sha, popis });
       disk = { ok: true, slozka: String(d.slozka || '') || undefined };
       stav.disk_posledni = new Date().toISOString();
+      stav.disk_verze = Number(d.verze) || 1; // verze 2 umí i data webu
       stav.disk_chyba = null;
       if (d.slozka) stav.disk_slozka = String(d.slozka);
       try {
@@ -225,7 +254,8 @@ async function zalohuj() {
   if (cile.web_hlavicka) {
     try {
       const info = encodeURIComponent(JSON.stringify({ radku, tabulek, souboru: soubory.length, vytvoreno: data.vytvoreno }));
-      await naWeb(cile.web_hlavicka, '', gz, { 'Content-Type': 'application/gzip', 'X-Zaloha-Nazev': nazev, 'X-Zaloha-Sha256': sha, 'X-Zaloha-Info': info });
+      const kusy = await naWebKusy(cile.web_hlavicka, gz);
+      await naWeb(cile.web_hlavicka, '', '', { 'X-Zaloha-Nazev': nazev, 'X-Zaloha-Sha256': sha, 'X-Zaloha-Velikost': String(gz.length), 'X-Zaloha-Info': info, ...kusy });
       web = { ok: true };
       stav.web_posledni = new Date().toISOString();
       stav.web_chyba = null;
@@ -262,6 +292,139 @@ async function pripojitDisk(url: string) {
   return { ok: zaloha.disk.ok, ucet: d.ucet ? String(d.ucet) : null, slozka: d.slozka ? String(d.slozka) : null, zaloha };
 }
 
+// ---------- Data webu (db/046) ----------
+async function webData(hlavicka: string, telo: Record<string, unknown>) {
+  let r: Response;
+  try {
+    r = await fetch(WEB_DATA, { method: 'POST', body: JSON.stringify(telo), headers: { Authorization: hlavicka, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60_000) });
+  } catch {
+    throw new ChybaZalohy('Server webu teď neodpovídá.');
+  }
+  const d = await r.json().catch(() => null);
+  if (r.status === 404) throw new ChybaZalohy('Server webu data k záloze zatím nevydává (čeká se na novou verzi serveru).');
+  if (!r.ok || !d?.ok) throw new ChybaZalohy(`Server webu: ${d?.error || `odpověděl ${r.status}`}`);
+  return d;
+}
+type Blob_ = { tabulka: string; sloupec: string; r: number };
+async function webBlob(hlavicka: string, b: Blob_): Promise<Uint8Array | null> {
+  for (let pokus = 0; ; pokus++) {
+    try {
+      const r = await fetch(WEB_DATA, {
+        method: 'POST', body: JSON.stringify({ akce: 'blob', tabulka: b.tabulka, sloupec: b.sloupec, r: b.r }),
+        headers: { Authorization: hlavicka, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30_000),
+      });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`server webu odpověděl ${r.status}`);
+      return new Uint8Array(await r.arrayBuffer());
+    } catch (e) {
+      if (pokus >= 2) throw new ChybaZalohy(`Fotka z webu se nestáhla: ${(e as Error).message}`);
+      await new Promise((ok) => setTimeout(ok, 1500 * (pokus + 1)));
+    }
+  }
+}
+async function doUloziste(cesta: string, data: Uint8Array) {
+  const r = await fetch(`${URL_}/storage/v1/object/${ULOZISTE}/${cesta}`, {
+    method: 'POST', body: data as unknown as BodyInit,
+    headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/gzip', 'x-upsert': 'true' },
+  });
+  if (!r.ok) throw new ChybaZalohy(`úložiště zálohu nepřijalo (${r.status})`);
+}
+// Dokola jako na Disku: zálohy webu starší než 30 dní pryč, nejnovějších 5 zůstane vždycky.
+async function promazUloziste() {
+  const h = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' };
+  const r = await fetch(`${URL_}/storage/v1/object/list/${ULOZISTE}`, {
+    method: 'POST', headers: h, body: JSON.stringify({ prefix: 'web/', limit: 1000, offset: 0, sortBy: { column: 'name', order: 'desc' } }),
+  });
+  if (!r.ok) return 0;
+  const nazvy = ((await r.json()) as { name: string }[]).map((x) => String(x.name).replace(/^web\//, ''));
+  const pryc = zalohyKeSmazani(nazvy, new Date().toISOString().slice(0, 10));
+  if (!pryc.length) return 0;
+  await fetch(`${URL_}/storage/v1/object/${ULOZISTE}`, { method: 'DELETE', headers: h, body: JSON.stringify({ prefixes: pryc.map((n: string) => `web/${n}`) }) });
+  return pryc.length;
+}
+const jeStarySkript = (e: unknown) => /Neznámá akce/.test(zprava(e));
+
+async function zalohujWeb(dohnat = false) {
+  const start = Date.now();
+  const ted = () => new Date().toISOString();
+  const jeCas = () => Date.now() - start < CAS_NA_BEH_MS;
+  if (!dohnat) await rpc('zaloha_zapis', { p: { web_data_pokus: ted() } });
+  const cile = (await rpc('zaloha_cile')) || {};
+  if (!cile.web_hlavicka) throw new ChybaZalohy('Server webu není propojený.');
+  const [puvodni] = await rest('zaloha_stav?select=disk_verze&id=eq.1');
+  const stav: Record<string, unknown> = {};
+  const chyby: string[] = [];
+  const disk = Boolean(cile.disk_url && cile.disk_klic);
+  let diskVerze = Number(puvodni?.disk_verze || 1);
+  let exp;
+  try {
+    exp = await exportWebu((telo: Record<string, unknown>) => webData(cile.web_hlavicka, telo), { jenBloby: dohnat, jeCas });
+  } catch (e) {
+    const chyba = e instanceof ChybaZalohy ? e.message : `Data webu se nestáhla: ${(e as Error).message}`;
+    await rpc('zaloha_zapis', { p: dohnat ? { web_fotky_chyba: chyba } : { web_data_chyba: chyba } });
+    throw new ChybaZalohy(chyba);
+  }
+  stav.web_server = exp.server;
+  stav.web_fotky = exp.bloby.length;
+  let nazev: string | null = null;
+  let velikost = 0;
+  if (!dohnat) {
+    const gz = await gzip(new TextEncoder().encode(JSON.stringify(exp.data)));
+    const sha = await sha256(gz);
+    nazev = `web-zaloha-${casNazvu(new Date(exp.data.vytvoreno || Date.now()))}.json.gz`;
+    velikost = gz.length;
+    Object.assign(stav, { web_data_radku: exp.radku, web_data_tabulek: exp.tabulek, web_data_velikost: gz.length });
+    let ulozeno = false;
+    try {
+      await doUloziste(`web/${nazev}`, gz);
+      stav.web_data_supabase = ted();
+      ulozeno = true;
+      await promazUloziste().catch(() => 0);
+    } catch (e) {
+      chyby.push(`Supabase: ${zprava(e)}`);
+    }
+    if (disk) {
+      try {
+        const popis = `${exp.radku} řádků ve ${exp.tabulek} tabulkách, ${exp.bloby.length} fotek (server webu ${exp.server})`;
+        const d = await naDisk(cile.disk_url, { akce: 'web_zaloha', klic: cile.disk_klic, nazev, data: base64(gz), velikost: gz.length, sha256: sha, popis });
+        diskVerze = Number(d.verze) || 2;
+        stav.web_data_disk = ted();
+        ulozeno = true;
+      } catch (e) {
+        if (jeStarySkript(e)) diskVerze = 1;
+        chyby.push(jeStarySkript(e) ? STARY_SKRIPT : zprava(e));
+      }
+    } else chyby.push('Google Disk není připojený.');
+    if (ulozeno) stav.web_data_uspech = ted();
+    stav.web_data_chyba = chyby.length ? chyby.join(' · ') : null;
+  }
+  // fotky z galerií a závad na Disk (jen skript verze 2), jen ty, které tam ještě nejsou
+  let fotky = null;
+  if (disk && diskVerze >= 2) {
+    try {
+      fotky = await blobyNaDisk({
+        bloby: exp.bloby, base64, jeCas,
+        naDisk: (telo: Record<string, unknown>) => naDisk(cile.disk_url, { ...telo, klic: cile.disk_klic }),
+        stahni: (b: Blob_) => webBlob(cile.web_hlavicka, b),
+      });
+      stav.web_fotky_zbyva = fotky.zbyva;
+      stav.web_fotky_chyba = fotky.podezrele
+        ? `Z webu naráz zmizelo ${fotky.podezrele} fotek, které jsou na Disku. Pro jistotu se nic nemaže – zkontroluj, jestli je web v pořádku.`
+        : null;
+    } catch (e) {
+      if (jeStarySkript(e)) diskVerze = 1;
+      stav.web_fotky_chyba = jeStarySkript(e) ? STARY_SKRIPT : `Fotky na Disk: ${zprava(e)}`;
+    }
+  } else stav.web_fotky_chyba = disk ? STARY_SKRIPT : 'Google Disk není připojený, fotky z galerií jsou jen na webu.';
+  if (disk) stav.disk_verze = diskVerze;
+  await rpc('zaloha_zapis', { p: stav });
+  return {
+    ok: dohnat ? !stav.web_fotky_chyba : Boolean(stav.web_data_uspech), dohnat, nazev, velikost, radku: exp.radku, tabulek: exp.tabulek,
+    fotek: exp.bloby.length, fotkyPoslano: fotky?.poslano ?? 0, fotkyZbyva: fotky?.zbyva ?? null,
+    chyba: [...new Set([stav.web_data_chyba, stav.web_fotky_chyba].filter(Boolean))].join(' · ') || null,
+  };
+}
+
 async function kdo(req: Request): Promise<{ role: 'spravce' | 'planovac' } | { chyba: string; status: number }> {
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return { chyba: 'Přihlas se znovu.', status: 401 };
@@ -284,8 +447,19 @@ Deno.serve(async (req) => {
   try {
     const ja = await kdo(req);
     if ('chyba' in ja) return chyba(ja.chyba, ja.status);
-    if (ja.role === 'planovac' && telo.akce !== 'zalohuj') return chyba('Plánovač smí jen zálohovat.', 403);
+    if (ja.role === 'planovac' && telo.akce !== 'zalohuj' && telo.akce !== 'zalohuj_web') return chyba('Plánovač smí jen zálohovat.', 403);
     if (telo.akce === 'zalohuj') return odpoved(await zalohuj());
+    if (telo.akce === 'zalohuj_web') {
+      // chyba dat webu se zapíše k datům webu, ne k noční záloze servisu (ta mohla dopadnout dobře)
+      try {
+        return odpoved(await zalohujWeb(telo.dohnat === true));
+      } catch (e) {
+        const z = e instanceof ChybaZalohy ? e.message : 'Záloha dat webu se nepovedla.';
+        if (!(e instanceof ChybaZalohy)) console.error('zaloha web:', (e as Error).message);
+        await rpc('zaloha_zapis', { p: telo.dohnat === true ? { web_fotky_chyba: z } : { web_data_chyba: z } }).catch(() => {});
+        return odpoved({ ok: false, dohnat: telo.dohnat === true, chyba: z });
+      }
+    }
     if (telo.akce === 'pripojit_disk') return odpoved(await pripojitDisk(String(telo.url ?? '')));
     if (telo.akce === 'odpojit_disk') {
       await rpc('zaloha_nastav_disk', { p_url: null, p_klic: null, p_slozka: null });
