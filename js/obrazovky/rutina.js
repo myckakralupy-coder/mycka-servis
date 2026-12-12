@@ -7,6 +7,7 @@ import {
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
+import { NASTAVENI } from '../vychozi.js';
 
 const MALA_SEKCE = 3; // sekce s nejvýš tolika položkami se nesbalují
 // Položky Boxů, které se odškrtávají v jednom řádku pro všechny boxy vedle sebe (Michal 2. 12.: hladina oleje
@@ -18,8 +19,14 @@ const nedela = (n) => (n >= 2 && n <= 4 ? 'nedělají' : 'nedělá');
 const textDni = (n) => `${n} ${n === 1 ? 'den' : n >= 2 && n <= 4 ? 'dny' : 'dní'}`;
 const vynechanychUkonu = (n) => `${n} ${n === 1 ? 'vynechaný úkon' : n >= 2 && n <= 4 ? 'vynechané úkony' : 'vynechaných úkonů'}`;
 
-/** Od kdy se počítají hříšníci (nastavení hrisnik_od, výchozí pondělí 14. 12. 2026); špatná hodnota = odjakživa. */
-export const hrisnikOd = (nastaveni) => (/^\d{4}-\d{2}-\d{2}$/.test(String(nastaveni?.hrisnik_od || '')) ? nastaveni.hrisnik_od : null);
+/**
+ * Od kdy se počítají hříšníci: nastavení hrisnik_od, bez něj výchozí z js/vychozi.js (pondělí 14. 12. 2026) – ostrá
+ * appka má v nastavení jen to, co je uložené v databázi. Prázdné nebo špatné = odjakživa.
+ */
+export const hrisnikOd = (nastaveni) => {
+  const v = nastaveni?.hrisnik_od ?? NASTAVENI.hrisnik_od;
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null;
+};
 // „od pondělí 14. 12.“: den v týdnu ve 2. pádě
 const DNY_OD = ['neděle', 'pondělí', 'úterý', 'středy', 'čtvrtka', 'pátku', 'soboty'];
 const odDne = (den) => `${DNY_OD[new Date(`${den}T12:00:00`).getDay()]} ${formatDatum(den)}`;

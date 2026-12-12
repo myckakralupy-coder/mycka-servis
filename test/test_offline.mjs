@@ -388,5 +388,13 @@ signal = true;
   globalThis.window = puvodniWindow;
 }
 
+// Ostrá appka má v nastavení jen to, co je v databázi: začátek počítání hříšníků musí mít výchozí hodnotu (Michal 12. 12.)
+{
+  const { hrisnikOd } = await import('../js/obrazovky/rutina.js');
+  over('hříšníci bez uloženého nastavení od pondělí 14. 12.', [hrisnikOd({}), hrisnikOd(undefined)], ['2026-12-14', '2026-12-14']);
+  over('uložené nastavení má přednost', hrisnikOd({ hrisnik_od: '2026-12-21' }), '2026-12-21');
+  over('prázdné nebo špatné = odjakživa', [hrisnikOd({ hrisnik_od: '' }), hrisnikOd({ hrisnik_od: 'pondělí' })], [null, null]);
+}
+
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;
