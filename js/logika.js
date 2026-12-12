@@ -3589,20 +3589,30 @@ export function autZaDny(nav, od, do_) {
   return soucet;
 }
 
-/** Servisní záznamy a závady, které s vodou souvisí (filtry, ventily, hadice, bojler, osmóza, lapol…) – k intervalům vodoměru. */
+/**
+ * Servisní záznamy a závady, které s vodou souvisí (filtry, ventily, hadice, bojler, osmóza, lapol…) – k intervalům
+ * vodoměru. Vysavače s vodou nesouvisí (filtry, hadice), stejné záznamy téhož dne (třeba po boxech) se sečtou.
+ */
 export function udalostiVody({ zaznamy = [], ukoly = [] } = {}) {
-  const vysl = [];
+  const kVode = (text) => VODA.udalosti.test(text) && !(/vysava/i.test(text) && !/(vod|únik|unik|teče|tece|kape|kapa)/i.test(text));
+  const podleKlice = new Map();
+  const pridej = (u) => {
+    const klic = `${u.datum}|${u.druh}|${u.text.replace(/\s+[–-]\s+(Box|Vysavač)\s*\d.*$/i, '').trim()}`;
+    const x = podleKlice.get(klic);
+    if (x) { x.pocet += 1; x.mista = [...new Set([...x.mista, ...u.mista])]; return; }
+    podleKlice.set(klic, { ...u, text: klic.split('|')[2], pocet: 1 });
+  };
   for (const z of zaznamy || []) {
     const text = [z.nazev, z.poznamka].filter(Boolean).join(' – ');
-    if (z.datum && VODA.udalosti.test(text)) vysl.push({ datum: z.datum, druh: 'servis', text: z.nazev, mista: z.mista || [] });
+    if (z.datum && kVode(text)) pridej({ datum: z.datum, druh: 'servis', text: z.nazev, mista: z.mista || [] });
   }
   for (const u of ukoly || []) {
     const den = u.zalozeno ? dnesISO(new Date(u.zalozeno)) : null;
-    if (den && VODA.udalosti.test([u.nazev, u.popis].filter(Boolean).join(' – '))) {
-      vysl.push({ datum: den, druh: 'zavada', text: u.nazev, mista: u.mista || [], otevreno: u.stav !== 'hotovo' });
+    if (den && kVode([u.nazev, u.popis].filter(Boolean).join(' – '))) {
+      pridej({ datum: den, druh: 'zavada', text: u.nazev, mista: u.mista || [], otevreno: u.stav !== 'hotovo' });
     }
   }
-  return vysl.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+  return [...podleKlice.values()].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
 }
 
 /** Test úniku: kolik teklo za hodinu, když nic nejelo. verdikt: bezi / tece / netece / kratky (nejistý) / neplatny (někdo myl). */

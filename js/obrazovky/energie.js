@@ -325,8 +325,10 @@ function kartaBilance(ctx, bilance) {
       h('td', null, iv.lNaMth == null ? '–' : cz(iv.lNaMth, 0)),
       h('td', { class: mimoVysoko(iv.mimoMyti) ? 'oranzova' : '' }, iv.mimoMyti == null ? '–' : cz(Math.max(0, iv.mimoMyti), 1)),
       h('td', { class: iv.vykyv ? iv.vykyv.uroven : '' }, iv.navic == null ? '–' : `${iv.navic >= 0 ? '+' : '−'}${cz(Math.abs(iv.navic), 1)}`));
+    const ukazat = iv.udalosti.slice(0, 8);
     const udalosti = iv.udalosti.length ? h('tr', { class: 'udalosti-radek' }, h('td', { colspan: '6' },
-      iv.udalosti.map((u) => h('span', { class: 'udalost' }, `${u.druh === 'zavada' ? '⚠️' : '🔧'} ${formatDatum(u.datum)} ${u.text}`)))) : null;
+      ukazat.map((u) => h('span', { class: 'udalost' }, `${u.druh === 'zavada' ? '⚠️' : '🔧'} ${formatDatum(u.datum)} ${u.text}${u.pocet > 1 ? ` (${u.pocet}×)` : ''}`)),
+      iv.udalosti.length > ukazat.length ? h('span', { class: 'udalost' }, `+ ${iv.udalosti.length - ukazat.length} dalších`) : null)) : null;
     return [tr, udalosti];
   });
   return h('section', { class: 'karta' },

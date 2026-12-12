@@ -1213,6 +1213,13 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
     ukoly: [{ zalozeno: '2026-11-13T09:00:00Z', nazev: 'Teče trubka nad bojlerem', stav: 'otevreno', mista: ['mycka'] }, { zalozeno: '2026-11-13T09:00:00Z', nazev: 'Nesvítí světlo', stav: 'otevreno' }] });
   over('události k vodě', udalosti.map((u) => [u.datum, u.druh, u.text]),
     [['2026-11-10', 'servis', 'Vyčištěný redukční ventil'], ['2026-11-12', 'servis', 'Čištění lapolu'], ['2026-11-13', 'zavada', 'Teče trubka nad bojlerem']]);
+  const sVysavaci = udalostiVody({ zaznamy: [
+    { datum: '2026-08-07', nazev: 'Vyčištěný elektromagnetický ventil oplach – Box 1', mista: ['box1'] },
+    { datum: '2026-08-07', nazev: 'Vyčištěný elektromagnetický ventil oplach – Box 2', mista: ['box2'] },
+    { datum: '2026-08-07', nazev: 'Praní filtru vysavače – Vysavač 3' }, { datum: '2026-08-07', nazev: 'Nová spojka na hadice-koš u vysavače 3' },
+    { datum: '2026-08-07', nazev: 'Teče voda z hadice u vysavače' }] });
+  over('vysavače k vodě nepatří, stejné záznamy se sečtou', sVysavaci.map((u) => [u.text, u.pocet, u.mista]),
+    [['Vyčištěný elektromagnetický ventil oplach', 2, ['box1', 'box2']], ['Teče voda z hadice u vysavače', 1, []]]);
   over('události v intervalu', bilanceVody({ vodomer: cisty, odecty, udalosti, dnes: '2026-11-22' }).intervaly.filter((x) => x.udalosti.length).map((x) => [x.do, x.udalosti.length]),
     [['2026-11-10', 1], ['2026-11-12', 1], ['2026-11-13', 1]]);
   const nav = { dny: [{ den: '2026-11-01', cely: true, aut: 80 }, { den: '2026-11-02', cely: true, aut: 60 }, { den: '2026-11-03', cely: false, aut: 10 }] };
