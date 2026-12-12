@@ -76,7 +76,7 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `zaloha_web_spust_planovane` v noci a dohánění každou hodinu, denní `zaloha_kontrola` pro hlídač; `zaloha_data`
   bez souborů z `zalohy`),
   `047_rutina_pistole_spary_boxy.sql` (Umýt pistole a Práškem vyčistit spáry po boxech v jednom řádku vedle sebe;
-  v běžící databázi přepne pg_cron o půlnoci 13. 12., ať dnešní odkliknuté spáry zůstanou)
+  dnešní odkliknutí za celou myčku se zapíše i na každý box, starší dny bere appka za všechny boxy)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).

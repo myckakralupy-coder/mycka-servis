@@ -156,7 +156,7 @@ export const RUTINA = [
   r('oklepavace', 'uklid', 'Vyčistit oklepávače', 53),
   r('plachty', 'uklid', 'Umýt plachty (oplach wapkou)', 54),
   // Pistole a spáry po boxech v jednom řádku vedle sebe (Michal 12. 12.: „K Umýt pistole přidej 5 boxů vedle sebe“,
-  // „Práškem vyčistit bílé spáry mezi panely tady taky“; v databázi od 13. 12., db/047).
+  // „Práškem vyčistit bílé spáry mezi panely tady taky“; v běžící databázi db/047).
   r('pistole', 'uklid', 'Umýt pistole', 55, { pro_kazdy_box: true }),
   r('spary', 'uklid', 'Práškem vyčistit bílé spáry mezi panely', 56, { pro_kazdy_box: true }),
   r('panel', 'odchod', 'Kontrola hlavního panelu', 60, { napoveda: 'Před odchodem domů.' }),
