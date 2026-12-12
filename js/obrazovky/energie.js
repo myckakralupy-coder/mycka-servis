@@ -346,6 +346,7 @@ function grafSloupcu(body, { des = 0, jednotka = '', zvyraznit = new Map(), odha
   const strop = Math.ceil((Math.max(...hodnoty, obvykle || 0) * 1.1) / krok) * krok || krok;
   const sirka = (W - L - P) / body.length;
   const y = (v) => T + (V - T - D) * (1 - v / strop);
+  const popsat = (i) => (body.length - 1 - i) % Math.ceil(body.length / 9) === 0;   // popisků nejvýš 9, poslední vždy
   const cary = [];
   for (let v = 0; v <= strop + 1e-9; v += krok) {
     cary.push(s('line', { x1: L, x2: W - P, y1: y(v), y2: y(v), class: 'mrizka' }),
@@ -362,9 +363,9 @@ function grafSloupcu(body, { des = 0, jednotka = '', zvyraznit = new Map(), odha
           : s('rect', { x, y: y(b.hodnota), width: w, height: Math.max(0.5, y(0) - y(b.hodnota)), rx: 2.5,
             class: `sloupec ${zvyraznit.get(b.obdobi) || ''} ${odhad.has(b.obdobi) ? 'odhad' : ''}` },
           s('title', {}, `${nazevMesice(b.obdobi)}: ${cz(b.hodnota, des)} ${jednotka}${odhad.has(b.obdobi) ? ' (motohodiny jen odhadem)' : ''}`)),
-        b.hodnota == null ? null : s('text', { x: stred, y: y(b.hodnota) - 3, 'text-anchor': 'middle', class: 'hodnota' },
-          `${odhad.has(b.obdobi) ? '≈' : ''}${cisloKratce(b.hodnota, des)}`),
-        s('text', { x: stred, y: V - 12, 'text-anchor': 'middle' }, popisek(b.obdobi)));
+        b.hodnota == null || (body.length > 12 && !popsat(i) && !zvyraznit.has(b.obdobi)) ? null
+          : s('text', { x: stred, y: y(b.hodnota) - 3, 'text-anchor': 'middle', class: 'hodnota' }, `${odhad.has(b.obdobi) ? '≈' : ''}${cisloKratce(b.hodnota, des)}`),
+        popsat(i) ? s('text', { x: stred, y: V - 12, 'text-anchor': 'middle' }, popisek(b.obdobi)) : null);
     }),
     obvykle != null ? [s('line', { x1: L, x2: W - P, y1: y(obvykle), y2: y(obvykle), class: 'obvykle' }),
       s('text', { x: L + 3, y: y(obvykle) - 3, 'text-anchor': 'start', class: 'obvykle-text' }, `obvykle ${cisloKratce(obvykle, des)}`)] : null);
@@ -385,7 +386,8 @@ function grafCen(mesice, rady) {
   }
   return s('svg', { viewBox: `0 0 ${W} ${V}`, class: 'graf-energie', role: 'img', 'aria-label': 'Cena elektřiny za kWh po měsících' },
     cary,
-    mesice.map((m, i) => s('text', { x: x(i), y: V - 12, 'text-anchor': 'middle' }, popisek(m.obdobi))),
+    mesice.map((m, i) => ((mesice.length - 1 - i) % Math.ceil(mesice.length / 9) === 0
+      ? s('text', { x: x(i), y: V - 12, 'text-anchor': 'middle' }, popisek(m.obdobi)) : null)),
     rady.map((r) => {
       const useky = [];
       let usek = [];
@@ -428,7 +430,7 @@ async function rozborEnergii(ctx, vodomer) {
   const legenda = h('p', { class: 'vedlejsi graf-pozn' });
   const vykresli = () => {
     const [, , fn, des, jednotka, klicVykyvu, naProvoz] = METRIKY.find((x) => x[0] === metrika);
-    const body = mesice.map((m) => ({ obdobi: m.obdobi, hodnota: fn(m) }));
+    const body = mesice.slice(-18).map((m) => ({ obdobi: m.obdobi, hodnota: fn(m) }));   // graf nejvýš 18 měsíců, tabulka má všechny
     const zvyraznit = new Map(vykyvy.filter((x) => x.druh === 'spotreba' && x.klic === klicVykyvu).map((x) => [x.obdobi, x.uroven]));
     const odhad = new Set(naProvoz ? mesice.filter((m) => m.mth != null && !m.mthPresne).map((m) => m.obdobi) : []);
     const obvykle = median(body.map((b) => b.hodnota));
@@ -484,7 +486,7 @@ async function rozborEnergii(ctx, vodomer) {
       prvniCena && posledni.ceny.elektrina != null ? h('p', { class: 'popis', style: { marginTop: 0 } },
         `Silová elektřina: ${prvniCena.nazev} ${cz(prvniCena.ceny.elektrina, 2)} Kč/kWh → ${posledni.nazev} ${cz(posledni.ceny.elektrina, 2)} Kč/kWh`
         + ` (${posledni.ceny.elektrina >= prvniCena.ceny.elektrina ? '+' : '−'}${cz(Math.abs(posledni.ceny.elektrina / prvniCena.ceny.elektrina - 1) * 100, 0)} %).`) : null,
-      h('div', { class: 'graf-obal' }, grafCen(mesice, [
+      h('div', { class: 'graf-obal' }, grafCen(mesice.slice(-18), [
         { klic: 'elektrina', nazev: 'Silová elektřina', trida: 'silova' },
         { klic: 'elektrinaCelkem', nazev: 'Elektřina vč. správy', trida: 'celkem' }])),
       h('p', { class: 'graf-legenda' }, h('i', { class: 'silova' }), ' silová elektřina ', h('i', { class: 'celkem' }), ' vč. správy el. zařízení (Kč/kWh)'),
