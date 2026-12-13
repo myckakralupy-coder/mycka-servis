@@ -27,12 +27,13 @@ export async function obrazovkaServis(ctx, zalozka = 'reseni') {
     hlavicka(ctx, 'Servis'),
     obrazovka(
       pruhUkazky(ctx),
-      h('nav', { class: 'zalozky' }, zalozky.map(([z, text]) =>
-        h('a', { href: `#/servis/${z}`, class: z === zalozka ? 'aktivni' : '' }, text))),
+      // Tlačítka těsně nad záložkami (Michal 13. 12.: „zapsat závadu a zapsat úkon dej těsně nad K řešení“).
       // Nahlížející jen čte, brigádník smí jen nahlásit závadu.
-      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginBottom: '14px' } },
+      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginBottom: '8px' } },
         ctx.brigada ? null : h('a', { class: 'tl velke', href: '#/servis/zapsat' }, ikona('plus', 20), 'Zapsat úkon'),
         h('a', { class: 'tl svetle velke', href: '#/servis/zavada' }, '⚠️ Závada')),
+      h('nav', { class: 'zalozky' }, zalozky.map(([z, text]) =>
+        h('a', { href: `#/servis/${z}`, class: z === zalozka ? 'aktivni' : '' }, text))),
       obsah));
 }
 
