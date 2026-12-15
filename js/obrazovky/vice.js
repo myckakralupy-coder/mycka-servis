@@ -59,6 +59,8 @@ export async function obrazovkaVice(ctx) {
         ? `Vodoměr ${new Intl.NumberFormat('cs-CZ').format(Number(posledniVoda.stav))} m³ (${formatDatum(posledniVoda.datum)})${ctx.spravce ? ' · vyúčtování' : ''}`
         : 'Stav vodoměru' + (ctx.spravce ? ' a vyúčtování energií' : ''), 'modra', 'servis'],
     ]),
+    // Náklady, archiv faktur, spotřeba a trh (db/049, Michal 15. 12.)
+    ...(ctx.spravce ? [['#/naklady', '💸', 'Náklady', 'Faktury, spotřeba proti modelu a ceny proti trhu', 'cervena', null]] : []),
     ['#/kontakty', '📇', 'Kontakty', 'Komu volat – i při havárii', 'zelena', 'navody'],
     ['#/rim', '🧪', 'Ředění RIMu', rim, 'fialova', 'rutina'],
   ].filter((x) => x[5] === null || ctx.smi(x[5]));

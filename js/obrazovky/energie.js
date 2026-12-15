@@ -401,7 +401,7 @@ async function prehledVyuctovani(ctx, vodomer) {
     ctx.data.vyuctovani(), ctx.data.odecty({ od: pridejDny(ctx.dnes, -800) }).catch(() => []),
   ]);
   const stavEmailu = h('div', { class: 'web-stav' }, '⏳ Zjišťuji, jestli chodí faktury z e-mailu…');
-  ctx.data.vyuctovaniStav().then((s) => {
+  ctx.data.fakturyStav().then((s) => {
     const kdy = (ts) => (ts ? `${formatDatum(dnesISO(new Date(ts)), true)} ${formatCas(ts)}` : '');
     if (s?.ukazka) { stavEmailu.className = 'web-stav pruh info'; stavEmailu.textContent = 'V ukázce se e-maily nečtou.'; return; }
     stavEmailu.className = `web-stav pruh ${s?.klic ? 'info' : 'varovani'}`;
@@ -428,10 +428,10 @@ async function prehledVyuctovani(ctx, vodomer) {
       });
       const v = await ctx.data.nahrajVyuctovani(pdf, f.name);
       const x = v?.vysledky?.[0] || {};
-      if (x.stav === 'zapsano' || x.stav === 'aktualizovano') {
+      if (['zapsano', 'aktualizovano', 'doplneno'].includes(x.stav)) {
         toast(`Faktura ${x.cislo} za ${nazevMesice(x.obdobi)} ${x.stav === 'zapsano' ? 'zapsána' : 'aktualizována'} ✓`);
         ctx.obnov();
-      } else if (x.stav === 'preskoceno') toast('Tohle není faktura za energie – nic se nezapsalo.', 'chyba');
+      } else if (x.stav === 'preskoceno') toast('Tohle není faktura – nic se nezapsalo.', 'chyba');
       else toast(x.zprava || 'Fakturu se nepodařilo přečíst.', 'chyba');
     } catch (e) { ctx.chyba(e); }
     tlNahrat.disabled = false;
@@ -464,6 +464,7 @@ async function prehledVyuctovani(ctx, vodomer) {
     seznam.length ? h('section', { class: 'karta' },
       h('h2', null, '🧾 Vyúčtování energií', h('span', { class: 'pocet' }, String(seznam.length))),
       h('ul', { class: 'seznam' }, seznam.map(radek))) : prazdne('🧾', 'Zatím žádné vyúčtování.'),
+    h('a', { class: 'vykyvy-odkaz', href: '#/naklady/spotreba' }, '🔬 Kam spotřeba jde podle zařízení a srovnání s trhem →'),
     h('p', { class: 'napoveda' }, 'Částky jsou bez DPH, vpravo celkem s DPH. Kč/mth = základ faktury na jednu motohodinu všech boxů v tom měsíci.'));
 }
 

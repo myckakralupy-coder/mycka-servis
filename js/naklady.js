@@ -183,7 +183,9 @@ export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
     if (dvoj) pridej(`stejna:${f.id}`, 'oranzova', '👯', `${f.jmeno}: dvě stejné faktury za ${nazevMesice(f.obdobi)}`, `Čísla ${dvoj.cislo} a ${f.cislo}, obě ${formatKc(f.celkem_kc)}. Není to jedna věc dvakrát?`, f.obdobi, { kc: Number(f.zaklad_kc), fakturaId: f.id });
     // Jiný účet než na dřívějších fakturách = nejčastější podvod s fakturami
     const ucty = [...new Set(starsi.map((x) => x.ucet).filter(Boolean))];
-    if (f.ucet && ucty.length && !ucty.includes(f.ucet)) pridej(`ucet:${f.id}`, 'cervena', '🏦', `${f.jmeno}: jiný účet než dřív`, `Faktura ${f.cislo} chce platbu na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Než zaplatíš, ověř to u dodavatele po telefonu.`, f.obdobi, { kc: castkaPlatby(f), fakturaId: f.id });
+    if (f.ucet && ucty.length && !ucty.includes(f.ucet)) pridej(`ucet:${f.id}`, 'cervena', '🏦', `${f.jmeno}: jiný účet než dřív`, f.platba.platby.length || f.zaplaceno
+      ? `Faktura ${f.cislo} se platila na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Ověř u dodavatele po telefonu, že účet opravdu změnil a peníze dostal.`
+      : `Faktura ${f.cislo} chce platbu na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Než zaplatíš, ověř to u dodavatele po telefonu.`, f.obdobi, { kc: castkaPlatby(f), fakturaId: f.id });
     const obvykle = starsi.length >= 3 ? median(starsi.slice(-12).map((x) => Number(x.zaklad_kc))) : null;
     if (f.kat !== 'energie' && obvykle && Number(f.zaklad_kc) > obvykle * (1 + limit / 100) && Number(f.zaklad_kc) - obvykle > 1000) {
       pridej(`vyssi:${f.id}`, 'oranzova', '📈', `${f.jmeno}: faktura o ${cs((Number(f.zaklad_kc) / obvykle - 1) * 100)} % vyšší než obvykle`, `${formatKc(f.zaklad_kc)} bez DPH, obvykle kolem ${formatKc(obvykle)}.`, f.obdobi, { kc: Number(f.zaklad_kc) - obvykle, fakturaId: f.id });

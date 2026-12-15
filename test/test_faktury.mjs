@@ -90,6 +90,8 @@ const zmeny = rozborFaktur({ dodavatele, ucet, pohyby: [P('2099-06-03', 1210, { 
   F('203', { vystaveno: '2099-06-01', ucet: '9/0800', polozky: [{ nazev: 'Sůl 25 kg', mnozstvi: 10, jednotka: 'ks', cena_j: 130 }] })] });
 const n2 = nalezyFaktur(zmeny, { dnes: '2099-06-25' });
 over('zdražená položka a změněný účet dodavatele', [n2.find((n) => n.klic.startsWith('cena:203'))?.kc, n2.find((n) => n.klic === 'ucet:203')?.uroven], [300, 'cervena']);
+over('u zaplacené faktury na jiný účet radí ověřit, jestli peníze došly; u nezaplacené ověřit předem', [/opravdu změnil/.test(n2.find((n) => n.klic === 'ucet:203').text),
+  /Než zaplatíš/.test(nalezyFaktur(rozborFaktur({ dodavatele, ucet, pohyby: [], dnes: '2099-06-25', faktury: [F('301', { zaplaceno: true, vystaveno: '2099-04-05' }), F('302', { vystaveno: '2099-06-01', splatnost: '2099-07-01', ucet: '9/0800' })] }), { dnes: '2099-06-25' }).find((n) => n.klic === 'ucet:302').text)], [true, true]);
 over('klíč dokladu', [klicDokladu('1', ' 20 99/ab '), klicDokladu(null, '5')], ['1|2099/AB', '?|5']);
 
 // ---------- Skript Gmailu nad napodobeninou ----------

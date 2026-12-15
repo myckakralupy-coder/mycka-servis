@@ -1976,3 +1976,72 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .seznam .radek.test.neplatny .nazev, .seznam .radek.test.kratky .nazev { color: var(--text2); }
 .vodomer-dnes { box-shadow: inset 0 0 0 2px var(--modra-bg), var(--stin); }
 .test-uniku-dnes { box-shadow: inset 0 0 0 2px #fdba74, var(--stin); }
+
+/* ---------- 💸 Náklady, faktury, spotřeba a trh (Michal 15. 12.) ---------- */
+.naklady .napoveda { color: var(--text2); font-size: .86rem; margin: 8px 0 0; }
+.graf { width: 100%; max-width: 600px; height: auto; display: block; }
+.graf text { font-size: 9px; fill: var(--text2); font-family: inherit; }
+.graf text.hodnota { font-size: 9.5px; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: var(--karta); stroke-width: 3px; }
+.graf text.vybrany { font-weight: 800; fill: var(--text); }
+.graf .mrizka { stroke: var(--cara); stroke-width: 1; }
+.graf .zakladna { stroke: var(--text3); stroke-width: 1; }
+.graf .zona { fill: transparent; }
+.graf .zona[role="button"] { cursor: pointer; outline: none; }
+.graf .zona.vybrana { fill: var(--bg); }
+.graf .zona[role="button"]:hover { fill: var(--bg); }
+.graf .zona:focus-visible { stroke: var(--modra); stroke-width: 1.5; }
+.graf .bez-mysi { pointer-events: none; }
+.graf .dil { stroke: var(--karta); stroke-width: 1.2; }
+.graf .faktura-cara { stroke: var(--text); stroke-width: 2.4; stroke-linecap: round; }
+.graf .cara { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.graf .cara.carkovane { stroke-width: 1.8; stroke-dasharray: 5 4; }
+.graf .bod { stroke: var(--karta); stroke-width: 1.6; }
+.legenda { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .8rem; color: var(--text2); margin: 6px 0 4px; }
+.legenda span { display: inline-flex; align-items: center; gap: 5px; }
+.legenda i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.legenda i.navic { background: repeating-linear-gradient(45deg, #d0202e 0 2px, #fdebed 2px 5px); }
+.legenda i.cara-faktury { height: 3px; border-radius: 2px; background: var(--text); width: 14px; }
+.legenda i.carkovane { height: 0; border-top: 2px dashed #5a6472; border-radius: 0; width: 14px; }
+.dlazdice-cisla { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.dlazdice-cislo { background: var(--karta); border-radius: var(--r); box-shadow: var(--stin); padding: 10px 12px; min-width: 0; }
+.dlazdice-cislo span { display: block; font-size: .8rem; color: var(--text2); }
+.dlazdice-cislo b { display: block; font-size: 1.28rem; line-height: 1.25; }
+.dlazdice-cislo small { display: block; font-size: .78rem; color: var(--text2); }
+.dlazdice-cislo.pozor { box-shadow: inset 0 0 0 2px #fca5a5, var(--stin); }
+.pole.blok { display: block; }
+.pole.blok > small { display: block; margin-top: 5px; font-size: .8rem; color: var(--text2); }
+.prepinac.blok { margin-bottom: 12px; }
+.prepinac.blok small { display: block; font-size: .82rem; color: var(--text2); overflow-wrap: anywhere; }
+.trh-stav { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: .84rem; color: var(--text2); }
+.trh-stav .tl { flex: none; }
+.odhad-odkaz { display: block; margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--modra-bg); color: #1e3a8a; text-decoration: none; font-weight: 600; font-size: .92rem; }
+.vykyv-akce { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; }
+.vykyv-akce .tl.text { min-height: 36px; padding: 4px 6px; font-size: .86rem; margin-left: -6px; }
+.rozpad { margin-top: 10px; }
+.rozpad .podnadpis, .odhad .podnadpis { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.rozpad .podnadpis small { font-weight: 400; color: var(--text2); }
+.rozpad-radek { border-top: 1px solid var(--cara); }
+.rozpad-radek > summary { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 5px 0; cursor: pointer; list-style: none; }
+.rozpad-radek > summary::-webkit-details-marker { display: none; }
+.rozpad-radek > summary i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.rozpad-radek > summary .hlavni { flex: 1; min-width: 0; }
+.rozpad-radek > summary .stitek { margin-left: 8px; }
+.rozpad-radek .pohyby { padding: 0 0 8px 19px; }
+.rozpad .pohyby li, .karta > .pohyby li, .dil-detail .pohyby li { display: flex; justify-content: space-between; gap: 10px; }
+.odkaz-tl { background: none; border: 0; padding: 2px 0; color: var(--modra); text-align: left; cursor: pointer; font: inherit; }
+.rozpad-tabulka td:first-child { white-space: normal; }
+.rozpad-tabulka tr.soucet td { border-top: 1.5px solid var(--text3); }
+.rozpad-tabulka tr.cervena td { background: var(--cervena-bg); color: var(--cervena); font-weight: 700; }
+.rozpad-tabulka tr.oranzova td { background: var(--oranzova-bg); color: var(--oranzova); font-weight: 700; }
+.tabulka-energii .jednotka.doplnit { color: var(--oranzova); }
+.faktury-mesic > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; font-weight: 700; list-style: none; min-height: 32px; }
+.faktury-mesic > summary::-webkit-details-marker { display: none; }
+.faktury-mesic > summary::before { content: "▸"; color: var(--text3); margin-right: -2px; }
+.faktury-mesic[open] > summary::before { content: "▾"; }
+.faktury-mesic > summary > span:first-of-type { flex: 1; }
+.faktury-filtr .vstup { margin-bottom: 8px; }
+.nahled-vypoctu { background: var(--bg); border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: .9rem; }
+.nahled-vypoctu:empty { display: none; }
+.mesice-pole { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 8px; }
+.radek.vypnuto { opacity: .55; }
+@media (min-width: 700px) { .dlazdice-cisla { grid-template-columns: repeat(4, 1fr); } }

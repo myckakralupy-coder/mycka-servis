@@ -10,3 +10,4 @@ __pycache__/
 # výstup obnovy ze zálohy (osobní data, do veřejného repozitáře nepatří)
 obnova-*/
 mycka-zaloha-*.json.gz
+deno.lock

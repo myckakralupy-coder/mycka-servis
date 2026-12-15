@@ -78,7 +78,12 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `047_rutina_pistole_spary_boxy.sql` (Umýt pistole a Práškem vyčistit spáry po boxech v jednom řádku vedle sebe;
   dnešní odkliknutí za celou myčku se zapíše i na každý box, starší dny bere appka za všechny boxy),
   `048_rutina_posyp_jednou.sql` (posyp jen jednou: „✓ Posypáno“ na kartě odklikne v rutině „Posypat kolem boxů“ a
-  odkliknutí v rutině zapíše posyp a vyřídí výzvu; zrušení jednoho zruší i druhé)
+  odkliknutí v rutině zapíše posyp a vyřídí výzvu; zrušení jednoho zruší i druhé),
+  `049_naklady_faktury.sql` (náklady: archiv faktur `faktura`, `dodavatel`, `faktura_posta`, zařazení plateb
+  `platba_zarazeni`, proměnné a spotřebiče `spotreba`, burza a teploty `trh_den`, ceny trhu `trh_cena`, `trh_stav`,
+  odkliknuté podezřelosti `nalez`; vše jen pro správce; elektroměr v boudě v `meridlo_odecet`; denní `trh_spust`
+  přes pg_cron v 5:37 UTC s klíčem ve Vaultu),
+  `050_ztraty_tepla.sql` (ztráty teplé vody v zimě zvlášť od podlahovky)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -93,13 +98,23 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
 - `supabase/functions/zaloha` – noční záloha celé databáze a fotek na Google Disk a na server webu (viz Záloha a obnova).
 - `supabase/functions/panel-bot` – schránka pro bota tržeb: přijme screenshoty obrazovky panelu (klíč bota),
   dá je skriptu ke čtení a jistý výsledek zapíše do Počítadel (verify_jwt vypnuté, klíč ověřuje sama).
-- `supabase/functions/vyuctovani` – vyúčtování energií z faktur v PDF: přijme PDF (base64 v JSON) od skriptu Gmailu
-  (klíč `mkv_…`) nebo od správce z appky, přečte text (`npm:unpdf@2.2.3`) a položky (`cteni.js`, testy
-  `test/test_vyuctovani.mjs`), faktury za energie zapíše do `vyuctovani` (podle čísla faktury, znovu = přepíše čísla)
-  a PDF uloží do `doklady/vyuctovani/`; nájem přeskočí (verify_jwt vypnuté, klíč i přihlášení ověřuje sama).
-- `google/vyuctovani.gs.txt` – skript Gmailu (účet myckakralupy@gmail.com) pro vyúčtování: appka ho zkopíruje i s klíčem
-  a adresou, od které faktury chodí (Správa → Nastavení → 🧾 Vyúčtování energií z e-mailu), funkce `nastavit` projde
-  i starší poštu a zapne kontrolu každou hodinu; přečtená vlákna dostanou štítek „Myčka/Vyúčtování“.
+- `supabase/functions/faktury` – archiv všech faktur: od skriptu Gmailu (klíč `mkv_…`) nebo od správce z appky přijme
+  PDF, strojovou fakturu ISDOC nebo text z fotky, přečte ji (`npm:unpdf@2.2.3`, univerzální čtečka `faktura.js`, žádná
+  AI; testy `test/test_faktury.mjs` a `test_faktury_funkce.ts`) a zapíše do `faktura` i se souborem v úložišti
+  `doklady`. Faktury za energie zapíše i do `vyuctovani` (`vyuctovani/cteni.js`, `test/test_vyuctovani.mjs`). Co nejde
+  přečíst celé, má stav `kontrola`; ručně opravenou fakturu nepřepíše (verify_jwt vypnuté, klíč i přihlášení ověřuje sama).
+  Starší funkce `vyuctovani` uměla jen faktury za energie, zůstává kvůli starším verzím appky.
+- `supabase/functions/trh` – každé ráno doplní burzovní cenu elektřiny (energy-charts.info, záloha OTE), kurz eura
+  a teploty v Kralupech (otevřená data ČHMÚ), dopočte faktury, které chodí jen jako odkaz, spustí stejné vyhodnocení
+  jako appka (`js/naklady.js`, `js/spotreba.js`) a nové podezřelosti pošle správci do telefonu. Žádná AI, jen veřejná
+  data (verify_jwt vypnuté, klíč z Vaultu ověřuje sama; testy `test/test_spotreba.mjs`, `test_trh_funkce.ts`).
+- **Nasazení funkcí `faktury` a `trh`:** v Supabase je jen `index.ts` s jedním řádkem, který načte přesnou verzi
+  z tohoto repozitáře podle commitu: `import 'https://raw.githubusercontent.com/myckakralupy-coder/mycka-servis/<commit>/supabase/functions/<funkce>/index.ts';`
+  Po změně funkce, `js/naklady.js`, `js/spotreba.js` nebo `js/logika.js` se nasadí znovu s novým commitem.
+- `google/faktury.gs.txt` – skript Gmailu (účet myckakralupy@gmail.com): každou hodinu najde nové e-maily s fakturou
+  (PDF, ISDOC, fotka, odkaz) a pošle je funkci `faktury`; fotky a skeny převede na text Google zdarma (služba Drive API).
+  Appka ho zkopíruje i s klíčem (Správa → Nastavení → 🧾 Faktury z e-mailu), funkce `nastavit` projde poštu od roku 2025
+  a zapne hodinovou kontrolu; vlákna dostanou štítek „Myčka/Faktury“.
 - `scripts/panel_bot.mjs` + `.github/workflows/panel-bot.yml` – denně po 18. hodině a koncem měsíce po 23:30 přečte nové screenshoty od bota
   (stejně jako telefon, každý obrázek dvakrát v jiné velikosti; jisté je jen to, co se shodne). Potřebuje tajný údaj
   repozitáře `PANEL_BOT_KLIC`; do veřejného výpisu nepíše žádná čísla.
@@ -334,7 +349,7 @@ které nejsou jisté. Upravuje správce (i fotky štítků).
 **💧 Voda a energie** (Více → Voda a energie): stav vodoměru zapíše kdokoli z týmu (den jen jednou, oprava = zapsat
 znovu, kontrola proti sousedním odečtům a varování při neobvyklé spotřebě); appka ukáže spotřebu mezi odečty a po
 měsících. Elektroměr zatím ne. **🧾 Vyúčtování** (jen správce): faktury za energie od pronajímatele chodí e-mailem jako
-PDF – skript Gmailu je pošle funkci `vyuctovani`, ta je přečte a zapíše (kWh, m³, GJ, Kč bez DPH, položky, PDF).
+PDF – skript Gmailu je pošle funkci `faktury`, ta je přečte a zapíše (kWh, m³, GJ, Kč bez DPH, položky, PDF).
 U vyúčtování appka porovná vodu s vodoměrem za stejný měsíc a spočítá kWh, litry a Kč na motohodinu boxů. PDF jde
 nahrát i ručně, vyúčtování jde zapsat a opravit ručně. Faktury 05/2025 a 02/2026 jsou převzaté z Notionu.
 
@@ -374,6 +389,27 @@ prahy `VODA` v `js/logika.js`; spolehlivý od 6 odečtů za 10 dní s různě ru
   se servisními záznamy a závadami k vodě (filtry, ventily, hadice, bojler, osmóza, lapol…).
 Do telefonu to samé hlásí hlídač (`db/044`): test úniku hned, nový odečet hned (když už jsou motohodiny), jinak večer
 po robotovi.
+
+## 💸 Náklady, faktury, spotřeba a trh (Michal 15. 12.)
+
+Více → Náklady, jen správce. Všechno počítá appka a dvě funkce bez AI, žádné tokeny.
+
+- **📊 Přehled** – náklady po měsících podle kategorií (faktury bez DPH za měsíc, ke kterému patří, platby z účtu bez
+  faktury, hotové výplaty z výčetek), co zbývá zaplatit, odhad energií běžícího měsíce a **⚠️ Podezřelosti**. Podezřelost
+  jde odkliknout („Vím o tom“) nebo k ní napsat poznámku.
+- **🧾 Faktury** – archiv s hledáním i v položkách, PDF, splatností a spárováním s platbami z účtu (`parujPlatby`:
+  variabilní symbol, účet, částka, i jedna platba za víc faktur). Platby bez faktury se zařadí ťuknutím, stejná příště sama.
+- **🔬 Spotřeba** – kolik vody, elektřiny a tepla má myčka spotřebovat podle motohodin, průtoků, štítků, počasí a směn
+  (`js/spotreba.js`), proti faktuře; co je navíc, je červeně šrafované. Když se rozdíl chová jako zapomenuté topení,
+  řekne kolik kW a od jaké teploty (`hledejTopeni`). Elektroměr v boudě (klimatizace + Tesla) se zapisuje tady.
+- **📉 Trh** – co platíme proti burze, fixaci, distribuci, teplu z parovodu a vodě z řeky (`trh_cena` jde upravit).
+- **🎛️ Proměnné** – čísla modelu (`spotreba`): měnit, vypnout, přidat vlastní proměnnou nebo spotřebič. Místo čísla jde
+  napsat vzorec z jiných proměnných (`prutok * vyuziti / 100`). Zdroj štítek / odhad / ceník / změřeno / doplň. Hodnotu
+  jde dopočítat z faktur (`dopocitejHodnotu`). Model se přepočítá i zpětně.
+
+Podezřelosti: spotřeba nad model, cena nad trh nebo skok ceny, dvojí platba, po splatnosti, jiný účet než dřív,
+dvakrát stejná faktura, faktura výrazně vyšší než obvykle, zdražená položka, nový dodavatel, chybějící pravidelná faktura.
+Vážné pošle funkce `trh` ráno do telefonu, každou jen jednou.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

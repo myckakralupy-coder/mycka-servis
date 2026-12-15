@@ -1,7 +1,7 @@
 // Service worker servisní appky – appka se otevře i bez signálu. VYGENEROVÁNO scripts/generuj_sw.mjs, ručně neměnit.
 // Soubory appky: nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase, kamer a počasí se tu neukládají
 // (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = 'f2db10c1024e';
+const VERZE = 'a357e7cc25b3';
 const CACHE = `mycka-app-${VERZE}`;
 const SOUBORY = [
   "./",
@@ -17,8 +17,10 @@ const SOUBORY = [
   "js/data.js",
   "js/fotky-fronta.js",
   "js/fotky-navodu.js",
+  "js/grafy.js",
   "js/instalace.js",
   "js/logika.js",
+  "js/naklady.js",
   "js/obrazovky/ai.js",
   "js/obrazovky/chat.js",
   "js/obrazovky/dnes.js",
@@ -30,6 +32,9 @@ const SOUBORY = [
   "js/obrazovky/kalendar.js",
   "js/obrazovky/kontakty.js",
   "js/obrazovky/motohodiny.js",
+  "js/obrazovky/naklady.js",
+  "js/obrazovky/naklady_faktury.js",
+  "js/obrazovky/naklady_spotreba.js",
   "js/obrazovky/navod-editor.js",
   "js/obrazovky/navody.js",
   "js/obrazovky/odstavky.js",
@@ -62,8 +67,10 @@ const SOUBORY = [
   "js/obrazovky/zmeny_dochazky.js",
   "js/odklady.js",
   "js/oznameni.js",
+  "js/spotreba.js",
   "js/supabase.js",
   "js/ui.js",
+  "js/ukazka_naklady.js",
   "js/vychozi.js",
   "js/zima.js",
   "manifest.webmanifest",

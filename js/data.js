@@ -55,7 +55,10 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'ulozZarizeni', 'smazZarizeni', 'ulozVodomer', 'smazVodomer', 'ulozVyuctovani', 'smazVyuctovani', 'nahrajVyuctovani', 'vyuctovaniKlic',
   'vyuctovaniOdesilatel',
   // Test úniku vody (db/044)
-  'ulozTestUniku', 'smazTestUniku'];
+  'ulozTestUniku', 'smazTestUniku',
+  // Náklady, faktury, model spotřeby a trh (db/049)
+  'ulozFakturu', 'smazFakturu', 'nahrajFaktury', 'ulozDodavatele', 'smazDodavatele', 'ulozZarazeni', 'smazZarazeni', 'ulozSpotrebu', 'smazSpotrebu', 'ulozCenuTrhu',
+  'smazCenuTrhu', 'ulozNalez', 'smazNalez', 'trhTed', 'ulozBoudu', 'smazBoudu'];
 function hlidejZapisy(d) {
   for (const k of ZAPISY) {
     const f = d[k];
@@ -932,13 +935,51 @@ function supabaseData({ url, klic }) {
   d.vyuctovani = () => cti('vyuctovani', () => sb.select('vyuctovani', 'select=*&order=obdobi.desc,cislo.desc&limit=240'));
   d.ulozVyuctovani = (v) => sb.insert('vyuctovani', { ...v, id: v.id || uuid() }, { upsert: true, naKonfliktu: 'id' });
   d.smazVyuctovani = (id) => sb.delete('vyuctovani', `id=eq.${id}`);
-  // Faktura v PDF ručně: přečte ji stejná funkce jako faktury z e-mailu (supabase/functions/vyuctovani).
-  d.nahrajVyuctovani = (pdf, nazev) => sb.funkce('vyuctovani', { soubory: [{ nazev, pdf }] });
+  // Faktura v PDF ručně: přečte ji stejná funkce jako faktury z e-mailu (zapíše se i do archivu faktur).
+  d.nahrajVyuctovani = (pdf, nazev) => sb.funkce('faktury', { soubory: [{ nazev, data: pdf }] });
   d.urlDokladu = (cesta) => sb.podepsanaUrl('doklady', cesta);
   d.vyuctovaniStav = () => sb.rpc('vyuctovani_stav', {});
   d.vyuctovaniKlic = () => sb.rpc('vyuctovani_novy_klic', {});
   // Od koho faktury chodí (db/042): bez argumentu jen přečte, s adresou uloží.
   d.vyuctovaniOdesilatel = (novy = null) => sb.rpc('vyuctovani_odesilatel', novy ? { p_novy: novy } : {});
+
+  // ---------- Náklady, archiv faktur, model spotřeby a trh (db/049, Michal 15. 12.) – jen správce ----------
+  // Všechno najednou: vyhodnotNaklady (js/naklady.js) z toho spočítá přehled, spotřebu, trh i podezřelosti. Text faktur ne.
+  const FAKTURA = 'id,doklad,dodavatel,dodavatel_nazev,druh,kategorie,cislo,vs,ucet,vystaveno,splatnost,plneni,obdobi,mesicu,mena,kurz,zaklad,dph,celkem,k_uhrade,zaklad_kc,celkem_kc,zaplaceno,'
+    + 'preneseni,sazby,polozky,stav,chyby,upozorneni,soubor,soubor_typ,soubor_nazev,email_id,email_od,email_predmet,odkaz,prijato,zdroj,rucne,poznamka,zmenil,zmeneno';
+  d.nakladyPodklady = () => cti('nakladyPodklady', async () => {
+    const od = `${Number(dnesISO().slice(0, 4)) - 2}-01-01`;
+    const t = (tabulka, dotaz) => sb.select(tabulka, dotaz);
+    const [vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalezy, trhStav] = await Promise.all([
+      t('vyuctovani', `select=*&obdobi=gte.${od}&order=obdobi`), t('odecet', `select=misto_id,datum,mth&datum=gte.${od}&order=datum.desc&limit=1000`),
+      t('meridlo_odecet', 'select=datum,stav&meridlo=eq.voda&order=datum.desc&limit=1000'), t('meridlo_odecet', 'select=id,datum,stav,poznamka,zapsal&meridlo=eq.bouda&order=datum.desc&limit=1000'),
+      t('trzba', 'select=rok,mesic,vstup'), t('trh_den', `select=den,spot_kc,kurz,teploty&den=gte.${od}&order=den.desc&limit=1000`), t('trh_cena', 'select=*&order=klic,plati_od'), t('spotreba', 'select=*&order=poradi,nazev'),
+      t('zaznam', 'select=nazev,datum&nazev=ilike.*zimn*provoz*'), t('faktura', `select=${FAKTURA}&order=vystaveno.desc.nullslast&limit=1000`), t('dodavatel', 'select=*&order=nazev'),
+      t('ucet_pohyb', `select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${od}&order=datum.desc&limit=1000`), t('platba_zarazeni', 'select=*'),
+      t('ucet_fio', 'select=historie_od,stazeno_do'), t('naklad', 'select=id,rok,mesic,datum,druh,castka,popis,komu'), t('nalez', 'select=*'), t('trh_stav', 'select=*'),
+    ]);
+    return { vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, nalezy, trhStav: trhStav[0] || null };
+  });
+  const bezDopoctu = ({ zaklad_kc, celkem_kc, zmenil, zmeneno, ...f }) => f;   // korunové částky počítá databáze
+  d.ulozFakturu = (f) => sb.insert('faktura', { ...bezDopoctu(f), id: f.id || uuid() }, { upsert: true, naKonfliktu: 'id' });
+  d.smazFakturu = (id) => sb.delete('faktura', `id=eq.${id}`);
+  d.nahrajFaktury = (soubory) => sb.funkce('faktury', { soubory });
+  d.fakturyStav = () => sb.rpc('faktury_stav', {});
+  d.hledejVeFakturach = async (text) => (await sb.select('faktura', `select=id&text=ilike.${encodeURIComponent(`*${text.replace(/[%*,()]/g, ' ').trim()}*`)}&limit=300`)).map((x) => x.id);
+  d.ulozDodavatele = (x) => sb.insert('dodavatel', x, { upsert: true, naKonfliktu: 'klic' });
+  d.smazDodavatele = (klic) => sb.delete('dodavatel', `klic=eq.${encodeURIComponent(klic)}`);
+  d.ulozZarazeni = (z) => sb.insert('platba_zarazeni', z, { upsert: true, naKonfliktu: 'pohyb_id' });
+  d.smazZarazeni = (id) => sb.delete('platba_zarazeni', `pohyb_id=eq.${id}`);
+  d.ulozSpotrebu = (x) => sb.insert('spotreba', x, { upsert: true, naKonfliktu: 'klic' });
+  d.smazSpotrebu = (klic) => sb.delete('spotreba', `klic=eq.${encodeURIComponent(klic)}`);
+  d.ulozCenuTrhu = (c) => sb.insert('trh_cena', c, { upsert: true, naKonfliktu: 'klic,plati_od' });
+  d.smazCenuTrhu = ({ klic, plati_od }) => sb.delete('trh_cena', `klic=eq.${encodeURIComponent(klic)}&plati_od=eq.${plati_od}`);
+  d.ulozNalez = (klic, stav = 'vim', poznamka = null) => sb.insert('nalez', { klic, stav, poznamka }, { upsert: true, naKonfliktu: 'klic' });
+  d.smazNalez = (klic) => sb.delete('nalez', `klic=eq.${encodeURIComponent(klic)}`);
+  d.trhTed = () => sb.rpc('trh_ted', {});
+  // Elektroměr v boudě (topení a nabíjení auta) – stejná tabulka jako vodoměr
+  d.ulozBoudu = ({ datum, stav, poznamka = null }) => sb.insert('meridlo_odecet', { meridlo: 'bouda', datum, stav: Number(stav), poznamka }, { upsert: true, naKonfliktu: 'meridlo,datum' });
+  d.smazBoudu = (id) => sb.delete('meridlo_odecet', `id=eq.${id}`);
   d.nakup = () => cti('nakup', () => sb.select('nakup',
     `select=*&or=(stav.neq.doruceno,doruceno.gte.${pridejDny(dnesISO(), -60)})&order=zalozeno.desc&limit=300`));
   d.zmenNakup = (id, zmeny) => zapis('zmenNakup', { id, zmeny });
@@ -1479,9 +1520,11 @@ function ukazkaData(config) {
     ];
     st.vodomer = [[-45, 8100], [-31, 8310], [-17, 8520], [-3, 8735]].map(([n, stav]) => ({ id: uuid(), meridlo: 'voda', datum: pridejDny(dnesISO(), n), stav, poznamka: null, zapsal: null, zapsano: den(n) }));
     const minuly = `${pridejDny(`${dnesISO().slice(0, 7)}-01`, -1).slice(0, 7)}-01`;
+    const gj = [11, 12, 1, 2, 3].includes(Number(minuly.slice(5, 7))) ? 36 : 15;   // v zimě hřeje i podlaha v boxech
+    const zakladE = 36780 + gj * 610;
     st.vyuctovani = [{ id: uuid(), cislo: 'UKAZKA-1', dodavatel: 'Pronajímatel (ukázka)', obdobi: minuly, obdobi_do: null, elektrina_kwh: 4000, elektrina_kc: 24000,
-      elektrina_sprava_kc: 7000, voda_m3: 420, voda_kc: 5600, voda_sprava_kc: 180, teplo_gj: 10, teplo_kc: 6100, ostatni_kc: null, zaklad_kc: 42880,
-      dph_kc: 9004.8, celkem_kc: 51884.8, k_uhrade_kc: 51885, polozky: [], pdf: null, zdroj: 'rucne', poznamka: 'Vymyšlená faktura pro ukázku.' }];
+      elektrina_sprava_kc: 7000, voda_m3: 420, voda_kc: 5600, voda_sprava_kc: 180, teplo_gj: gj, teplo_kc: gj * 610, ostatni_kc: null, zaklad_kc: zakladE,
+      dph_kc: Math.round(zakladE * 21) / 100, celkem_kc: Math.round(zakladE * 121) / 100, k_uhrade_kc: Math.round(zakladE * 1.21), polozky: [], pdf: null, zdroj: 'rucne', poznamka: 'Vymyšlená faktura pro ukázku.' }];
   }
   st.zarizeni ??= [];
   st.vodomer ??= [];
@@ -2361,6 +2404,39 @@ function ukazkaData(config) {
   d.vyuctovaniStav = async () => { jenSpravce(); return { klic: false, ukazka: true, pocet: st.vyuctovani.length }; };
   d.vyuctovaniKlic = async () => { jenSpravce(); chyba('V ukázce se klíč pro e-maily nevytváří.'); };
   d.vyuctovaniOdesilatel = async () => { jenSpravce(); return null; };
+
+  // ---------- Náklady, faktury, model spotřeby a trh (db/049) – vymyšlená data, vzniknou až při otevření ----------
+  const naklady049 = async () => {
+    jenSpravce();
+    if (!st.ukazka049) { const { ukazkaNakladu } = await import('./ukazka_naklady.js'); Object.assign(st, { ukazka049: true, ...ukazkaNakladu(st, dnesISO()) }); ulozit(); }
+    return st.n049;
+  };
+  d.nakladyPodklady = async () => {
+    const n = await naklady049();
+    const kc = (f) => ({ ...f, zaklad_kc: Math.round((f.zaklad ?? f.celkem ?? 0) * f.kurz * 100) / 100, celkem_kc: f.celkem == null ? null : Math.round(f.celkem * f.kurz * 100) / 100 });
+    return structuredClone({ ...n, faktury: n.faktury.map(kc), vyuctovani: st.vyuctovani, odecty: st.odecty, vodomer: st.vodomer, vycetky: st.trzby, zaznamy: st.zaznamy.filter((z) => /zimní provoz/i.test(z.nazev || '')), hotovost: st.naklady });
+  };
+  const zmen049 = async (fn) => { const n = await naklady049(); fn(n); ulozit(); return []; };
+  const vloz049 = (pole, klic) => (x) => zmen049((n) => { const stejny = (y) => klic.every((k) => y[k] === x[k]); const stary = n[pole].find(stejny); n[pole] = [...n[pole].filter((y) => y !== stary), { ...(stary || {}), ...x }]; });
+  const smaz049 = (pole, klic) => (x) => zmen049((n) => { n[pole] = n[pole].filter((y) => !klic.every((k) => y[k] === (typeof x === 'object' ? x[k] : x))); });
+  d.ulozFakturu = (f) => vloz049('faktury', ['id'])({ sazby: [], polozky: [], chyby: [], upozorneni: [], mesicu: 1, mena: 'CZK', kurz: 1, druh: 'faktura', stav: 'ok', prijato: ted(), zdroj: 'rucne', ...f, id: f.id || uuid() });
+  d.smazFakturu = smaz049('faktury', ['id']);
+  d.nahrajFaktury = async () => { jenSpravce(); chyba('V ukázce se faktury nečtou – v ostré appce ano.'); };
+  d.fakturyStav = async () => { const n = await naklady049(); return { klic: false, ukazka: true, pocet: n.faktury.length, kontrola: n.faktury.filter((f) => f.stav === 'kontrola').length, bez_souboru: 0, emailu: 0, neposlano: 0 }; };
+  d.hledejVeFakturach = async () => [];
+  d.ulozDodavatele = vloz049('dodavatele', ['klic']);
+  d.smazDodavatele = smaz049('dodavatele', ['klic']);
+  d.ulozZarazeni = vloz049('zarazeni', ['pohyb_id']);
+  d.smazZarazeni = smaz049('zarazeni', ['pohyb_id']);
+  d.ulozSpotrebu = vloz049('radky', ['klic']);
+  d.smazSpotrebu = smaz049('radky', ['klic']);
+  d.ulozCenuTrhu = vloz049('ceny', ['klic', 'plati_od']);
+  d.smazCenuTrhu = smaz049('ceny', ['klic', 'plati_od']);
+  d.ulozNalez = (klic, stav = 'vim', poznamka = null) => vloz049('nalezy', ['klic'])({ klic, stav, poznamka, zmeneno: ted() });
+  d.smazNalez = smaz049('nalezy', ['klic']);
+  d.trhTed = async () => { jenSpravce(); chyba('V ukázce se trh nestahuje.'); };
+  d.ulozBoudu = (o) => vloz049('bouda', ['datum'])({ id: uuid(), poznamka: null, ...o, stav: Number(o.stav) });
+  d.smazBoudu = smaz049('bouda', ['id']);
   d.nakup = async () => {
     const hranice = pridejDny(dnesISO(), -60);
     return st.nakup.filter((n) => n.stav !== 'doruceno' || (n.doruceno || n.zalozeno) >= hranice)

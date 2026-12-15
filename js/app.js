@@ -29,6 +29,7 @@ import { obrazovkaRim } from './obrazovky/rim.js';
 import { obrazovkaSklad } from './obrazovky/sklad.js';
 import { obrazovkaZarizeni } from './obrazovky/zarizeni.js';
 import { obrazovkaEnergie } from './obrazovky/energie.js';
+import { obrazovkaNaklady } from './obrazovky/naklady.js';
 import { obrazovkaKalendar } from './obrazovky/kalendar.js';
 import { obrazovkaTrzby } from './obrazovky/trzby.js';
 import { obrazovkaHledat } from './obrazovky/hledat.js';
@@ -63,6 +64,7 @@ const TRASY = [
   [/^\/sklad(?:\/(dily|chemie))?$/, obrazovkaSklad],
   [/^\/zarizeni$/, obrazovkaZarizeni],
   [/^\/energie(?:\/(vyuctovani|rozbor))?$/, obrazovkaEnergie],
+  [/^\/naklady(?:\/(faktury|spotreba|trh|promenne))?$/, obrazovkaNaklady],
   [/^\/kalendar$/, obrazovkaKalendar],
   [/^\/hledat$/, obrazovkaHledat],
   [/^\/trzby(?:\/(\d{4}-\d{1,2}|naklady|pocitadla|rozdeleni|vycetka|banka|ucet|flotily|srovnani))?$/, obrazovkaTrzby],
@@ -78,7 +80,7 @@ const NAV = [
   ['/trzby', 'Tržby', 'trzby', () => ctx.smi('trzby')],
   ['/vice', 'Více', 'vice', () => true],
 ];
-const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/zarizeni', '/energie', '/sprava', '/upozorneni', '/zapisnik', '/chat'];
+const POD_VICE = ['/vice', '/kalendar', '/navody', '/kontakty', '/rim', '/sklad', '/zarizeni', '/energie', '/naklady', '/sprava', '/upozorneni', '/zapisnik', '/chat'];
 // Na počítači (široká obrazovka) je menu vlevo a části z „Více“ jsou v něm rovnou (Michal 29. 11.).
 const NAV_PC = [
   ['/hledat', '🔎 Hledat', () => true],
@@ -86,7 +88,7 @@ const NAV_PC = [
   ['/zapisnik', '📝 Zápisník / upomínky', () => !ctx.nahled],
   ['/kalendar', '📅 Kalendář', () => ctx.smi('kalendar')], ['/navody', '📖 Návody', () => ctx.smi('navody')],
   ['/sklad', '🛒 Nákup a sklad', () => ctx.smi('sklad')], ['/zarizeni', '🔧 Katalog zařízení', () => ctx.smi('servis') && !ctx.brigada],
-  ['/energie', '💧 Voda a energie', () => ctx.smi('servis') && !ctx.brigada], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
+  ['/energie', '💧 Voda a energie', () => ctx.smi('servis') && !ctx.brigada], ['/naklady', '💸 Náklady', () => ctx.spravce], ['/kontakty', '📇 Kontakty', () => ctx.smi('navody')],
   ['/rim', '🧪 Ředění RIMu', () => ctx.smi('rutina')], ['/upozorneni', '🔔 Upozornění', () => !ctx.nahled && !ctx.brigada],
   ['/sprava', '⚙️ Správa', () => ctx.spravce], ['/sprava/ai', '🤖 Moje AI', () => ctx.spravce],
 ];
@@ -94,7 +96,7 @@ const NAV_PC = [
 const OBLAST_CESTY = [
   ['/rutina', 'rutina'], ['/motohodiny', 'servis'], ['/servis', 'servis'], ['/dochazka', null], ['/sprava', null], ['/upozorneni', null], ['/zapisnik', null], ['/chat', null],
   ['/navody', 'navody'], ['/kontakty', 'navody'], ['/rim', 'rutina'], ['/sklad', 'sklad'], ['/kalendar', 'kalendar'], ['/trzby', 'trzby'],
-  ['/zarizeni', 'servis'], ['/energie', 'servis'],
+  ['/zarizeni', 'servis'], ['/energie', 'servis'], ['/naklady', null],
 ];
 
 const ctx = {

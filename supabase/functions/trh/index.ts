@@ -105,7 +105,7 @@ async function teplotyDny(dny: string[], dnes: string): Promise<Map<string, (num
 }
 
 async function doplnTrh(od: string, dnes: string, chyby: string[]) {
-  const mam = new Map<string, { spot_eur: number | null; kurz: number | null; teploty: unknown }>((await rest(`trh_den?select=den,spot_eur,kurz,teploty&den=gte.${od}&limit=2000`)).map((r: { den: string }) => [r.den, r]));
+  const mam = new Map<string, { spot_eur: number | null; kurz: number | null; teploty: unknown }>((await rest(`trh_den?select=den,spot_eur,kurz,teploty&den=gte.${od}&order=den.desc&limit=1000`)).map((r: { den: string }) => [r.den, r]));
   const dny: string[] = [];
   for (let d = od; d <= dnes; d = pridejDny(d, 1)) dny.push(d);
   const bezSpotu = dny.filter((d) => mam.get(d)?.spot_eur == null || mam.get(d)?.kurz == null);
@@ -149,13 +149,13 @@ async function doplnCastky(): Promise<number> {
 }
 
 // ---------- 3. Vyhodnocení a hlášení ----------
-async function vyhodnot(dnes: string) {
+async function vyhodnot(dnes: string) {   // databáze vydá nejvýš 1000 řádků, proto vždycky nejnovější napřed
   const rok = `${Number(dnes.slice(0, 4)) - 2}-01-01`;
   const [vyuctovani, odecty, bouda, vycetky, nastaveni, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalez] = await Promise.all([
-    rest(`vyuctovani?select=*&obdobi=gte.${rok}`), rest(`odecet?select=misto_id,datum,mth&datum=gte.${rok}&limit=5000`), rest('meridlo_odecet?select=datum,stav&meridlo=eq.bouda&limit=2000'), rest('trzba?select=rok,mesic,vstup'),
-    rest('nastaveni?select=klic,hodnota&klic=eq.spravce_trzby_historie'), rest(`trh_den?select=den,spot_kc,teploty&den=gte.${rok}&limit=2000`), rest('trh_cena?select=*'), rest('spotreba?select=*'),
-    rest('zaznam?select=nazev,datum&nazev=ilike.*zimn*provoz*'), rest(`faktura?select=id,dodavatel,dodavatel_nazev,druh,kategorie,cislo,vs,ucet,vystaveno,splatnost,obdobi,mesicu,mena,kurz,zaklad_kc,celkem_kc,k_uhrade,zaplaceno,polozky,stav,chyby,upozorneni,prijato&limit=5000`),
-    rest('dodavatel?select=*'), rest(`ucet_pohyb?select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${rok}&limit=5000`), rest('platba_zarazeni?select=*'), rest('ucet_fio?select=historie_od,stazeno_do'),
+    rest(`vyuctovani?select=*&obdobi=gte.${rok}`), rest(`odecet?select=misto_id,datum,mth&datum=gte.${rok}&order=datum.desc&limit=1000`), rest('meridlo_odecet?select=datum,stav&meridlo=eq.bouda&order=datum.desc&limit=1000'), rest('trzba?select=rok,mesic,vstup'),
+    rest('nastaveni?select=klic,hodnota&klic=eq.spravce_trzby_historie'), rest(`trh_den?select=den,spot_kc,teploty&den=gte.${rok}&order=den.desc&limit=1000`), rest('trh_cena?select=*'), rest('spotreba?select=*'),
+    rest('zaznam?select=nazev,datum&nazev=ilike.*zimn*provoz*'), rest(`faktura?select=id,dodavatel,dodavatel_nazev,druh,kategorie,cislo,vs,ucet,vystaveno,splatnost,obdobi,mesicu,mena,kurz,zaklad_kc,celkem_kc,k_uhrade,zaplaceno,polozky,stav,chyby,upozorneni,prijato&order=vystaveno.desc.nullslast&limit=1000`),
+    rest('dodavatel?select=*'), rest(`ucet_pohyb?select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${rok}&order=datum.desc&limit=1000`), rest('platba_zarazeni?select=*'), rest('ucet_fio?select=historie_od,stazeno_do'),
     rest('naklad?select=id,rok,mesic,datum,druh,castka,popis,komu'), rest('nalez?select=klic,stav'),
   ]);
   const v = vyhodnotNaklady({ vyuctovani, odecty, bouda, vycetky, historie: nastaveni[0]?.hodnota || {}, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, dnes });

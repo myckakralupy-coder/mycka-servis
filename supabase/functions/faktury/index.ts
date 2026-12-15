@@ -181,7 +181,7 @@ async function zapis(f: Faktura, o: { nazev: string; z: Zprava | null; zdroj: 'e
     ...(o.z?.id ? { email_id: o.z.id.slice(0, 100), email_od: o.z.od?.slice(0, 200) || null, email_predmet: o.z.predmet?.slice(0, 300) || null, prijato: casNebo(o.z.prijato) } : {}), ...(o.odkaz ? { odkaz: o.odkaz.slice(0, 500) } : {}),
   };
   const vypis = { cislo: f.cislo, dodavatel: d?.nazev || f.dodavatel, castka: f.celkem, mena: f.mena, obdobi: f.obdobi, kontrola: stavy === 'kontrola' ? f.chyby : undefined };
-  const [stara] = await rest(`faktura?select=id,rucne,stav,soubor,soubor_typ,email_id,polozky,druh,odkaz&or=(doklad.eq.${encodeURIComponent(`"${doklad.replace(/"/g, '')}"`)}${o.otisk ? `,otisk.eq.${o.otisk}` : ''})&limit=1`);
+  const [stara] = await rest(`faktura?select=id,rucne,stav,soubor,soubor_typ,email_id,email_od,odkaz&or=(doklad.eq.${encodeURIComponent(`"${doklad.replace(/"/g, '')}"`)}${o.otisk ? `,otisk.eq.${o.otisk}` : ''})&limit=1`);
   if (!stara) {
     await rest('faktura', 'POST', { doklad, ...udaje, ...puvod, zdroj: o.zdroj }, 'return=minimal');
     return { nazev: o.nazev, stav: 'zapsano', ...vypis };
@@ -194,7 +194,7 @@ async function zapis(f: Faktura, o: { nazev: string; z: Zprava | null; zdroj: 'e
   const { stav: novyStav, ...bezStavu } = udaje;
   await rest(`faktura?id=eq.${stara.id}`, 'PATCH', {
     ...(prepsat ? { ...bezStavu, ...(stara.stav === 'vyrazeno' ? {} : { stav: novyStav }) } : o.energie ? { kategorie: 'energie' } : {}),
-    ...(zIsdocu ? { text: f.text || null } : {}), ...(stara.email_id ? {} : zbytekPuvodu), ...(lepsiSoubor ? { soubor: s1, soubor_typ: s2, soubor_nazev: s3, otisk: s4 } : {}),
+    ...(zIsdocu ? { text: f.text || null } : {}), ...(stara.email_od ? {} : zbytekPuvodu), ...(lepsiSoubor ? { soubor: s1, soubor_typ: s2, soubor_nazev: s3, otisk: s4 } : {}),
   }, 'return=minimal');
   return { nazev: o.nazev, stav: 'doplneno', ...vypis };
 }

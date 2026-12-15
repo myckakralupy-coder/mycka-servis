@@ -55,7 +55,7 @@ blizko('voda celkem i s osmózou a regenerací', m6.voda, 309, 0.02);
 blizko('v létě je teplo skoro jen ohřev vody', m6.teplo, 16.4, 0.03);
 over('v létě neběží topení ani zimní okruh', m6.polozky.filter((p) => ['zima_voda', 'zima_cerpadlo', 'topitka', 'podlaha'].includes(p.klic)).map((p) => p.mnozstvi), [0, 0, 0, 0]);
 const m1 = spocitejSpotrebu(VYCHOZI_SPOTREBA, zakladyObdobi({ od: '2099-01-01', do_: '2099-02-01', mth: 500, vysavacHodin: 80, trh, zimni, nabitiTydne: 2 }));
-over('v mrazu běží zimní okruh, podlaha i topítka', ['zima_voda', 'zima_cerpadlo', 'podlaha', 'topitka'].map((k) => Math.round(m1.polozky.find((p) => p.klic === k).mnozstvi * 10) / 10), [7.4, 409.2, 45.5, 148.8]);
+over('v mrazu běží zimní okruh, podlaha i topítka', ['zima_voda', 'zima_cerpadlo', 'podlaha', 'topitka'].map((k) => Math.round(m1.polozky.find((p) => p.klic === k).mnozstvi * 10) / 10), [7.4, 409.2, 42.9, 148.8]);
 const sBoxem = spocitejSpotrebu([{ klic: 'b', typ: 'spotrebic', nazev: 'Jen box 2', medium: 'elektrina', hodnota: 1, jednotka: 'kW', podle: 'mth', boxy: [2] }, { klic: 'h', typ: 'spotrebic', nazev: 'Kilowatty na den', medium: 'elektrina', hodnota: 1, jednotka: 'kW', podle: 'den' },
   { klic: 'v', typ: 'spotrebic', nazev: 'Vypnutý', medium: 'elektrina', hodnota: 9, jednotka: 'kW', podle: 'hodina', aktivni: false }, { klic: 'n', typ: 'spotrebic', nazev: 'Od srpna', medium: 'elektrina', hodnota: 9, jednotka: 'kW', podle: 'hodina', plati_od: '2099-08-01' }], z);
 over('jen vybrané boxy, nesmyslná jednotka hlásí chybu, vypnuté a budoucí se nepočítají', [sBoxem.elektrina, sBoxem.chyby.map((c) => c.chyba)], [400, ['kW se musí násobit hodinami.']]);
@@ -86,9 +86,9 @@ const ma = (klic) => nalezy.find((n) => n.klic === klic)?.uroven || null;
 over('nálezy', ['naraz:2099-06', 'spotreba-elektrina:2099-11', 'topeni:2099-11', 'prirazka:2099-11', 'pripojka:2099-11', 'teplo:2099-11', 'prirazka:2099-04', 'spotreba-voda:2099-04'].map(ma), ['cervena', 'cervena', 'cervena', 'cervena', 'oranzova', 'oranzova', null, null]);
 over('měsíc, kde je víc všeho, se nehlásí ještě po jednotlivých médiích', ma('spotreba-voda:2099-06'), null);
 over('trh zlevnil, pronajímatel ne', nalezyEnergii([], srovnaniTrhu([{ obdobi: '2099-10-01', ceny: { teplo: 600 }, gj: 10 }, { obdobi: '2099-11-01', ceny: { teplo: 600 }, gj: 10 }], { ceny: [{ klic: 'teplo_primar', plati_od: '2099-01-01', hodnota: 650 }, { klic: 'teplo_primar', plati_od: '2099-11-01', hodnota: 620 }] })).map((n) => [n.klic, n.kc]), [['teplo-nezlevnilo:2099-11', 300]]);
-blizko('dopočet hodnoty podle faktur: podlahovka sedí', dopocitejHodnotu('podlaha', VYCHOZI_SPOTREBA, sp).hodnota, 17, 0.01);
+blizko('dopočet hodnoty podle faktur: podlahovka sedí', dopocitejHodnotu('podlaha', VYCHOZI_SPOTREBA, sp).hodnota, 16, 0.01);
 const bezPodlahy = VYCHOZI_SPOTREBA.map((r) => (r.klic === 'podlaha' ? { ...r, hodnota: 5 } : r));
-blizko('… a opraví i špatný odhad', dopocitejHodnotu('podlaha', bezPodlahy, srovnaniSpotreby(prehled, { radky: bezPodlahy, odecty, trh })).hodnota, 17, 0.01);
+blizko('… a opraví i špatný odhad', dopocitejHodnotu('podlaha', bezPodlahy, srovnaniSpotreby(prehled, { radky: bezPodlahy, odecty, trh })).hodnota, 16, 0.01);
 
 // ---------- Elektroměr v boudě, voda na den, odhad běžícího měsíce ----------
 const boudaOdecty = [{ datum: '2099-03-30', stav: 1000 }, { datum: '2099-04-02', stav: 1030 }, { datum: '2099-05-01', stav: 1600 }];
