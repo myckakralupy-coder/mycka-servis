@@ -114,9 +114,9 @@ if (import.meta.main) {
   const iso = db.faktura[2];
   over('strojová faktura má přednost, PDF se přidá jako soubor', [v.vysledky.map((x: any) => x.stav), iso.polozky[0].nazev, iso.celkem, iso.soubor_typ], [['zapsano', 'doplneno'], 'Tryska & těsnění', 363, 'application/pdf']);
 
-  v = await volej({ zprava: { id: 'mail-7', predmet: 'Nová faktura č. 2099-0014', od: 'info@sluzba.test', prijato: '2099-07-02T08:00:00Z', odkaz: 'https://sluzba.test/f/1', text: 'Faktura č. 2099-0014\nCelkem k úhradě: 16 010,00 Kč\nDatum splatnosti: 16. 7. 2099' }, soubory: [] });
+  v = await volej({ zprava: { id: 'mail-7', predmet: 'Nová faktura č. 2099-0014', od: 'info@sluzba.test', prijato: '2099-07-02T08:00:00Z', odkaz: 'https://sluzba.test/f/1', text: 'Faktura č. 2099-0014\nCelkem k úhradě: 8 750,00 Kč\nDatum splatnosti: 16. 7. 2099' }, soubory: [] });
   const odkaz = db.faktura[3];
-  over('faktura jako odkaz v e-mailu čeká na kontrolu', [v.vysledky[0].stav, odkaz.cislo, odkaz.celkem, odkaz.odkaz, odkaz.stav], ['zapsano', '2099-0014', 16010, 'https://sluzba.test/f/1', 'kontrola']);
+  over('faktura jako odkaz v e-mailu čeká na kontrolu', [v.vysledky[0].stav, odkaz.cislo, odkaz.celkem, odkaz.odkaz, odkaz.stav], ['zapsano', '2099-0014', 8750, 'https://sluzba.test/f/1', 'kontrola']);
 
   db.faktura[0].email_od = 'info@sluzba.test';   // odesílatel, od kterého chodí faktury jediného dodavatele
   await volej({ zprava: { id: 'mail-7b', predmet: 'Faktura 2099-0015', od: 'info@sluzba.test', odkaz: 'https://sluzba.test/f/2', text: 'vystavila jsem fakturu' }, soubory: [] });

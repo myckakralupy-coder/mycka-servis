@@ -2041,6 +2041,13 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .rozpad-radek > summary .hlavni { flex: 1; min-width: 0; }
 .rozpad-radek > summary .stitek { margin-left: 8px; }
 .rozpad-radek .pohyby { padding: 0 0 8px 19px; }
+/* 👷 Lidé: jméno, z čeho se to skládá a jestli faktura sedí (Michal 15. 12.) */
+.lide-radek > summary { align-items: flex-start; padding: 9px 0; }
+.lide-radek > summary .hlavni { display: grid; gap: 3px; justify-items: start; }
+.lide-radek > summary small { color: var(--text2); font-size: .85rem; }
+.lide-radek > summary .stitek { margin-left: 0; }
+.lide-radek .pohyby { padding-left: 0; }
+.lide-radek .pohyby li b { flex: none; white-space: nowrap; }
 .rozpad .pohyby li, .karta > .pohyby li, .dil-detail .pohyby li { display: flex; justify-content: space-between; gap: 10px; }
 .odkaz-tl { background: none; border: 0; padding: 2px 0; color: var(--modra); text-align: left; cursor: pointer; font: inherit; }
 .rozpad-tabulka td:first-child { white-space: normal; }

@@ -1,5 +1,6 @@
 // 💸 Náklady (jen správce, Michal 15. 12.: „kompletní sledování všech nákladů … přehledně srovnané … v grafech … každou
 // podezřelost vyznačit“). Záložky: Přehled (podezřelosti, náklady po měsících, co zaplatit), Faktury (archiv z e-mailu),
+// Lidé (hodiny z docházky a fixy proti fakturám a hotovosti),
 // Spotřeba (faktury × model podle motohodin), Trh (burza, parovod, řeka) a Proměnné (místo, kde se model zadává a mění).
 // Všechny výpočty jsou v js/naklady.js a js/spotreba.js – stejné běží každé ráno ve funkci trh a hlásí do telefonu.
 import { h, toast, prazdne, nahrad } from '../ui.js';
@@ -9,8 +10,9 @@ import { vyhodnotNaklady, KATEGORIE, kategorie, cerstvyNalez } from '../naklady.
 import { sloupce, legenda, BARVY, SEDA } from '../grafy.js';
 import { archivFaktur, detailFaktury } from './naklady_faktury.js';
 import { prehledSpotreby, prehledTrhu, prehledPromennych } from './naklady_spotreba.js';
+import { prehledLidi, KLIC_LIDI } from './naklady_lide.js';
 
-const ZALOZKY = [['prehled', '📊 Přehled', ''], ['faktury', '🧾 Faktury', '/faktury'], ['spotreba', '🔬 Spotřeba', '/spotreba'], ['trh', '📈 Trh', '/trh'], ['promenne', '🎛️ Proměnné', '/promenne']];
+const ZALOZKY = [['prehled', '📊 Přehled', ''], ['faktury', '🧾 Faktury', '/faktury'], ['lide', '👷 Lidé', '/lide'], ['spotreba', '🔬 Spotřeba', '/spotreba'], ['trh', '📈 Trh', '/trh'], ['promenne', '🎛️ Proměnné', '/promenne']];
 const IKONY = { cervena: '🔴', oranzova: '🟠', info: 'ℹ️' };
 const cz = (x, des = 0) => (x == null ? '–' : new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: des }).format(x));
 
@@ -18,13 +20,14 @@ export async function obrazovkaNaklady(ctx, zalozka = null) {
   if (!ctx.spravce) return h('div', null, hlavicka(ctx, 'Náklady', { zpet: '/vice' }), obrazovka(prazdne('🔒', 'Náklady vidí jen správce.')));
   const tab = ZALOZKY.some(([id]) => id === zalozka) ? zalozka : 'prehled';
   const [p, nav] = await Promise.all([ctx.data.nakladyPodklady(), ctx.data.navstevnost().catch(() => null)]);
+  if (p.lide) Object.assign(p.lide, { nastaveni: ctx.zaklad?.nastaveni?.[KLIC_LIDI] || p.lide.nastaveni || null, zaokrouhleni: ctx.zaklad?.nastaveni?.vyplata?.zaokrouhleni_min || 0 });
   const v = vyhodnotNaklady({ ...p, historie: ctx.zaklad?.nastaveni?.spravce_trzby_historie || {}, nav, dnes: ctx.dnes });
   const vim = new Map(p.nalezy.map((n) => [n.klic, n]));
   const n = { p, v, nav, vim, nove: v.nalezy.filter((x) => !vim.has(x.klic)), otevri: (f) => detailFaktury(ctx, n, f) };
   const kontrola = v.rozbor.faktury.filter((f) => f.stav === 'kontrola').length;
   const vaznych = n.nove.filter((x) => x.uroven !== 'info' && cerstvyNalez(x, ctx.dnes)).length;
   const pocty = { prehled: vaznych, faktury: kontrola };
-  const obsah = tab === 'faktury' ? archivFaktur(ctx, n) : tab === 'spotreba' ? prehledSpotreby(ctx, n) : tab === 'trh' ? prehledTrhu(ctx, n) : tab === 'promenne' ? prehledPromennych(ctx, n) : prehled(ctx, n);
+  const obsah = tab === 'faktury' ? archivFaktur(ctx, n) : tab === 'lide' ? prehledLidi(ctx, n) : tab === 'spotreba' ? prehledSpotreby(ctx, n) : tab === 'trh' ? prehledTrhu(ctx, n) : tab === 'promenne' ? prehledPromennych(ctx, n) : prehled(ctx, n);
   return h('div', { class: 'naklady' },
     hlavicka(ctx, 'Náklady', { zpet: '/vice', pod: 'jen pro tebe, částky bez DPH' }),
     obrazovka(
@@ -48,7 +51,7 @@ export function kartaNalezu(ctx, n, { jen = null, nadpis = '⚠️ Podezřelosti
   const polozka = (x) => {
     const znam = n.vim.get(x.klic);
     const faktura = x.fakturaId ? n.v.rozbor.faktury.find((f) => f.id === x.fakturaId) : null;
-    const kam = /^(prirazka|pripojka|teplo|zdrazeni|cenik)/.test(x.klic) ? ['#/naklady/trh', 'Trh'] : x.skupina === 'energie' ? ['#/naklady/spotreba', 'Spotřeba'] : x.klic.startsWith('platby:') ? ['#/naklady/faktury', 'Zařadit'] : null;
+    const kam = /^(prirazka|pripojka|teplo|zdrazeni|cenik)/.test(x.klic) ? ['#/naklady/trh', 'Trh'] : x.skupina === 'energie' ? ['#/naklady/spotreba', 'Spotřeba'] : x.klic.startsWith('platby:') ? ['#/naklady/faktury', 'Zařadit'] : x.skupina === 'lide' ? ['#/naklady/lide', 'Lidé'] : null;
     return h('li', { class: `vykyv ${znam ? '' : x.uroven}` },
       h('div', { class: 'vykyv-nazev' }, h('span', { 'aria-hidden': 'true' }, `${znam ? '✔️' : IKONY[x.uroven]} ${x.ikona} `), x.nazev),
       h('div', { class: 'vedlejsi' }, x.text),
@@ -107,7 +110,7 @@ function prehled(ctx, n) {
     mesice.length ? h('section', { class: 'karta' },
       h('h2', null, '📊 Náklady po měsících'),
       graf, legenda(rady), rozpad,
-      h('p', { class: 'napoveda' }, `Faktury bez DPH podle měsíce, za který jsou, platby z účtu bez faktury a hotové výplaty z výčetek. Platby z účtu znám od ${formatDatum(n.p.ucet?.historie_od, true) || '–'}, starší měsíce proto nemusí být úplné.`))
+      h('p', { class: 'napoveda' }, `Faktury bez DPH podle měsíce, za který jsou, platby z účtu bez faktury a hotové výdaje z výčetek. U lidí se bere měsíc, kdy pracovali, a dokud faktura nepřijde, hodiny z docházky. Platby z účtu znám od ${formatDatum(n.p.ucet?.historie_od, true) || '–'}, starší měsíce proto nemusí být úplné.`))
       : prazdne('💸', 'Zatím žádné náklady.'),
     kZaplaceni.length ? h('section', { class: 'karta' },
       h('h2', null, '⏰ K zaplacení', h('span', { class: 'pocet' }, String(kZaplaceni.length))),
@@ -132,7 +135,7 @@ function rozpadMesice(ctx, n, m, mesice) {
         h('summary', null, h('i', { style: { background: barva }, 'aria-hidden': 'true' }), h('span', { class: 'hlavni' }, `${k.ikona} ${k.nazev}`, vic ? h('span', { class: 'stitek oranzovy' }, `obvykle ${formatKc(k.obvykle)}`) : null), h('b', null, formatKc(k.kc))),
         h('ul', { class: 'pohyby' }, m.polozky.filter((p) => p.kat === k.id).sort((a, b) => b.kc - a.kc).map((p) => {
           const f = p.zdroj === 'faktura' ? n.v.rozbor.faktury.find((x) => x.id === p.id) : null;
-          const text = [p.nazev, f?.cislo, p.datum ? formatDatum(p.datum) : null, p.rozpocitano ? `1/${p.rozpocitano} z faktury` : p.zdroj === 'ucet' ? 'z účtu, bez faktury' : p.zdroj === 'hotovost' ? 'hotově' : null].filter(Boolean).join(' · ');
+          const text = [p.nazev, f?.cislo, p.datum ? formatDatum(p.datum) : null, p.rozpocitano ? `1/${p.rozpocitano} z faktury` : p.zdroj === 'ucet' && !p.osoba ? 'z účtu, bez faktury' : p.zdroj === 'hotovost' ? 'hotově' : null].filter(Boolean).join(' · ');
           return h('li', null, f ? h('button', { class: 'odkaz-tl', type: 'button', onclick: () => n.otevri(f) }, text) : h('span', null, text), h('b', null, formatKc(p.kc)));
         })));
     }));

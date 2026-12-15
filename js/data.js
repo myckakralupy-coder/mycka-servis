@@ -950,15 +950,16 @@ function supabaseData({ url, klic }) {
   d.nakladyPodklady = () => cti('nakladyPodklady', async () => {
     const od = `${Number(dnesISO().slice(0, 4)) - 2}-01-01`;
     const t = (tabulka, dotaz) => sb.select(tabulka, dotaz);
-    const [vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalezy, trhStav] = await Promise.all([
+    const [vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalezy, trhStav, osoby, sazby, dochazka] = await Promise.all([
       t('vyuctovani', `select=*&obdobi=gte.${od}&order=obdobi`), t('odecet', `select=misto_id,datum,mth&datum=gte.${od}&order=datum.desc&limit=1000`),
       t('meridlo_odecet', 'select=datum,stav&meridlo=eq.voda&order=datum.desc&limit=1000'), t('meridlo_odecet', 'select=id,datum,stav,poznamka,zapsal&meridlo=eq.bouda&order=datum.desc&limit=1000'),
       t('trzba', 'select=rok,mesic,vstup'), t('trh_den', `select=den,spot_kc,kurz,teploty&den=gte.${od}&order=den.desc&limit=1000`), t('trh_cena', 'select=*&order=klic,plati_od'), t('spotreba', 'select=*&order=poradi,nazev'),
       t('zaznam', 'select=nazev,datum&nazev=ilike.*zimn*provoz*'), t('faktura', `select=${FAKTURA}&order=vystaveno.desc.nullslast&limit=1000`), t('dodavatel', 'select=*&order=nazev'),
       t('ucet_pohyb', `select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${od}&order=datum.desc&limit=1000`), t('platba_zarazeni', 'select=*'),
       t('ucet_fio', 'select=historie_od,stazeno_do'), t('naklad', 'select=id,rok,mesic,datum,druh,castka,popis,komu'), t('nalez', 'select=*'), t('trh_stav', 'select=*'),
+      t('osoba', 'select=id,jmeno,role,aktivni&order=jmeno'), t('osoba_sazba', 'select=osoba_id,sazba_kc_h'), t('dochazka', `select=osoba_id,den,prichod,odchod&odchod=not.is.null&den=gte.${od}&order=den.desc&limit=1000`),
     ]);
-    return { vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, nalezy, trhStav: trhStav[0] || null };
+    return { vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, nalezy, trhStav: trhStav[0] || null, lide: { osoby, sazby, dochazka } };
   });
   const bezDopoctu = ({ zaklad_kc, celkem_kc, zmenil, zmeneno, ...f }) => f;   // korunové částky počítá databáze
   d.ulozFakturu = (f) => sb.insert('faktura', { ...bezDopoctu(f), id: f.id || uuid() }, { upsert: true, naKonfliktu: 'id' });
@@ -2414,13 +2415,14 @@ function ukazkaData(config) {
   // ---------- Náklady, faktury, model spotřeby a trh (db/049) – vymyšlená data, vzniknou až při otevření ----------
   const naklady049 = async () => {
     jenSpravce();
-    if (!st.ukazka049) { const { ukazkaNakladu } = await import('./ukazka_naklady.js'); Object.assign(st, { ukazka049: true, ...ukazkaNakladu(st, dnesISO()) }); ulozit(); }
+    if (!st.ukazka049) { const { ukazkaNakladu } = await import('./ukazka_naklady.js'); const { nastaveniLidi, ...u } = ukazkaNakladu(st, dnesISO()); Object.assign(st, { ukazka049: true, ...u }); st.nastaveni.spravce_lide_naklady ||= nastaveniLidi; ulozit(); }
     return st.n049;
   };
   d.nakladyPodklady = async () => {
     const n = await naklady049();
     const kc = (f) => ({ ...f, zaklad_kc: Math.round((f.zaklad ?? f.celkem ?? 0) * f.kurz * 100) / 100, celkem_kc: f.celkem == null ? null : Math.round(f.celkem * f.kurz * 100) / 100 });
-    return structuredClone({ ...n, faktury: n.faktury.map(kc), vyuctovani: st.vyuctovani, odecty: st.odecty, vodomer: st.vodomer, vycetky: st.trzby, zaznamy: st.zaznamy.filter((z) => /zimní provoz/i.test(z.nazev || '')), hotovost: st.naklady });
+    return structuredClone({ ...n, faktury: n.faktury.map(kc), vyuctovani: st.vyuctovani, odecty: st.odecty, vodomer: st.vodomer, vycetky: st.trzby, zaznamy: st.zaznamy.filter((z) => /zimní provoz/i.test(z.nazev || '')), hotovost: st.naklady,
+      lide: { nastaveni: st.nastaveni.spravce_lide_naklady || null, osoby: st.osoby, sazby: [...st.sazby, { osoba_id: 'u-spravce', sazba_kc_h: 250 }], dochazka: [...(n.dochazka || []), ...st.dochazka.filter((u) => u.odchod && !(n.dochazka || []).some((x) => x.osoba_id === u.osoba_id && x.den === u.den))] } });
   };
   const zmen049 = async (fn) => { const n = await naklady049(); fn(n); ulozit(); return []; };
   const vloz049 = (pole, klic) => (x) => zmen049((n) => { const stejny = (y) => klic.every((k) => y[k] === x[k]); const stary = n[pole].find(stejny); n[pole] = [...n[pole].filter((y) => y !== stary), { ...(stary || {}), ...x }]; });

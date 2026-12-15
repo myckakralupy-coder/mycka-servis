@@ -12,10 +12,12 @@ const over = (popis: string, je: unknown, ma: unknown) => { const [a, b] = [JSON
 
 const dnes = dnesISO();
 const minuly = `${pridejDny(`${dnes.slice(0, 7)}-01`, -1).slice(0, 7)}-01`;
-const db: Record<string, any[]> = { trh_den: [], trh_stav: [], faktura: [{ id: 'f1', dodavatel: 'A', druh: 'faktura', cislo: '2099000006', vs: null, odkaz: 'https://x.test', celkem: null, rucne: false, stav: 'kontrola', chyby: ['chybí částka'], upozorneni: [] }],
-  ucet_pohyb: [{ id: 1, datum: dnes, castka: -40771, vs: '2099000006', typ: 'Platba' }], vyuctovani: [{ cislo: '1', obdobi: minuly, elektrina_kwh: 9000, elektrina_kc: 90000, elektrina_sprava_kc: 16200, voda_m3: 300, voda_kc: 3900, teplo_gj: 20, teplo_kc: 12000 }],
-  odecet: [1, 2, 3, 4, 5].flatMap((b) => [0, 1, 2].map((i) => ({ misto_id: `box${b}`, datum: i === 2 ? dnes : i ? `${dnes.slice(0, 7)}-01` : minuly, mth: 1000 + i * 80 }))), meridlo_odecet: [], trzba: [], nastaveni: [], trh_cena: [{ klic: 'el_prirazka', plati_od: '2020-01-01', hodnota: 1.3 }],
-  spotreba: VYCHOZI_SPOTREBA, zaznam: [], dodavatel: [{ klic: 'A', nazev: 'A', kategorie: 'lide' }], platba_zarazeni: [], ucet_fio: [{ historie_od: '2020-01-01' }], naklad: [], nalez: [], osoba: [] };
+const db: Record<string, any[]> = { trh_den: [], trh_stav: [], faktura: [{ id: 'f1', dodavatel: 'A', druh: 'faktura', cislo: '2099000006', vs: null, odkaz: 'https://x.test', celkem: null, rucne: false, stav: 'kontrola', chyby: ['chybí částka'], upozorneni: [] },
+    { id: 'f2', dodavatel: 'B', druh: 'faktura', cislo: '77', vs: '77', vystaveno: `${dnes.slice(0, 7)}-01`, obdobi: minuly, mena: 'CZK', kurz: 1, zaklad_kc: 20000, celkem_kc: 20000, k_uhrade: 20000, mesicu: 1, zaplaceno: true, rucne: false, stav: 'ok', chyby: [], upozorneni: [], polozky: [] }],
+  ucet_pohyb: [{ id: 1, datum: dnes, castka: -12345, vs: '2099000006', typ: 'Platba' }], vyuctovani: [{ cislo: '1', obdobi: minuly, elektrina_kwh: 9000, elektrina_kc: 90000, elektrina_sprava_kc: 16200, voda_m3: 300, voda_kc: 3900, teplo_gj: 20, teplo_kc: 12000 }],
+  odecet: [1, 2, 3, 4, 5].flatMap((b) => [0, 1, 2].map((i) => ({ misto_id: `box${b}`, datum: i === 2 ? dnes : i ? `${dnes.slice(0, 7)}-01` : minuly, mth: 1000 + i * 80 }))), meridlo_odecet: [], trzba: [], nastaveni: [{ klic: 'vyplata', hodnota: { zaokrouhleni_min: 15 } }, { klic: 'spravce_lide_naklady', hodnota: { lide: { 'osoba-00001': [{ od: '2000-01', zpusob: 'faktura', dodavatel: 'B', fix: 1000 }] } } }], trh_cena: [{ klic: 'el_prirazka', plati_od: '2020-01-01', hodnota: 1.3 }],
+  spotreba: VYCHOZI_SPOTREBA, zaznam: [], dodavatel: [{ klic: 'A', nazev: 'A', kategorie: 'lide' }], platba_zarazeni: [], ucet_fio: [{ historie_od: '2020-01-01' }], naklad: [], nalez: [], osoba: [{ id: 'osoba-00001', jmeno: 'Alena', role: 'zamestnanec', aktivni: true }], osoba_sazba: [{ osoba_id: 'osoba-00001', sazba_kc_h: 200 }],
+  dochazka: [{ osoba_id: 'osoba-00001', den: `${minuly.slice(0, 7)}-05`, prichod: `${minuly.slice(0, 7)}-05T06:00:00Z`, odchod: `${minuly.slice(0, 7)}-05T16:00:00Z` }] };
 const hlaseni: any[] = [];
 const dotazy: string[] = [];
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status });
@@ -50,8 +52,9 @@ let v = await volej({});
 over('doplní 45 dní burzy a kurzu a teploty do včerejška', [v.ok, v.chyby, v.spot, v.kurz, v.teploty], [true, [], 46, 46, 45]);
 const d = db.trh_den.find((x) => x.den === pridejDny(dnes, -3));
 over('den: Kč za MWh a 24 teplot', [d.spot_kc, d.teploty.length, d.teploty[12]], [2500, 24, 5]);
-over('částka faktury z odkazu podle platby', [db.faktura[0].celkem, db.faktura[0].stav, db.faktura[0].chyby], [40771, 'ok', []]);
+over('částka faktury z odkazu podle platby', [db.faktura[0].celkem, db.faktura[0].stav, db.faktura[0].chyby], [12345, 'ok', []]);
 over('víc nových podezřelostí najednou = jedno souhrnné oznámení', [hlaseni.length >= 1 && hlaseni.length <= 3, v.ohlaseno.length >= 2, db.trh_stav[0].vysledek.ohlaseno.length], [true, true, v.ohlaseno.length]);
+over('lidé: faktura proti hodinám z docházky', v.ohlaseno.filter((k: string) => k.startsWith('lide-')), [`lide-vic:osoba-00:${minuly.slice(0, 7)}`]);
 const pred = hlaseni.length;
 dotazy.length = 0;
 v = await volej({});

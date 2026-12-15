@@ -111,10 +111,10 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
 - `supabase/functions/trh` – každé ráno doplní burzovní cenu elektřiny (energy-charts.info, záloha OTE), kurz eura
   a teploty v Kralupech (otevřená data ČHMÚ), dopočte faktury, které chodí jen jako odkaz, spustí stejné vyhodnocení
   jako appka (`js/naklady.js`, `js/spotreba.js`) a nové podezřelosti pošle správci do telefonu. Žádná AI, jen veřejná
-  data (verify_jwt vypnuté, klíč z Vaultu ověřuje sama; testy `test/test_spotreba.mjs`, `test_trh_funkce.ts`).
+  data (verify_jwt vypnuté, klíč z Vaultu ověřuje sama; testy `test/test_spotreba.mjs`, `test_lide.mjs`, `test_trh_funkce.ts`).
 - **Nasazení funkcí `faktury` a `trh`:** v Supabase je jen `index.ts` s jedním řádkem, který načte přesnou verzi
   z tohoto repozitáře podle commitu: `import 'https://raw.githubusercontent.com/myckakralupy-coder/mycka-servis/<commit>/supabase/functions/<funkce>/index.ts';`
-  Po změně funkce, `js/naklady.js`, `js/spotreba.js` nebo `js/logika.js` se nasadí znovu s novým commitem.
+  Po změně funkce, `js/naklady.js`, `js/lide.js`, `js/spotreba.js` nebo `js/logika.js` se nasadí znovu s novým commitem.
 - `google/faktury.gs.txt` – skript Gmailu (účet myckakralupy@gmail.com): každou hodinu najde nové e-maily s fakturou
   (PDF, ISDOC, fotka, odkaz) a pošle je funkci `faktury`; fotky a skeny převede na text Google zdarma (služba Drive API).
   Appka ho zkopíruje i s klíčem (Správa → Nastavení → 🧾 Faktury z e-mailu), funkce `nastavit` projde poštu od roku 2025
@@ -412,6 +412,11 @@ Více → Náklady, jen správce. Všechno počítá appka a dvě funkce bez AI,
   jde odkliknout („Vím o tom“), víc už se neukáže.
 - **🧾 Faktury** – archiv s hledáním i v položkách, PDF, splatností a spárováním s platbami z účtu (`parujPlatby`:
   variabilní symbol, účet, částka, i jedna platba za víc faktur). Platby bez faktury se zařadí ťuknutím, stejná příště sama.
+- **👷 Lidé** – kolik který člověk za měsíc stál a jestli jeho faktura sedí s docházkou (`js/lide.js`): hodiny × sazba a fix
+  proti faktuře, samostatné platbě a výčetce. Počítá se podle měsíce, kdy se pracovalo; dokud faktura nepřijde, platí
+  hodiny. Faktury, platby a výplaty lidí se pak v nákladech nepočítají podruhé. Jak se kdo platí, je jen v databázi
+  (`nastaveni.spravce_lide_naklady`, vidí správce) a mění se na téže záložce s měsícem, od kdy to platí. Když správce
+  změní sazbu, stará zůstane v historii (`sazbaDoHistorie`) a starší měsíce se nepřepočítají.
 - **🔬 Spotřeba** – kolik vody, elektřiny a tepla má myčka spotřebovat podle motohodin, průtoků, štítků, počasí a směn
   (`js/spotreba.js`), proti faktuře; co je navíc, je červeně šrafované. Když se rozdíl chová jako zapomenuté topení,
   řekne kolik kW a od jaké teploty (`hledejTopeni`). Elektroměr v boudě (klimatizace + Tesla) se zapisuje tady, jde tu
@@ -429,7 +434,8 @@ Více → Náklady, jen správce. Všechno počítá appka a dvě funkce bez AI,
   jde dopočítat z faktur (`dopocitejHodnotu`). Model se přepočítá i zpětně.
 
 Podezřelosti: spotřeba nad model, cena nad trh nebo skok ceny, dvojí platba, po splatnosti, jiný účet než dřív,
-dvakrát stejná faktura, faktura výrazně vyšší než obvykle, zdražená položka, nový dodavatel, chybějící pravidelná faktura
+dvakrát stejná faktura, faktura výrazně vyšší než obvykle, zdražená položka, nový dodavatel, chybějící pravidelná faktura,
+faktura člověka, která nesedí s hodinami,
 a po 20. lednu ceník trhu, který je ještě loňský (voda z Vltavy, distribuce, teplo – mění se k 1. lednu, zadává se ručně).
 Vážné pošle funkce `trh` ráno do telefonu, každou jen jednou.
 

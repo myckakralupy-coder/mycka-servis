@@ -1,8 +1,9 @@
 // Náklady a archiv faktur (Michal 15. 12. 2026): párování plateb z účtu s fakturami, náklady po měsících a kategoriích
-// a podezřelosti (zaplaceno dvakrát, po splatnosti, skok ceny, chybějící faktura…). Čisté výpočty bez obrazovky – stejný
+// a podezřelosti (zaplaceno dvakrát, po splatnosti, skok ceny, chybějící faktura…). Lidi počítá js/lide.js. Čisté výpočty bez obrazovky – stejný
 // kód používá appka (Více → Náklady), denní funkce trh i testy.
 import { pridejDny, rozdilDni, median, nazevMesice, formatKc, formatDatum, cteniCisla, prehledEnergii, trzbaPodlePocitadel } from './logika.js';
 import { seradNalezy, dalsiMesic, srovnaniSpotreby, meridlaProtiModelu, srovnaniTrhu, nalezyEnergii, trhMesice, promennaNebo } from './spotreba.js';
+import { lidePoMesicich, polozkyLidi, nalezyLidi, dodavateleSLidmi } from './lide.js';
 
 export const KATEGORIE = [
   { id: 'energie', nazev: 'Energie', ikona: '⚡' },
@@ -21,7 +22,7 @@ export const KATEGORIE = [
   { id: 'neni_naklad', nazev: 'Není náklad (DPH, převody)', ikona: '🚫' },
 ];
 export const kategorie = (id) => KATEGORIE.find((k) => k.id === id) || KATEGORIE.find((k) => k.id === 'nezarazeno');
-const HOTOVOST = { obsluha: 'lide', rezie: 'vybaveni', pokladnicky: 'lide', mimoradne: 'vybaveni', vratky: 'platby' };   // druhy hotových nákladů z výčetek
+const HOTOVOST = { obsluha: 'lide', rezie: 'vybaveni', pokladnicky: 'vybaveni', mimoradne: 'vybaveni', vratky: 'platby' };   // druhy hotových nákladů z výčetek
 
 const cislice = (s) => String(s ?? '').replace(/\D/g, '').replace(/^0+/, '');
 const blizko = (a, b, tol = 1.01) => a != null && b != null && Math.abs(Number(a) - Number(b)) <= tol;
@@ -124,10 +125,11 @@ export function rozborFaktur({ faktury = [], pohyby = [], zarazeni = [], dodavat
 
 // ---------- Náklady po měsících ----------
 /**
- * Náklady po měsících a kategoriích bez DPH (firma je plátce): faktury podle období, platby z účtu bez faktury podle dne
- * a hotové náklady z výčetek. Vrátí [{ mesic: 'YYYY-MM-01', celkem, kat: { energie: Kč… }, polozky }] od nejstaršího.
+ * Náklady po měsících a kategoriích bez DPH (firma je plátce): faktury podle období, platby z účtu bez faktury podle dne,
+ * hotové náklady z výčetek a lidé (js/lide.js – podle měsíce práce, jejich faktury a platby se už jinde nepočítají).
+ * Vrátí [{ mesic: 'YYYY-MM-01', celkem, kat: { energie: Kč… }, polozky }] od nejstaršího.
  */
-export function nakladyPoMesicich({ faktury = [], bezFaktury = [], hotovost = [] } = {}) {
+export function nakladyPoMesicich({ faktury = [], bezFaktury = [], hotovost = [], lide = null } = {}) {
   const mesice = new Map();
   const pridej = (mesic, kat, kc, polozka) => {
     if (!mesic || !kc || kat === 'neni_naklad') return;
@@ -137,13 +139,15 @@ export function nakladyPoMesicich({ faktury = [], bezFaktury = [], hotovost = []
     m.kat[kat] = (m.kat[kat] || 0) + kc;
     m.polozky.push({ ...polozka, kat, kc });
   };
-  for (const f of faktury.filter((x) => x.naklad)) {
+  for (const { mesic, kc, ...p } of polozkyLidi(lide)) pridej(mesic, 'lide', kc, p);
+  for (const f of faktury.filter((x) => x.naklad && !lide?.mimo.faktury.has(x.id))) {
     const n = Math.max(1, Number(f.mesicu) || 1);
     let m = f.obdobi || (f.vystaveno ? `${f.vystaveno.slice(0, 7)}-01` : null);
     for (let i = 0; i < n && m; i += 1) { pridej(m, f.kat, Number(f.zaklad_kc) / n, { zdroj: 'faktura', id: f.id, nazev: f.jmeno, datum: f.vystaveno, rozpocitano: n > 1 ? n : null }); m = dalsiMesic(m); }
   }
-  for (const p of bezFaktury) pridej(`${p.datum.slice(0, 7)}-01`, p.kategorie, -Number(p.castka), { zdroj: 'ucet', id: p.id, nazev: p.nazev, datum: p.datum });
+  for (const p of bezFaktury) if (!lide?.mimo.platby.has(p.id)) pridej(`${p.datum.slice(0, 7)}-01`, p.kategorie, -Number(p.castka), { zdroj: 'ucet', id: p.id, nazev: p.nazev, datum: p.datum });
   for (const n of hotovost) {
+    if (lide?.mimo.hotovost.has(n.id)) continue;
     const c = cteniCisla(n.castka);
     if (!c.chyba) pridej(`${n.rok}-${String(n.mesic).padStart(2, '0')}-01`, HOTOVOST[n.druh] || 'vybaveni', c.hodnota, { zdroj: 'hotovost', id: n.id, nazev: [n.komu, n.popis].filter(Boolean).join(' – ') || 'Hotovost', datum: n.datum });
   }
@@ -156,9 +160,10 @@ const stejnyNazev = (s) => String(s || '').toLowerCase().normalize('NFD').replac
 
 /**
  * Co je na fakturách a platbách divné: [{ klic, uroven, ikona, nazev, text, obdobi, kc, fakturaId? }], stejný tvar jako
- * nalezyEnergii. rozbor = rozborFaktur(…), limit = o kolik % vyšší faktura, než u dodavatele bývá.
+ * nalezyEnergii. rozbor = rozborFaktur(…), limit = o kolik % vyšší faktura, než u dodavatele bývá. lide = lidePoMesicich:
+ * jejich faktury hlídá nalezyLidi podle hodin, tady se u nich nehlásí „vyšší než obvykle“ ani „nepřišla“.
  */
-export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
+export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120, lide = null } = {}) {
   const v = [];
   // kdy = den, podle kterého se pozná, jestli je nález čerstvý (nezaplacená faktura je aktuální pořád, i když je za září)
   const pridej = (klic, uroven, ikona, nazev, text, obdobi, dalsi = {}) => v.push({ klic, skupina: 'faktury', uroven, ikona, nazev, text, obdobi: obdobi || `${dnes.slice(0, 7)}-01`, kc: null, ...dalsi });
@@ -189,7 +194,7 @@ export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
       ? `Faktura ${f.cislo} se platila na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Ověř u dodavatele po telefonu, že účet opravdu změnil a peníze dostal.`
       : `Faktura ${f.cislo} chce platbu na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Než zaplatíš, ověř to u dodavatele po telefonu.`, f.obdobi, { kc: castkaPlatby(f), kdy: f.vystaveno, fakturaId: f.id });
     const obvykle = starsi.length >= 3 ? median(starsi.slice(-12).map((x) => Number(x.zaklad_kc))) : null;
-    if (f.kat !== 'energie' && obvykle && Number(f.zaklad_kc) > obvykle * (1 + limit / 100) && Number(f.zaklad_kc) - obvykle > 1000) {
+    if (f.kat !== 'energie' && !lide?.mimo.faktury.has(f.id) && obvykle && Number(f.zaklad_kc) > obvykle * (1 + limit / 100) && Number(f.zaklad_kc) - obvykle > 1000) {
       pridej(`vyssi:${f.id}`, 'oranzova', '📈', `${f.jmeno}: faktura o ${cs((Number(f.zaklad_kc) / obvykle - 1) * 100)} % vyšší než obvykle`, `${formatKc(f.zaklad_kc)} bez DPH, obvykle kolem ${formatKc(obvykle)}.`, f.obdobi, { kc: Number(f.zaklad_kc) - obvykle, kdy: f.vystaveno, fakturaId: f.id });
     }
     // Stejná položka dražší než minule (cena za kus)
@@ -209,6 +214,7 @@ export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
     for (const d of dodavatele.values()) {
       if (!d.pravidelne) continue;
       const jeho = faktury.filter((f) => f.dodavatel === d.klic && f.druh === 'faktura');
+      if (jeho.some((f) => lide?.mimo.faktury.has(f.id))) continue;
       if (jeho.length >= 2 && !jeho.some((f) => f.obdobi >= minuly)) pridej(`chybi:${d.klic}:${minuly.slice(0, 7)}`, 'info', '📭', `${d.nazev}: za ${nazevMesice(minuly)} faktura nepřišla`, 'Obvykle chodí každý měsíc.', minuly);
     }
   }
@@ -241,7 +247,7 @@ export function nalezyCeniku(ceny, dnes) {
  * trh (faktury × trh), rozbor (faktury a platby), naklady po měsících, nalezy a odhad běžícího měsíce.
  */
 export function vyhodnotNaklady({ vyuctovani = [], odecty = [], vodomer = [], bouda = [], vycetky = [], historie = {}, trhDny = [], ceny = [], radky = [], zaznamy = [],
-  faktury = [], dodavatele = [], pohyby = [], zarazeni = [], ucet = null, hotovost = [], nav = null, dnes }) {
+  faktury = [], dodavatele: adresar = [], pohyby = [], zarazeni = [], ucet = null, hotovost = [], lide: kdo = null, nav = null, dnes }) {
   const trzby = {};
   const vstupy = {};
   for (const rok of new Set(vycetky.map((v) => Number(v.rok)))) {
@@ -254,8 +260,15 @@ export function vyhodnotNaklady({ vyuctovani = [], odecty = [], vodomer = [], bo
   const podklady = { radky, odecty, vstupy, trzby, trh, nav, zaznamy, bouda };
   const spotreba = srovnaniSpotreby(mesice, podklady);
   const srovnani = srovnaniTrhu(mesice, { trh, ceny, radky });
+  // Lidé (Michal 15. 12.): hodiny z docházky × sazba a fix proti fakturám, platbám na účet a hotovosti. Docházka je stažená
+  // jen kus zpátky (databáze vydá nejvýš 1000 řádků) – počítají se měsíce, za které je celá.
+  const dodavatele = dodavateleSLidmi(adresar, kdo?.osoby, kdo?.nastaveni);
   const rozbor = rozborFaktur({ faktury, pohyby, zarazeni, dodavatele, ucet, dnes });
-  const nalezy = seradNalezy([...nalezyEnergii(spotreba, srovnani, { radky }), ...nalezyCeniku(ceny, dnes), ...nalezyFaktur(rozbor, { dnes, limit: promennaNebo(radky, 'lim_faktura', 50) })]);
+  const prvniDochazka = (kdo?.dochazka || []).reduce((a, u) => (a && a < u.den ? a : u.den), null);
+  const lide = kdo?.nastaveni && prvniDochazka ? lidePoMesicich({ ...kdo, faktury: rozbor.faktury, bezFaktury: rozbor.bezFaktury, hotovost, dnes,
+    od: kdo.dochazka.length >= 1000 ? dalsiMesic(`${prvniDochazka.slice(0, 7)}-01`) : `${prvniDochazka.slice(0, 7)}-01`, ucetOd: ucet?.historie_od || null }) : null;
+  const nalezy = seradNalezy([...nalezyEnergii(spotreba, srovnani, { radky }), ...nalezyCeniku(ceny, dnes), ...nalezyLidi(lide, { dnes }),
+    ...nalezyFaktur(rozbor, { dnes, limit: promennaNebo(radky, 'lim_faktura', 50), lide })]);
 
   // Odhad měsíců, za které faktura ještě nepřišla (i rozběhnutého): model × burza s poslední přirážkou a poslední ceny
   const odhady = [];
@@ -270,5 +283,5 @@ export function vyhodnotNaklady({ vyuctovani = [], odecty = [], vodomer = [], bo
     odhady.push({ ...s, bezi, spot: t.spot, ceny: ceny_, kc, celkem: kc.elektrina + kc.teplo + kc.voda, celyMesic: bezi ? ((kc.elektrina + kc.teplo + kc.voda) / s.zaklady.dni) * rozdilDni(m, dalsiMesic(m)) : null });
   }
   const meridla = meridlaProtiModelu({ vodomer, bouda }, podklady);
-  return { mesice, spotreba, meridla, trh: srovnani, rozbor, nalezy, naklady: nakladyPoMesicich({ faktury: rozbor.faktury, bezFaktury: rozbor.bezFaktury, hotovost }), odhady, trzby, trhDny: trh };
+  return { mesice, spotreba, meridla, trh: srovnani, rozbor, lide, nalezy, naklady: nakladyPoMesicich({ faktury: rozbor.faktury, bezFaktury: rozbor.bezFaktury, hotovost, lide }), odhady, trzby, trhDny: trh };
 }

@@ -4,6 +4,7 @@ import {
   formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum, OBLASTI, PLATNOSTI, PLATNOSTI_BRIGADY, platnostDo, skoncilPristup, datumPristupu,
   dnesISO, bezHesla, prodlouzit, PRODLOUZENI, volbaProDen, konecPristupu, okamzikVPraze, jeNocniKlid,
 } from '../logika.js';
+import { sazbaDoHistorie } from '../lide.js';
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
 import { zkontrolujHlaseni } from './hlaseni.js';
 import { zapomenHlaskyPosypu } from './posyp.js';
@@ -357,6 +358,12 @@ async function upravit(ctx, o, sazbaRadek) {
       const v = vyplata.hodnoty()[0];
       if (zmeny.role !== 'nahled' && s && (Number(s) !== Number(sazbaTed) || v !== vyplataTed)) {
         await ctx.data.ulozSazbu(o.id, { sazba_kc_h: Number(s), vyplata: v });
+        // Náklady na lidi (db nastaveni.spravce_lide_naklady): starší měsíce dál počítat starou sazbou (js/lide.js)
+        if (sazbaTed != null && Number(s) !== Number(sazbaTed)) {
+          const lide = ctx.zaklad?.nastaveni?.spravce_lide_naklady || {};
+          const nove = sazbaDoHistorie(lide, o.id, sazbaTed, ctx.dnes);
+          if (nove !== lide) await ctx.data.ulozNastaveni('spravce_lide_naklady', nove).catch(() => {});
+        }
       }
       toast('Uloženo');
       ctx.zaklad = null;

@@ -64,7 +64,7 @@ const TRASY = [
   [/^\/sklad(?:\/(dily|chemie))?$/, obrazovkaSklad],
   [/^\/zarizeni$/, obrazovkaZarizeni],
   [/^\/energie(?:\/(vyuctovani|rozbor))?$/, obrazovkaEnergie],
-  [/^\/naklady(?:\/(faktury|spotreba|trh|promenne))?$/, obrazovkaNaklady],
+  [/^\/naklady(?:\/(faktury|lide|spotreba|trh|promenne))?$/, obrazovkaNaklady],
   [/^\/kalendar$/, obrazovkaKalendar],
   [/^\/hledat$/, obrazovkaHledat],
   [/^\/trzby(?:\/(\d{4}-\d{1,2}|naklady|pocitadla|rozdeleni|vycetka|banka|ucet|flotily|srovnani))?$/, obrazovkaTrzby],
