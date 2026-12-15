@@ -8,7 +8,7 @@ import { urovenProvozu as urovenOdhadu, silaProvozu, korekceProvozu, rysyHodiny,
 import { prehledUctu, zustatekKDni, formatHalere, naHalere, posledniDenMesice, popisPohybu } from '../js/logika.js';
 import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
 import { trendTeploty } from '../js/logika.js';
-import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../js/logika.js';
+import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola, dataKontrol } from '../js/logika.js';
 import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
 import { VODA, mthZmereno, autZaDny, udalostiVody, testUniku, zaverTestu, modelVody, bilanceVody } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
@@ -980,6 +980,10 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('další kontrola: letní čas', hm(dalsiKontrola(60, new Date('2026-07-07T09:59:00Z'))), '12:07');
   over('další kontrola: 5 min (hlídač), 12:08 → 12:12', hm(dalsiKontrola(5, new Date('2026-12-07T11:08:30Z'))), '12:12');
   over('interval 5 minut slovy', textIntervalu(5), 'každých 5 minut');
+  // data modemu za měsíc (Michal 15. 12.)
+  over('data modemu: bez měření 3 MB na kontrolu', dataKontrol(120, [null, undefined]), { naJedno: 3, zmereno: false, zaMesic: 1080 });
+  over('data modemu: podle skutečného průměru', dataKontrol(60, [{ bajtu: 10_000_000, spojeni: 5 }, null]), { naJedno: 2, zmereno: true, zaMesic: 1440 });
+  over('data modemu: dvě spojení na průměr nestačí', dataKontrol(30, [{ bajtu: 90_000_000, spojeni: 2 }]).zmereno, false);
 }
 
 // ---------- Úprava návodů ----------

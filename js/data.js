@@ -48,7 +48,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno',
   'odlozitUkon', 'zrusitOdklad',
-  'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu', 'intervalKontroly',
+  'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu', 'intervalKontroly', 'limitDatRobota',
   'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit',
   'ulozNavod', 'smazNavod', 'ulozFotkuNavodu', 'smazFotkyNavodu',
   // Katalog zařízení, vodoměr a vyúčtování energií (db/041)
@@ -1149,6 +1149,9 @@ function supabaseData({ url, klic }) {
   // Kontrola chyb panelu, když nikdo není v práci (db/031, Michal 5. 12.); interval 10 min – 6 h (db/035, Michal 7. 12.)
   d.kontrolaPanelu = (zapnuto) => d.ulozNastaveni('robot_kontrola', Boolean(zapnuto));
   d.intervalKontroly = (minut) => d.ulozNastaveni('robot_kontrola_interval', Number(minut));
+  // Modem na myčce: je online, kolik dat ho robot tenhle měsíc stál a kolik smí pravidelná kontrola (db/053)
+  d.stavModemu = () => sb.rpc('stav_modemu', {});
+  d.limitDatRobota = (mb) => d.ulozNastaveni('robot_data_limit_mb', Math.round(Number(mb)));
   // Galerie panelu (db/035): záložky system, motohodiny, ekonomika; po stránkách (pred = čas nejstarší ukázané položky)
   d.galeriePanelu = (druh, pred = null, limit = 40) => sb.rpc('galerie_panelu', { p_druh: druh, p_pred: pred, p_limit: limit });
   // Odkazy na víc fotek najednou (galerie): { cesta: url }; když hromadné podepsání nejde, po jedné
@@ -2006,6 +2009,9 @@ function ukazkaData(config) {
   d.motohodinyVecer = async () => chyba('V ukázce robot k panelu nejde.');
   d.kontrolaPanelu = async () => chyba('V ukázce robot k panelu nejde.');
   d.intervalKontroly = async () => chyba('V ukázce robot k panelu nejde.');
+  d.stavModemu = async () => ({ modem: { stav: 'online', od: null, zjisteno: new Date(Date.now() - 50 * 60000).toISOString(), naposledy_online: null }, limit_mb: 1500,
+    data: { mesic: `${dnesISO().slice(0, 7)}-01`, bajtu: 214_000_000, sekund: 3900, spojeni: 96 }, minuly: null });
+  d.limitDatRobota = async () => chyba('V ukázce robot k panelu nejde.');
   d.galeriePanelu = async (druh) => ({ druh, polozky: [], dalsi: false, drzi: druh === 'ekonomika' ? null : 40, ukazka: true });
   d.urlFotek = async (cesty) => Object.fromEntries(cesty.map((c) => [c, c]));
   d.panelChyby = async () => [];

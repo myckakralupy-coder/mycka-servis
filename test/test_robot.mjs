@@ -7,7 +7,7 @@ import {
   BODY, ZKONTROLUJ, udajeRobota, jePosledniDen, priprava, zpravaPoCteni, druhObrazovky, projdiPanel, zkusCestu, ChybaRobota,
   projdiServis, snimekPanelu, motohodinyZRadku, zpravaMotohodin, PRIKAZY,
   kontrolaPanelu, fotkaKontroly, cervenaPole, spolecnaPole, rozdelPole, jeMotovlod, zpravaKontroly, nazevChyby, POLE_MOTOVLOD, RE_GEN,
-  behVHlidaci, HLIDAC_MAX_MS,
+  behVHlidaci, HLIDAC_MAX_MS, stavModemu, zpravaOffline,
 } from '../scripts/panel_robot.mjs';
 
 let ok = 0;
@@ -508,6 +508,17 @@ over('ve výpisu nejsou žádné texty z panelu, jen názvy kroků', r.log.every
     udelej: async (u, prikaz, duvod, p) => { await p(); },
   });
   over('hlídač: nepřipojí se → chyba u běhu, nic otevřeného', [r, zaznam], [false, [`chyba:${B}:M2Web hned po přihlášení odhlásil – zkus to za chvíli.`]]);
+}
+
+// ---------- Modem offline (Michal 15. 12., text stránky zařízení v M2Web z 15. 12. 2026) ----------
+{
+  const stranka = 'Device : Ehrle_PL_CZ_K_Kralupy MiMe DEVICES Alerts All Ehrle_PL_CZ_K_Kralupy 26.3.1-0 Ehrle_PL_CZ_K_Kralupy OFFLINE 4-Bay ModulLine, Sys 4, RIM, SLM, CM2 LTE Ewon Details Offline since 2026-12-08T20:46:00Z Serial number';
+  over('modem offline i s časem', stavModemu(stranka), { stav: 'offline', od: '2026-12-08T20:46:00.000Z' });
+  over('modem offline bez času', stavModemu('Ehrle_PL_CZ_K_Kralupy\nOFFLINE\nEwon'), { stav: 'offline', od: null });
+  over('modem online', stavModemu('Ehrle_PL_CZ_K_Kralupy ONLINE Details Serial number'), { stav: 'online', od: null });
+  over('stránka se ještě načítá', stavModemu('Talk2M DEVICES Alerts All'), { stav: null, od: null });
+  over('zpráva do appky v pražském čase', zpravaOffline('2026-12-08T20:46:00Z').startsWith('Modem na myčce je bez internetu od 8. 12. 21:46 '), true);
+  over('zpráva bez času', zpravaOffline(null).startsWith('Modem na myčce je bez internetu (M2Web'), true);
 }
 
 console.log(`Testy robota tržeb: ${ok} v pořádku, ${chyby.length} chyb.`);

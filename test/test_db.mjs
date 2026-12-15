@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -3184,6 +3184,96 @@ ok++;
   const odeslano = (await db.query("select url, body, headers from net.odeslane where url like '%/trh' order by id desc limit 1")).rows[0];
   over(odeslano?.body?.planovane === true && /^Bearer [0-9a-f]{64}$/.test(odeslano?.headers?.Authorization || ''), 'spuštění jde do funkce trh s klíčem z trezoru', JSON.stringify(odeslano));
   over((await db.query('select public.trh_klic_plati($1) as v', [odeslano.headers.Authorization.slice(7)])).rows[0].v === true && (await db.query("select public.trh_klic_plati('nesmysl') as v")).rows[0].v === false, 'klíč plánovače se ověří');
+}
+
+// ---------- Modem na myčce a jeho data (053, Michal 15. 12.: „modem se vždy po několika přihlášeních deaktivuje“) ----------
+{
+  await db.exec(sql('db/053_modem_data.sql'));
+  await db.exec(sql('db/053_modem_data.sql'));   // jde pustit znovu
+  const nastav = (klic, hodnota) => db.query('insert into public.nastaveni (klic, hodnota) values ($1, $2::jsonb) on conflict (klic) do update set hodnota = excluded.hodnota', [klic, hodnota]);
+  const modem = async () => (await db.query('select * from public.robot_modem where id = 1')).rows[0];
+  const hotovo = () => db.query("update public.robot_beh set stav = 'hotovo' where stav in ('ceka', 'bezi')");
+  const hlaseni = async () => (await db.query("select klic, nazev, text from public.hlidac order by vytvoreno")).rows;
+  const ohlas = async (klic, nazev) => (await db.query("select public.hlidac_ohlas($1, $2, 'x', interval '0') v", [klic, nazev])).rows[0].v;
+  await db.exec("delete from public.robot_beh; delete from public.robot_hlidac; delete from public.robot_data; delete from public.hlidac; update public.robot_modem set stav = null, od = null, zjisteno = null; update public.dochazka set odchod = prichod + interval '1 hour' where odchod is null;");
+  await nastav('robot_kontrola', 'true');
+  await nastav('robot_motohodiny', 'true');
+  await nastav('robot_kontrola_interval', '120');
+  const kb = (await jako(S, 'select public.novy_klic_bota() k')).rows[0].k;
+  const spojeni = (stav, od = null, bajtu = 0, sekund = 0, klic = kb) => jako(null, 'select public.robot_spojeni($1, $2, $3, $4, $5)', [klic, stav, od, bajtu, sekund]);
+  const plan = async (kdy) => (await db.query('select public.robot_kontrola_plan($1::timestamptz) v', [kdy])).rows[0].v;
+
+  over((await spojeni('online', null, 1, 1, 'mkb_' + '0'.repeat(64))).chyba?.includes('Špatný klíč'), 'modem: bez klíče bota nic');
+  over((await spojeni('spi')).chyba?.includes('Špatný stav'), 'modem: neznámý stav ne');
+  over(!(await spojeni('online', null, 4_000_000, 40)).chyba && !(await spojeni('online', null, 2_000_000, 20)).chyba, 'modem: robot hlásí spojení');
+  let d = (await db.query('select * from public.robot_data')).rows;
+  over(d.length === 1 && Number(d[0].bajtu) === 6_000_000 && d[0].sekund === 60 && d[0].spojeni === 2, 'modem: data se za měsíc sčítají', JSON.stringify(d));
+  over((await modem()).stav === 'online' && !(await hlaseni()).length, 'modem online: žádné oznámení');
+
+  // výpadek: jedno oznámení, robot se dívá jen jednou za 6 hodin, jednotlivé kontroly a motohodiny už nic nehlásí
+  const od = new Date(Date.now() - 3 * 864e5).toISOString();
+  await spojeni('offline', od);
+  await spojeni('offline', od);
+  let hl = await hlaseni();
+  over(hl.length === 1 && hl[0].nazev === 'Modem na myčce je bez internetu' && hl[0].text.includes('SIM'), 'modem offline: jedno oznámení s důvodem', JSON.stringify(hl));
+  over(new Date((await modem()).od).toISOString() === od, 'modem offline: od kdy podle M2Web');
+  over(await ohlas('robot:kontrola', 'Kontrola panelu nevyšla 2× po sobě') === null && await ohlas('robot:abc', 'Robot: večerní motohodiny nevyšly') === null,
+    'modem offline: nepovedené kontroly a motohodiny už zvlášť nechodí');
+  over(await ohlas('robot:eko', 'Robot: tržby z Ekonomiky na konci měsíce nevyšly') !== null && await ohlas('zaloha', 'Noční záloha nevyšla') !== null,
+    'modem offline: tržby konce měsíce a ostatní hlídání chodí dál');
+  // okénko kontroly à 2 h: nejbližší další 0:07 + n × 2 h v Praze za 6 hodin a víc
+  const okenko = async (posun) => (await db.query(`select (d + make_interval(hours => h * 2, mins => 7)) at time zone 'Europe/Prague' v from (select (now() at time zone 'Europe/Prague')::date::timestamp d) x,
+    generate_series(0, 60) h where (d + make_interval(hours => h * 2, mins => 7)) at time zone 'Europe/Prague' > now() + $1::interval and extract(hour from d + make_interval(hours => h * 2)) between 2 and 18
+      and extract(day from d + make_interval(hours => h * 2) + interval '1 day') <> 1 order by 1 limit 1`, [posun])).rows[0].v;
+  const brzy = await okenko('1 minute');
+  const pozdeji = await okenko('6 hours');
+  await db.query('update public.robot_modem set zjisteno = $1::timestamptz - interval \'2 hours\'', [brzy]);
+  over(await plan(brzy) === null, 'modem offline: další kontrola za 2 hodiny se přeskočí');
+  await db.query('update public.robot_modem set zjisteno = $1::timestamptz - interval \'6 hours\'', [pozdeji]);
+  over(typeof await plan(pozdeji) === 'string', 'modem offline: po 6 hodinách se robot podívá znovu');
+  over((await db.query('select hlidac from public.robot_beh')).rows.every((b) => b.hlidac === null), 'kontrola à 2 hodiny: robot nezůstává trvale přihlášený');
+  await hotovo();
+  const vecer = async (cas) => (await db.query(`select public.robot_denne((((now() at time zone 'Europe/Prague')::date + 1)::text || ' ${cas}')::timestamp at time zone 'Europe/Prague') v`)).rows[0].v;
+  await db.query(`update public.robot_modem set zjisteno = (((now() at time zone 'Europe/Prague')::date + 1)::text || ' 21:01')::timestamp at time zone 'Europe/Prague'`);
+  over(await vecer('21:15') === null, 'modem offline: druhý pokus o motohodiny ve 21:15 se vynechá');
+  await db.query("update public.robot_modem set zjisteno = now() - interval '20 hours'");
+  over(typeof await vecer('21:00') === 'string', 'modem offline: jeden večerní pokus zůstává');
+  await hotovo();
+
+  // modem naskočil
+  await db.query("delete from public.hlidac");
+  await spojeni('online', null, 3_000_000, 30);
+  hl = await hlaseni();
+  over(hl.length === 1 && hl[0].nazev === 'Modem na myčce zase běží' && (await modem()).od === null, 'modem zase online: oznámení a konec výpadku', JSON.stringify(hl));
+  over(await ohlas('robot:kontrola', 'Kontrola panelu nevyšla 2× po sobě') !== null, 'modem online: nepovedené kontroly se zase hlásí');
+
+  // příděl dat
+  await db.query('delete from public.hlidac');
+  over((await db.query('select public.robot_data_limit_mb() v')).rows[0].v === 1500, 'příděl dat: výchozí 1500 MB');
+  await nastav('robot_data_limit_mb', '9');
+  await db.query('delete from public.robot_data');
+  await db.query("insert into public.robot_data (mesic, bajtu, spojeni) values (date_trunc('month', $1::timestamptz at time zone 'Europe/Prague')::date, 9000000, 3)", [pozdeji]);
+  over(await plan(pozdeji) === null, 'příděl dat vyčerpaný: pravidelná kontrola počká');
+  hl = await hlaseni();
+  over(hl.length === 1 && hl[0].klic.startsWith('robot-data:') && hl[0].text.includes('9 MB'), 'příděl dat vyčerpaný: oznámení jednou', JSON.stringify(hl));
+  await db.exec('delete from public.robot_beh');
+  over(typeof await vecer('21:00') === 'string', 'příděl dat: motohodiny jedou dál');
+  await hotovo();
+  await nastav('robot_data_limit_mb', '0');
+  await db.exec('delete from public.robot_beh');
+  over(typeof await plan(pozdeji) === 'string', 'příděl dat 0 = bez limitu');
+  await hotovo();
+  await nastav('robot_data_limit_mb', '"nesmysl"');
+  over((await db.query('select public.robot_data_limit_mb() v')).rows[0].v === 1500, 'příděl dat: nesmysl → 1500 MB');
+
+  // appka
+  let r = await jako(S, 'select public.stav_modemu() v');
+  over(r.rows?.[0]?.v?.modem?.stav === 'online' && r.rows[0].v.limit_mb === 1500, 'stav modemu pro správce', JSON.stringify(r));
+  over((await jako(A, 'select public.stav_modemu()')).chyba && (await jako(A, 'select * from public.robot_modem')).rows?.length === 0 && (await jako(A, 'select * from public.robot_data')).rows?.length === 0,
+    'stav modemu zaměstnanec nevidí');
+  over((await jako(null, 'select public.stav_modemu()')).chyba, 'stav modemu bez přihlášení nejde');
+  over((await jako(S, "update public.robot_data set bajtu = 0")).chyba, 'data modemu appka nepřepíše');
+  await db.exec("delete from public.robot_beh; delete from public.robot_data; delete from public.hlidac; update public.robot_modem set stav = null, od = null, zjisteno = null; delete from public.nastaveni where klic in ('robot_kontrola', 'robot_kontrola_interval', 'robot_data_limit_mb', 'robot_motohodiny');");
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

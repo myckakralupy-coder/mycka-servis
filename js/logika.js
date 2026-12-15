@@ -1189,6 +1189,18 @@ export function dalsiKontrola(interval, ted = new Date()) {
   const zaklad = new Date(ted.getTime() - (ted.getSeconds() * 1000 + ted.getMilliseconds()));
   return new Date(zaklad.getTime() + (dalsi - nyni) * 60000);
 }
+/**
+ * Data modemu (Michal 15. 12.): kolik MB by pravidelná kontrola protáhla modemem za 30 dní. data = robot_data měsíců
+ * ({ bajtu, spojeni }), ze kterých se vezme skutečný průměr na jedno otevření panelu; bez měření se počítá 3 MB.
+ * Vrátí { naJedno, zaMesic, zmereno }.
+ */
+export function dataKontrol(interval, data = []) {
+  const n = INTERVALY_KONTROLY.includes(Number(interval)) ? Number(interval) : 30;
+  const [b, k] = (data || []).filter(Boolean).reduce(([x, y], d) => [x + Number(d.bajtu || 0), y + Number(d.spojeni || 0)], [0, 0]);
+  const zmereno = k >= 3 && b > 0;
+  const naJedno = zmereno ? b / k / 1e6 : 3;
+  return { naJedno, zmereno, zaMesic: naJedno * ((30 * 24 * 60) / n) };
+}
 const hodinyVPrazeKontrola = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 // ---------- Noční klid (Michal 30. 11.: hlášky nesmí v noci vyskakovat nahlas) ----------

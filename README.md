@@ -85,7 +85,9 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   přes pg_cron v 5:37 UTC s klíčem ve Vaultu),
   `050_ztraty_tepla.sql` (ztráty teplé vody v zimě zvlášť od podlahovky),
   `051_podlahovka_mraz.sql` (podlahovka se v modelu počítá až s mrazem pod −2 °C),
-  `052_trubka_z_kotelny.sql` (ztráty 100 m trubky z kotelny v zemi, klimatizace v boudě jen při směně)
+  `052_trubka_z_kotelny.sql` (ztráty 100 m trubky z kotelny v zemi, klimatizace v boudě jen při směně),
+  `053_modem_data.sql` (modem na myčce: `robot_modem` = online/offline, `robot_data` = kolik dat robot za měsíc protáhl;
+  při výpadku jen jeden pokus za 6 hodin a jedno oznámení, měsíční příděl dat pro pravidelnou kontrolu)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -263,13 +265,22 @@ pošle celému týmu zkoušku (označenou ZKOUŠKA, nejvýš jednou za 10 minut)
 zjednodušení a přihlašovat se jen, když bude odhlášený“ – „myslím na panel a focení systému“ – „kdyby zůstával
 přihlášený, udělej ještě po 5 minutách do výběru“): plánovaná kontrola spustí jeden běh robota s příkazem `hlidac`,
 který se do M2Web přihlásí jednou a pak se každých ~20 s ptá databáze, co dělat (`robot_hlidac_dalsi`). Každý běh
-(kontrola, snímek, motohodiny, Ekonomika – i tlačítka z appky) udělá hned: vzdálenou obrazovku panelu drží otevřenou
-a jen fotí (Michal: „může být úplně přihlášený a jen fotit“). Když spojení spadne nebo zamrzne (z panelu 1,5 minuty nic
-nepřišlo), když ho M2Web odhlásí, nebo jednou za hodinu, připojí se znovu. Skončí sám, když je někdo v práci, kontrola je vypnutá, nebo po
+(kontrola, snímek, motohodiny, Ekonomika – i tlačítka z appky) udělá hned. Obrazovku panelu otevře na každý běh zvlášť a
+hned ji zavře (viz Modem níž). Spouští se jen při kontrole častější než jednou za hodinu. Skončí sám, když je někdo v práci, kontrola je vypnutá, nebo po
 5 h 40 min (GitHub dovolí 6 h) – další kontrola spustí nového; zaseknutý běh po 8 minutách ukončí. Když hlídač neběží,
 všechno jde jako dřív samostatným během. Interval kontroly jde nově i na 5 minut. Vypnout hlídače: `nastaveni.robot_hlidac
 = false`. Instalace prohlížeče a čtení se pamatuje mezi běhy (`actions/cache`), systémové knihovny se stahují jen když
 chybí – samostatný běh tak trvá místo ~4 minut asi minutu.
+
+**📶 Modem a jeho data** (`db/053`, Michal 15. 12.: „Zjisti co může být za problém že se modem vždy po několika
+přihlášeních deaktivuje.“): modem Ewon v panelu jede přes LTE a SIM s daty na měsíc. Sám bere asi 100 MB měsíčně, ale
+otevřená obrazovka panelu bere data pořád. Robot ji 7.–8. 12. držel otevřenou 28 hodin a modem pak zůstal bez internetu
+(M2Web: OFFLINE). Proto teď: obrazovka jen na chvíli, po každém běhu se zapíše, kolik dat přišlo (`robot_spojeni` →
+`robot_data`), pravidelná kontrola má měsíční příděl (`nastaveni.robot_data_limit_mb`, výchozí 1500 MB, 0 = bez limitu).
+Když M2Web hlásí modem offline, robot se k panelu nesnaží, zkusí to znovu za 6 hodin (motohodiny jednou večer), správci
+přijde jedno oznámení a druhé, až modem naskočí. Servis → Panel → 📶 Modem na myčce. Když se obrazovka neotevře z jiného
+důvodu, pošle robot do appky snímek toho, co M2Web ukazuje. Číslo SIM: `nastaveni.spravce_modem_sim` (jen text do rady).
+Natrvalo pomůže připojit modem kabelem do routeru na myčce – pak dej příděl na 0.
 
 **🖼️ Galerie panelu** (`db/035`, Michal 7. 12.: „galerii chci mít sdruženou pro všechna čtení panelu oddělené záložkami
 systém (uchovat posledních 40 obrázků, zbytek mazat), motohodiny (taky 40 obr.) a … ekonomiky, tu nemazat“): v Servis →

@@ -1888,6 +1888,18 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .pgal-chybi { display: grid; place-items: center; aspect-ratio: 1280 / 800; font-size: 1.6rem; opacity: .5; }
 .panel-interval-radek { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; font-weight: 600; }
 .panel-interval { max-width: 60%; }
+/* 📶 Modem: data z jeho SIM za měsíc (Michal 15. 12.) */
+.panel-modem-rady { margin: 4px 0 12px; padding-left: 20px; display: grid; gap: 4px; font-size: .93rem; }
+.panel-modem-data { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 10px; }
+.panel-modem-data b { font-size: 1.35rem; }
+.panel-modem-data span { color: var(--text2); font-size: .9rem; }
+.panel-modem-pruh { height: 8px; border-radius: 4px; background: var(--cara); overflow: hidden; margin: 8px 0; }
+.panel-modem-pruh i { display: block; height: 100%; background: var(--zelena); border-radius: 4px; }
+.panel-modem-pruh i.plny { background: var(--cervena); }
+.panel-velin .panel-modem-pozor { color: #8f1520; font-weight: 600; }
+.panel-modem-limit { display: flex; align-items: flex-end; gap: 10px; margin-top: 10px; }
+.panel-modem-limit label { flex: 1; min-width: 0; }
+.panel-modem-limit .tl { flex: none; }
 .panel-snimek .foto-nahled { display: block; }
 .panel-snimek .foto-nahled a { display: block; }
 .panel-snimek .foto-nahled img { width: 100%; height: auto; max-height: none; aspect-ratio: 1280 / 800; object-fit: contain; background: #000; border-radius: 10px; }

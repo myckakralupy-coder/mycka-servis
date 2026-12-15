@@ -98,7 +98,6 @@ export const PRIKAZY = ['ekonomika', 'motohodiny', 'snimek', 'kontrola', 'hlidac
 // Hlídač (db/038): zůstane přihlášený v M2Web a dělá běhy, které mu dá databáze; jak dlouho nejvýš (GitHub dovolí 6 h).
 export const HLIDAC_MAX_MS = (5 * 60 + 45) * 60 * 1000;
 export const HLIDAC_BEH_MAX_MS = 8 * 60 * 1000;   // jeden běh v hlídači (když se zasekne, hlídač ho ukončí a jede dál)
-export const HLIDAC_SPOJENI_MS = 60 * 60 * 1000;  // obrazovku panelu drží otevřenou, pro jistotu se jednou za hodinu připojí znovu
 /** Záložka GEN v liště SYSTEMS („- GEN“, Tesseract občas „-GEN“). */
 export const RE_GEN = /(^|[^A-Z])GEN([^A-Z]|$)/i;
 /**
@@ -109,6 +108,28 @@ export const RE_GEN = /(^|[^A-Z])GEN([^A-Z]|$)/i;
 export const POLE_MOTOVLOD = { x: 442, y: 209, w: 110, h: 25 };
 
 export class ChybaRobota extends Error {}
+
+/**
+ * Data modemu (Michal 15. 12.: „modem se vždy po několika přihlášeních deaktivuje“). Modem na myčce má SIM s daty na
+ * měsíc (4 GB). Otevřená obrazovka panelu je žere pořád, i když se na ni nikdo nedívá – 7.–8. 12. ji robot držel
+ * otevřenou 28 hodin a modem pak zůstal bez internetu. Proto se obrazovka otevře jen na chvíli, kolik přišlo dat se počítá
+ * (robot_data) a když M2Web hlásí modem offline, robot se k panelu vůbec nesnaží.
+ */
+export const prenos = { bajtu: 0, ms: 0, spojeni: 0 };
+
+/** Stav modemu z textu stránky zařízení v M2Web: { stav: 'offline' | 'online' | null, od } („Offline since 2026-12-08T20:46:00Z“). */
+export function stavModemu(text) {
+  const t = String(text || '').replace(/\s+/g, ' ');
+  const od = /offline since:?\s*(\d{4}-\d\d-\d\dT[\d:.]+Z?)/i.exec(t)?.[1];
+  const cas = od && !Number.isNaN(Date.parse(od)) ? new Date(od).toISOString() : null;
+  if (cas || /\bOFFLINE\b/.test(t)) return { stav: 'offline', od: cas };
+  if (/\bONLINE\b/.test(t) || /online since/i.test(t)) return { stav: 'online', od: null };
+  return { stav: null, od: null };
+}
+
+const vPrazeCesky = (iso) => new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+/** Věta do appky, když je modem bez internetu. */
+export const zpravaOffline = (od) => `Modem na myčce je bez internetu${od ? ` od ${vPrazeCesky(od)}` : ''} (M2Web ho hlásí jako offline), na panel se teď na dálku nedá podívat. Nejspíš došla data na jeho SIM.`;
 
 /** Údaje z tajného údaje PANEL_ROBOT: řádky „klíč=hodnota“ (nebo „klíč: hodnota“), klíče i česky. PIN Ekonomiky jen pro ni. */
 export function udajeRobota(text, { pin = true } = {}) {
@@ -1034,12 +1055,18 @@ async function coHlasiM2Web(stranka) {
 async function otevriPanel(kontext, u, ctecka, log) {
   const stranka = await kontext.newPage();
   stranka.setDefaultTimeout(45000);
-  // Živost spojení (hlídač drží obrazovku otevřenou): kdy naposledy z panelu něco přišlo, a jestli se spojení zavřelo.
-  let posledniProvoz = Date.now();
-  let spojeniZavrene = false;
-  const provoz = () => { posledniProvoz = Date.now(); };
-  stranka.on('websocket', (ws) => { ws.on('framereceived', provoz); ws.on('close', () => { spojeniZavrene = true; }); });
-  stranka.on('requestfinished', provoz);
+  // Kolik dat obrazovka panelu stála (jdou přes SIM modemu) a jak dlouho byla otevřená
+  let otevreno = null;
+  const velikost = ({ payload }) => (typeof payload === 'string' ? Buffer.byteLength(payload) : payload?.length || 0);
+  const pricti = (r) => { otevreno ??= Date.now(); prenos.bajtu += velikost(r); };
+  stranka.on('websocket', (ws) => { ws.on('framereceived', pricti); ws.on('framesent', pricti); });
+  const zavri = async () => {
+    if (otevreno) { prenos.ms += Date.now() - otevreno; prenos.spojeni += 1; otevreno = null; }
+    if (stranka.isClosed()) return;
+    // odejít ze stránky: M2Web spojení s panelem řádně ukončí (jinak by v modemu mohlo chvíli viset)
+    await stranka.goto('about:blank', { timeout: 5000 }).catch(() => {});
+    await stranka.close().catch(() => {});
+  };
   try {
     // 2. zařízení → Touchpanel (odkaz na vzdálenou obrazovku); když M2Web mezitím odhlásil, je tu zase přihlašovací stránka
     await stranka.goto(`${M2WEB}ui/m2web/device/${encodeURIComponent(ZARIZENI)}`, { waitUntil: 'domcontentloaded' });
@@ -1049,6 +1076,13 @@ async function otevriPanel(kontext, u, ctecka, log) {
       stranka.locator('#account').waitFor({ state: 'visible', timeout: 60000 }).then(() => 'prihlaseni', () => null),
     ]);
     if (naskocilo === 'prihlaseni') { await stranka.close().catch(() => {}); return null; }   // M2Web odhlásil
+    // Je modem vůbec online? Stav naskočí chvilku po odkazu; když ho stránka nikdy neukáže, zkusí se to jako dřív.
+    let modem = { stav: null, od: null };
+    for (let i = 0; i < 12 && !(modem.stav === 'online' || modem.od); i += 1) {
+      modem = stavModemu(await stranka.evaluate(() => document.body?.innerText || '').catch(() => ''));
+      if (!(modem.stav === 'online' || modem.od)) await stranka.waitForTimeout(500);
+    }
+    if (modem.stav === 'offline') throw Object.assign(new ChybaRobota(zpravaOffline(modem.od)), { modem });
     if (naskocilo !== 'odkaz') throw new ChybaRobota(`V M2Web jsem u zařízení ${ZARIZENI} nenašel Touchpanel (je zařízení online?).`);
     await stranka.goto(await odkaz.getAttribute('href'), { waitUntil: 'domcontentloaded' });
 
@@ -1092,14 +1126,10 @@ async function otevriPanel(kontext, u, ctecka, log) {
       await cekej(350);
     };
     const panel = vytvorPanel({ snimek, klepni, cekej, ctecka, log });
-    // ziva(): obrazovka je pořád připojená – záložka otevřená, spojení nezavřené, z panelu přišlo něco za poslední
-    // 1,5 minuty a plátno obrazovky tam je. Jinak by robot mohl fotit zamrzlý obraz – hlídač se pak připojí znovu.
-    const ziva = async () => !stranka.isClosed() && !spojeniZavrene && Date.now() - posledniProvoz < 90000
-      && await stranka.evaluate(([w, h]) => [...document.querySelectorAll('canvas')].some((c) => c.width === w && c.height === h), [SIRKA, VYSKA]).catch(() => false);
-    return { panel, ziva, zavri: () => stranka.close().catch(() => {}) };
+    return { panel, zavri };
   } catch (e) {
-    if (e instanceof ChybaRobota && !stranka.isClosed()) e.m2web = await coHlasiM2Web(stranka).catch(() => null);
-    await stranka.close().catch(() => {});
+    if (e instanceof ChybaRobota && !e.modem && !stranka.isClosed()) e.m2web = await coHlasiM2Web(stranka).catch(() => null);
+    await zavri();
     throw e;
   }
 }
@@ -1404,10 +1434,24 @@ async function prikazEkonomika(u, duvod, pripoj = () => pripojPanel(u, console.l
 const NAZVY_PRIKAZU = { ekonomika: 'Ekonomika (tržby)', motohodiny: 'motohodiny (SERVICE → OPH)', snimek: 'snímek přehledu SYSTEMS – GEN',
   kontrola: 'kontrola chyb na přehledu SYSTEMS – GEN' };
 
+/** Po každém příkazu: jestli byl modem online a kolik dat obrazovka panelu stála (db/053, robot_spojeni). */
+async function nahlasSpojeni(modem = null) {
+  const { bajtu, ms, spojeni } = prenos;
+  Object.assign(prenos, { bajtu: 0, ms: 0, spojeni: 0 });
+  const stav = modem?.stav || (spojeni && bajtu > 0 ? 'online' : null);
+  if (!stav || !klicBota()) return;
+  if (bajtu) console.log(`Přes modem prošlo asi ${Math.round(bajtu / 1e5) / 10} MB za ${Math.round(ms / 1000)} s.`);
+  await rpcBota('robot_spojeni', { p_stav: stav, p_od: modem?.od || null, p_bajtu: bajtu, p_sekund: Math.round(ms / 1000) })
+    .catch((x) => console.log(`Spotřeba dat se do appky nezapsala (${x.message}).`));
+}
+
 async function udelejPrikaz(u, prikaz, duvod, pripoj) {
   try {
-    return await spustPrikaz(u, prikaz, duvod, pripoj);
+    const v = await spustPrikaz(u, prikaz, duvod, pripoj);
+    await nahlasSpojeni();
+    return v;
   } catch (e) {
+    await nahlasSpojeni(e.modem);
     if (e.m2web) {
       if (e.m2web.obrazovky.length) await posliRobotovi('diagnostika', e.m2web.obrazovky).catch((x) => console.log(`Obrázek M2Web se neposlal (${x.message}).`));
       // text stránky jen do appky (výpis na GitHubu je veřejný)
@@ -1475,8 +1519,8 @@ export async function behVHlidaci(d, { u, pripoj, hlidac, udelej = udelejPrikaz,
 /**
  * Hlídač (Michal 7. 12.: „robot by mohl zůstávat přihlášený kvůli zjednodušení a přihlašovat se jen, když bude
  * odhlášený“ – „myslím na panel a focení systému“): do M2Web se přihlásí jednou, pak se každých ~20 s ptá databáze, co
- * dělat (db/038, robot_hlidac_dalsi). Vzdálenou obrazovku panelu drží otevřenou („může být úplně přihlášený a jen
- * fotit“) a na každý běh jen fotí; když spojení spadne nebo zamrzne, nebo ho M2Web odhlásí, připojí se znovu.
+ * dělat (db/038, robot_hlidac_dalsi). Vzdálenou obrazovku panelu otevře na každý běh a hned zavře (dřív ji držel
+ * otevřenou a modemu tím došla data, db/053). Spouští se jen při kontrole častější než jednou za hodinu.
  * Končí, když mu to databáze řekne (někdo je v práci, kontrola vypnutá, 5 h 40 min), nejpozději po 5 h 45 min.
  */
 async function prikazHlidac(u) {
@@ -1492,14 +1536,9 @@ async function prikazHlidac(u) {
     kontext = await novyKontext(prohlizec);
     await prihlasM2Web(kontext, u, log);
   };
-  // Michal 7. 12.: „může být úplně přihlášený a jen fotit“ – obrazovka panelu zůstává otevřená mezi běhy; znovu se
-  // připojí, jen když spojení spadlo (nebo zamrzlo), a pro jistotu jednou za hodinu.
-  let spojeni = null;   // { p, od }
-  const odpoj = async () => { if (spojeni) await spojeni.p.zavri(); spojeni = null; };
+  // Přihlášený zůstává jen v M2Web (to modem nic nestojí). Obrazovku panelu otevře na každý běh zvlášť a hned ji zavře –
+  // otevřená bere data SIM karty modemu pořád (Michal 15. 12.: modem po pár dnech zůstal offline).
   const pripoj = async () => {
-    if (spojeni && Date.now() - spojeni.od < HLIDAC_SPOJENI_MS && await spojeni.p.ziva()) return { panel: spojeni.p.panel, zavri: async () => {} };
-    if (spojeni) log('Obrazovka panelu: připojuji se znovu.');
-    await odpoj();
     let p = await otevriPanel(kontext, u, ctecka, log);
     if (!p) {
       log('M2Web odhlásil – přihlašuji se znovu.');
@@ -1507,8 +1546,7 @@ async function prikazHlidac(u) {
       p = await otevriPanel(kontext, u, ctecka, log);
     }
     if (!p) throw new ChybaRobota('M2Web hned po přihlášení odhlásil – zkus to za chvíli.');
-    spojeni = { p, od: Date.now() };
-    return { panel: p.panel, zavri: async () => {} };
+    return p;
   };
   try {
     await prihlas();
@@ -1528,8 +1566,7 @@ async function prikazHlidac(u) {
       }
       if (d?.akce === 'konec') { proc = d.proc || proc; break; }
       if (d?.akce !== 'beh') { await spi(Math.min(60, Math.max(5, Number(d?.s) || 20)) * 1000); continue; }
-      // po chybě obrazovku zavřít – další běh začne s čistým spojením
-      if (!await behVHlidaci(d, { u, pripoj, hlidac })) await odpoj();
+      await behVHlidaci(d, { u, pripoj, hlidac });
       behu += 1;
     }
     if (Date.now() - zacatek >= HLIDAC_MAX_MS) proc = 'Čas na GitHubu vypršel – další kontrola spustí nového hlídače.';
@@ -1538,7 +1575,6 @@ async function prikazHlidac(u) {
     proc = (e instanceof ChybaRobota ? e.message : `Hlídač spadl: ${e.message}`).slice(0, 300);
     throw e;
   } finally {
-    await odpoj();
     await rpcBota('robot_hlidac_konec', { p_hlidac: hlidac, p_zprava: proc }).catch((x) => log(`Konec hlídače se do appky nezapsal (${x.message}).`));
     await ctecka?.konec().catch(() => {});
     await prohlizec.close().catch(() => {});

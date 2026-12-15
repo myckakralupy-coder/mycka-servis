@@ -9,10 +9,11 @@
 //   🖼️ galerie    – všechna čtení panelu po záložkách: Systém a Motohodiny (posledních 40 fotek), Ekonomika (nemaže se),
 //   ⏱️ motohodiny – SERVICE → OPH, zapíše motohodiny boxů i s fotkou obrazovky; sám každý večer ve 21:00,
 //   🛡️ hlídač     – co se z automatických akcí nebo upozornění nepovedlo, jde jen správci (db/032),
+//   📶 modem      – je na myčce online a kolik dat z jeho SIM robot za měsíc spotřeboval (db/053, Michal 15. 12.),
 //   💰 ekonomika  – tržby z Ekonomiky, to je v Tržbách → Počítadla.
 // Najednou běží jen jeden příkaz; stav se tu obnovuje, dokud robot pracuje.
 import { h, toast, nahrad, potvrd } from '../ui.js';
-import { formatDatum, formatCas, dnesISO, pridejDny, INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../logika.js';
+import { formatDatum, formatCas, dnesISO, pridejDny, INTERVALY_KONTROLY, textIntervalu, dalsiKontrola, dataKontrol } from '../logika.js';
 import { nahledFotek } from './spolecne.js';
 
 export const PRIKAZY_ROBOTA = {
@@ -31,6 +32,7 @@ const prikazBehu = (b) => b?.prikaz || 'ekonomika';
 const bezi = (b) => ['ceka', 'bezi'].includes(b?.stav);
 const DUVODY = { denne: 'Večer', konec_mesice: 'Konec měsíce', kontrola: 'Pravidelná kontrola', zkouska: 'Zkouška' };
 const velke = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const cz = (x, des = 0) => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: des }).format(x || 0);
 const prvniVeta = (t) => String(t || '').split(/(?<=\.)\s/)[0];
 
 /** Jak chybu z panelu jmenovat: „FRWAT – LOW“ (popisek – nápis v červeném poli), jako robot a upozornění. */
@@ -131,7 +133,20 @@ export function obrazovkaPanelu(ctx) {
     }
   };
 
-  const vykresli = (s, hlidac = []) => {
+  const ulozLimit = async (vstup) => {
+    const mb = Number(String(vstup.value).replace(/\s/g, '').replace(',', '.'));
+    if (!Number.isFinite(mb) || mb < 0) { vstup.classList.add('chyba'); return; }
+    try {
+      await ctx.data.limitDatRobota(mb);
+      toast(mb ? `Pravidelná kontrola smí za měsíc protáhnout ${cz(mb)} MB.` : 'Kontrola je bez limitu dat.');
+    } catch (e) {
+      ctx.chyba(e);
+    }
+    nacti();
+  };
+
+  const vykresli = (s, hlidac = [], m = null) => {
+    const offline = m?.modem?.stav === 'offline';
     const behy = s?.behy || [];
     const k = s?.kontrola || {};
     // plánovaná kontrola mezi posledními příkazy není – běží-li, tlačítka čekají taky
@@ -166,8 +181,38 @@ export function obrazovkaPanelu(ctx) {
       h('div', { class: 'tlacitka' }, tlacitko('snimek', '📺 Zobrazit přehled teď')),
       posledniSnimek && (bezi(posledniSnimek) || posledniSnimek.stav === 'chyba') ? stavBehu(posledniSnimek) : null,
       h('p', { class: 'tlumene' }, 'Robot se přihlásí přes M2Web, dá panel na SYSTEMS – záložku GEN (přehled funkčnosti: čerpadla, tlaky, teploty, '
-        + 'hlášky) a vyfotí ho. Zmáčkne jen BACK, SYSTEMS a GEN; když už tam panel je, nic. Když je robot přihlášený (hlídač), trvá to pár vteřin, jinak asi 2 minuty. '
+        + 'hlášky), vyfotí ho a hned zase odejde. Zmáčkne jen BACK, SYSTEMS a GEN; když už tam panel je, nic. Trvá to asi 2 minuty. '
         + 'Novou fotku přinese i každá pravidelná kontrola – starší jsou v galerii níž.'));
+
+    // 📶 Modem (Michal 15. 12.: „modem se vždy po několika přihlášeních deaktivuje“): SIM v něm má data na měsíc a otevřená
+    // obrazovka panelu je žere – proto je vidět, kolik jich robot vzal, a pravidelná kontrola má příděl (db/053)
+    const dat = m?.data || null;
+    const limit = Number(m?.limit_mb ?? 1500);
+    const mbTed = Number(dat?.bajtu || 0) / 1e6;
+    const odhad = dataKontrol(s?.kontrola?.interval, [m?.data, m?.minuly]);
+    const sim = ctx.zaklad?.nastaveni?.spravce_modem_sim || null;   // jen v databázi (repozitář je veřejný)
+    const limitPole = h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', value: String(limit), disabled: Boolean(s?.ukazka), 'aria-label': 'Měsíční příděl dat pro kontrolu panelu v MB' });
+    const kartaModemu = m ? h('section', { class: 'karta panel-modem' },
+      h('h2', null, '📶 Modem na myčce'),
+      offline ? h('div', { class: 'web-stav pruh chyba' }, '📴', h('div', null,
+        h('b', null, `Modem je bez internetu${m.modem.od ? ` od ${kdyBeh(m.modem.od)}` : ''}.`),
+        ' Na panel se teď na dálku nikdo nepodívá, ani ty, ani robot. Nejspíš došla data na jeho SIM kartě.'))
+        : m.modem?.stav === 'online' ? h('div', { class: 'web-stav pruh ok' }, '✅', h('div', null, `Online, robot se na panel dostal ${kdyBeh(m.modem.zjisteno)}.`)) : null,
+      offline ? h('ul', { class: 'panel-modem-rady' },
+        h('li', null, h('b', null, 'Hned: '), `v Moje O2 se u SIM z modemu${sim ? ` – ${sim} –` : ''} podívej na zbývající data a dokup je.`),
+        h('li', null, h('b', null, 'Samo: '), 'naskočí začátkem měsíce, až operátor data obnoví.'),
+        h('li', null, h('b', null, 'Natrvalo: '), 'zapojit modem kabelem do routeru na myčce, pak SIM nepotřebuje.'),
+        h('li', null, `${s?.kontrola?.zapnuto ? 'Robot se dívá jednou za 6 hodin' : s?.motohodiny_vecer !== false ? 'Robot se dívá každý večer ve 21:00' : 'Zkus to tlačítkem níž'}, jestli už běží (naposledy ${kdyBeh(m.modem.zjisteno)}).`)) : null,
+      h('p', { class: 'popis' }, 'Modem má SIM s daty na měsíc a otevřená obrazovka panelu je bere pořád. Robot ji proto otevře jen na chvíli a spotřebu počítá.'),
+      h('div', { class: 'panel-modem-data' }, h('b', null, `${cz(mbTed, mbTed < 10 ? 1 : 0)} MB`),
+        h('span', null, limit ? `z ${cz(limit)} MB tento měsíc` : 'tento měsíc', dat?.spojeni ? ` · panel otevřený ${cz(dat.spojeni)}×, dohromady ${cz(dat.sekund / 60)} min` : '')),
+      limit ? h('div', { class: 'panel-modem-pruh', role: 'img', 'aria-label': `Vyčerpáno ${cz((mbTed / limit) * 100)} %` }, h('i', { class: mbTed >= limit ? 'plny' : '', style: { width: `${Math.min(100, (mbTed / limit) * 100)}%` } })) : null,
+      h('p', { class: `popis${limit && odhad.zaMesic > limit ? ' panel-modem-pozor' : ''}` }, `Kontrola ${textIntervalu(s?.kontrola?.interval)} by za měsíc vzala asi ${cz(odhad.zaMesic)} MB`,
+        odhad.zmereno ? ` (jedna ${cz(odhad.naJedno, 1)} MB).` : ' (zatím odhad, než robot pár spojení změří).',
+        limit && odhad.zaMesic > limit ? ' Na to příděl nestačí, dej delší interval.' : ''),
+      h('div', { class: 'panel-modem-limit' }, h('label', null, h('span', { class: 'label' }, 'Kolik MB smí kontrola za měsíc'), limitPole),
+        h('button', { class: 'tl svetle', type: 'button', disabled: Boolean(s?.ukazka), onclick: () => ulozLimit(limitPole) }, 'Uložit')),
+      h('p', { class: 'tlumene' }, 'Když příděl dojde, pravidelná kontrola do konce měsíce počká. Motohodiny, tržby konce měsíce a tlačítka jedou dál. 0 = bez limitu (třeba až modem pojede přes kabel).')) : null;
 
     // 🚨 Kontrola chyb: v nastaveném intervalu, když nikdo není v práci (db/031, interval db/035)
     const kontrolaZapnuta = k.zapnuto === true;
@@ -191,7 +236,7 @@ export function obrazovkaPanelu(ctx) {
           : 'Vypnuto – panel se kontroluje jen tlačítkem.')),
       prepKontroly),
       h('label', { class: 'panel-interval-radek' }, h('span', null, 'Jak často'), volbaIntervalu),
-      kontrolaZapnuta ? radekHlidace(s?.hlidac) : null,
+      kontrolaZapnuta && interval < 60 ? radekHlidace(s?.hlidac) : null,
       chybyPanelu.length ? h('div', { class: 'panel-chyby-seznam' },
         h('ul', { class: 'seznam' }, chybyPanelu.map((c) => h('li', null,
           h('div', { class: 'nazev' }, `🔴 ${nazevChyby(c)}`),
@@ -258,7 +303,7 @@ export function obrazovkaPanelu(ctx) {
         h('button', { class: 'tl svetle', type: 'button', disabled: Boolean(s?.ukazka), onclick: () => vyzkouset('mne') }, '⚠️ Vyzkoušet (jen mně)'),
         nevidene.length ? h('button', { class: 'tl svetle', type: 'button', onclick: vzitNaVedomi }, `✓ Beru na vědomí (${nevidene.length})`) : null));
 
-    nahrad(misto, varovani, kartaSnimku, kartaKontroly, galerie, kartaHlidace, kartaMth, kartaEko, kartaBehu);
+    nahrad(misto, varovani, offline ? kartaModemu : null, kartaSnimku, kartaKontroly, offline ? null : kartaModemu, galerie, kartaHlidace, kartaMth, kartaEko, kartaBehu);
     return aktivni;
   };
 
@@ -266,8 +311,9 @@ export function obrazovkaPanelu(ctx) {
     casovac = null;
     if (!misto.isConnected && sledovany !== 'start') return;   // obrazovka je pryč – přestat
     try {
-      const [s, hlidac] = await Promise.all([ctx.data.stavRobota(), ctx.data.hlidac ? ctx.data.hlidac().catch(() => []) : []]);
-      const aktivni = vykresli(s, hlidac);
+      const [s, hlidac, modem] = await Promise.all([ctx.data.stavRobota(), ctx.data.hlidac ? ctx.data.hlidac().catch(() => []) : [],
+        ctx.data.stavModemu ? ctx.data.stavModemu().catch(() => null) : null]);
+      const aktivni = vykresli(s, hlidac, modem);
       if (aktivni) {
         sledovany = sledovany && sledovany !== 'start' ? sledovany : aktivni.id;
         casovac = setTimeout(nacti, 6000);
@@ -382,13 +428,13 @@ function kartaGalerie(ctx) {
 
 /**
  * Hlídač (db/038, Michal 7. 12.: „robot by mohl zůstávat přihlášený“): je robot přihlášený a čeká na kontroly? Ukazuje se
- * u kontroly chyb – když hlídač běží, kontrola i tlačítka jdou do pár vteřin, jinak se robot nejdřív spustí (pár minut).
+ * u kontroly častější než jednou za hodinu – když hlídač běží, kontrola i tlačítka jdou hned, jinak se robot nejdřív spustí.
  */
 function radekHlidace(hl) {
   if (!hl || hl.zapnuty === false) return null;
   if (hl.zivy) {
     return h('p', { class: 'tlumene panel-hlidac' }, `🟢 Robot je přihlášený v M2Web od ${kdyBeh(hl.spusteno)}`
-      + `${hl.behu ? ` (běhů: ${hl.behu})` : ''} – drží obrazovku panelu otevřenou, kontroly a tlačítka jdou do pár vteřin.`);
+      + `${hl.behu ? ` (běhů: ${hl.behu})` : ''} – kontroly a tlačítka jdou do půl minuty.`);
   }
   return h('p', { class: 'tlumene panel-hlidac' }, `⚪ Robot teď není přihlášený${hl.zprava ? ` (${hl.zprava.replace(/\.$/, '')})` : ''}`
     + ' – přihlásí se sám s další kontrolou, až nikdo nebude v práci.');
