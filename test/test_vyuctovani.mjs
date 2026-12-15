@@ -1,13 +1,9 @@
-// Test vyúčtování energií (Michal 12. 12. 2026): čtení faktury z textu PDF (supabase/functions/vyuctovani/cteni.js)
-// a skript Gmailu (google/vyuctovani.gs.txt) nad napodobeninou Gmailu a appky.
+// Test vyúčtování energií (Michal 12. 12. 2026): čtení faktury za energie z textu PDF (supabase/functions/vyuctovani/cteni.js).
+// Skript Gmailu a čtení ostatních faktur zkouší test/test_faktury.mjs.
 // Faktura je vymyšlená, ve stejném rozložení jako PDF z POHODY (skutečné faktury do repozitáře nepatří).
 // Použití: node test/test_vyuctovani.mjs
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 import { radkyZTextu, cislo, druhPolozky, ctiFakturu, kontrolaFaktury } from '../supabase/functions/vyuctovani/cteni.js';
 
-const koren = join(dirname(fileURLToPath(import.meta.url)), '..');
 let ok = 0;
 const chyby = [];
 const over = (popis, je, ma) => {
@@ -80,99 +76,12 @@ const najem = ctiFakturu(radkyZTextu(radky([...ZAHLAVI.map((r) => (r[0] === 801 
   [372, [43, 'CELKEM K ÚHRADĚ'], [509, '36 300,00']]])));
 over('nájem se pozná (není za energie)', [najem.cislo, najem.energie, najem.obdobi, najem.souhrn.ostatni_kc, kontrolaFaktury(najem)], ['2099002', false, '2099-04-01', 30000, []]);
 
-// ---------- Skript Gmailu nad napodobeninou ----------
-const sablona = readFileSync(join(koren, 'google/vyuctovani.gs.txt'), 'utf8');
-over('šablona má místa pro klíč, adresu a odesílatele', ["const KLIC = '__KLIC__';", "const ADRESA = '__ADRESA__';", "const OD = '__OD__';"].every((x) => sablona.includes(x)), true);
-over('v šabloně není žádná cizí e-mailová adresa (adresu pronajímatele vloží appka z databáze)',
-  /[\w.-]+@[\w.-]+\.[a-z]{2,}/i.test(sablona.replace(/myckakralupy@gmail\.com/g, '')), false);
-over('skript nic nemaže ani neposílá e-maily', ['moveToTrash', '.trash', 'sendEmail', 'GmailApp.send', 'deleteLabel', 'markRead', 'MailApp'].filter((x) => sablona.includes(x)), []);
-const KLIC = `mkv_${'ab'.repeat(32)}`;
-const ADRESA = 'https://db.test/functions/v1/vyuctovani';
-
-function gmail({ odpoved }) {
-  const stitky = new Map();
-  const poslano = [];
-  const spoustece = [];
-  const zprava = (id, od, datum, prilohy) => ({
-    getId: () => id, getFrom: () => od, getDate: () => new Date(datum),
-    getAttachments: () => prilohy.map(([nazev, typ, obsah]) => ({
-      getName: () => nazev, getContentType: () => typ, getSize: () => obsah.length, getBytes: () => [...Buffer.from(obsah)],
-    })),
-  });
-  const vlakno = (id, zpravy) => {
-    const moje = new Set();
-    return { id, getMessages: () => zpravy, getLabels: () => [...moje].map((n) => ({ getName: () => n })), addLabel: (l) => moje.add(l.getName()),
-      getLastMessageDate: () => zpravy[zpravy.length - 1].getDate(), _stitky: moje };
-  };
-  const vlakna = [
-    vlakno('t2', [zprava('m2', 'Dodavatel Test <Faktury@Dodavatel.test>', '2099-05-06T08:00:00Z', [['Faktura_2099002.pdf', 'application/pdf', '%PDF-najem']])]),
-    vlakno('t1', [zprava('m1', 'Dodavatel Test <Faktury@Dodavatel.test>', '2099-04-06T08:00:00Z', [['Faktura_2099001.pdf', 'application/pdf', '%PDF-energie'], ['logo.png', 'image/png', 'PNG']]),
-      zprava('m1b', 'Michal <myckakralupy@gmail.com>', '2099-04-07T08:00:00Z', [['Faktura_2099001.pdf', 'application/pdf', '%PDF-preposlano']])]),
-    vlakno('t3', [zprava('m3', 'Dodavatel Test <Faktury@Dodavatel.test>', '2099-06-06T08:00:00Z', [['Faktura_2099003.pdf', 'application/pdf', '%PDF-necitelne']])]),
-  ];
-  const g = {
-    GmailApp: {
-      search: (q, start) => { g._hledano = q; return start ? [] : vlakna; },
-      getUserLabelByName: (n) => stitky.get(n) || null,
-      createLabel: (n) => { const l = { getName: () => n }; stitky.set(n, l); return l; },
-    },
-    UrlFetchApp: {
-      fetch: (url, o) => {
-        poslano.push({ url, hlavicka: o.headers.Authorization, telo: JSON.parse(o.payload) });
-        const r = odpoved(JSON.parse(o.payload));
-        return { getResponseCode: () => r.kod, getContentText: () => JSON.stringify(r.telo) };
-      },
-    },
-    Utilities: { base64Encode: (b) => Buffer.from(b).toString('base64') },
-    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
-    ScriptApp: {
-      getProjectTriggers: () => spoustece.map((s) => ({ getHandlerFunction: () => s.fn, _s: s })),
-      deleteTrigger: (t) => spoustece.splice(spoustece.indexOf(t._s), 1),
-      newTrigger: (fn) => ({ timeBased: () => ({ everyHours: (hod) => ({ create: () => spoustece.push({ fn, hod }) }) }) }),
-    },
-    Logger: { log: () => {} },
-  };
-  return { g, vlakna, poslano, spoustece };
-}
-const spust = (kod, g, fn) => new Function(...Object.keys(g), `${kod}\nreturn ${fn}();`)(...Object.values(g));
-const kod = sablona.replace("'__KLIC__'", `'${KLIC}'`).replace("'__ADRESA__'", `'${ADRESA}'`).replace("'__OD__'", "'faktury@dodavatel.test'");
-const appka = (telo) => ({ kod: 200, telo: { ok: true, vysledky: telo.soubory.map((s) => {
-  const obsah = Buffer.from(s.pdf, 'base64').toString();
-  if (obsah === '%PDF-energie') return { nazev: s.nazev, stav: 'zapsano', cislo: '2099001', obdobi: '2099-03-01' };
-  if (obsah === '%PDF-najem') return { nazev: s.nazev, stav: 'preskoceno', cislo: '2099002' };
-  return { nazev: s.nazev, stav: 'chyba', zprava: 'Fakturu se nepodařilo přečíst celou' };
-}) } });
-
-let m = gmail({ odpoved: appka });
-let v = spust(kod, m.g, 'nastavit');
-over('nastavení: kontrola každou hodinu a hned i zpětně celá pošta', [m.spoustece, v.vlaken, v.souboru, v.zapsano, v.preskoceno, v.chyb],
-  [[{ fn: 'zkontrolovat', hod: 1 }], 3, 3, 1, 1, 1]);
-over('hledá jen poštu od pronajímatele s PDF', m.g._hledano, 'from:faktury@dodavatel.test has:attachment filename:pdf');
-over('posílá jen PDF od pronajímatele (ne logo, ne přeposlané), nejstarší napřed, s klíčem', m.poslano.map((p) => [p.url, p.hlavicka, p.telo.soubory.map((s) => [s.nazev, s.email_id, s.prijato])]), [
-  [ADRESA, `Bearer ${KLIC}`, [['Faktura_2099001.pdf', 'm1', '2099-04-06T08:00:00.000Z']]],
-  [ADRESA, `Bearer ${KLIC}`, [['Faktura_2099002.pdf', 'm2', '2099-05-06T08:00:00.000Z']]],
-  [ADRESA, `Bearer ${KLIC}`, [['Faktura_2099003.pdf', 'm3', '2099-06-06T08:00:00.000Z']]],
-]);
-over('štítky: hotové vlákno a nepřečtené zvlášť', m.vlakna.map((x) => [x.id, [...x._stitky]]),
-  [['t2', ['Myčka/Vyúčtování']], ['t1', ['Myčka/Vyúčtování']], ['t3', ['Myčka/Vyúčtování – nepřečteno']]]);
-v = spust(kod, m.g, 'zkontrolovat');
-over('podruhé nic znovu neposílá', [v.vlaken, m.poslano.length], [0, 3]);
-spust(kod, m.g, 'nastavit');
-over('nastavit podruhé nezdvojí spouštěč', m.spoustece, [{ fn: 'zkontrolovat', hod: 1 }]);
-spust(kod, m.g, 'vypnout');
-over('vypnout zruší spouštěč', m.spoustece, []);
-
-m = gmail({ odpoved: () => ({ kod: 503, telo: { message: 'nedostupné' } }) });
-let chyba = null;
-try { spust(kod, m.g, 'zkontrolovat'); } catch (e) { chyba = e.message; }
-over('výpadek appky: chyba a vlákno bez štítku (zkusí se příští hodinu)', [chyba, m.vlakna.map((x) => x._stitky.size)], ['Appka neodpověděla (503): nedostupné', [0, 0, 0]]);
-m = gmail({ odpoved: () => ({ kod: 401, telo: { message: 'Neplatný klíč.' } }) });
-try { spust(kod, m.g, 'zkontrolovat'); } catch (e) { chyba = e.message; }
-over('neplatný klíč: srozumitelná chyba', chyba, 'Appka klíč nepřijala – vytvoř v appce nový a zkopíruj skript znovu.');
-try { spust(sablona, gmail({ odpoved: appka }).g, 'zkontrolovat'); chyba = null; } catch (e) { chyba = e.message; }
-over('šablona bez klíče nic nepošle', chyba, 'Skript nemá klíč – zkopíruj ho z appky znovu (Správa → Nastavení → Vyúčtování energií).');
-try { spust(sablona.replace("'__KLIC__'", `'${KLIC}'`).replace("'__ADRESA__'", `'${ADRESA}'`), gmail({ odpoved: appka }).g, 'zkontrolovat'); chyba = null; } catch (e) { chyba = e.message; }
-over('bez odesílatele nic nehledá', chyba, 'Skript neví, od koho faktury chodí – zkopíruj ho z appky znovu.');
+// Jednorázové vyrovnání (vyúčtování tepla za loňský rok, přeplatek elektřiny) není spotřeba toho měsíce
+over('vyrovnání za minulé období patří do ostatních', ['vyúčtování tepla za rok 2098', 'přeplatek elektřiny za rok 2098', 'teplo'].map((n) => druhPolozky(n)), ['ostatni', 'ostatni', 'teplo']);
+const sVyrovnanim = ctiFakturu(radkyZTextu(radky([...ENERGIE.filter(([y]) => y !== 398 && y !== 372 && y !== 388),
+  [412, [43, 'vyúčtování tepla za rok 2098'], [220, '1'], [272, '800,00'], [374, '800,00'], [411, '21%'], [471, '168,00'], [530, '968,00']],
+  [398, [43, 'Součet položek'], [364, '13 650,00'], [460, '2 758,50'], [520, '16 408,50']], [372, [43, 'CELKEM K ÚHRADĚ'], [509, '16 408,50']]])));
+over('teplo za měsíc je jen GJ, vyrovnání zvlášť', [sVyrovnanim.souhrn.teplo_gj, sVyrovnanim.souhrn.teplo_kc, sVyrovnanim.souhrn.ostatni_kc, kontrolaFaktury(sVyrovnanim)], [5, 3000, 800, []]);
 
 for (const c of chyby) console.log(c);
 console.log(`Testy vyúčtování: ${ok} v pořádku, ${chyby.length} chyb.`);

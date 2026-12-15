@@ -27,7 +27,9 @@ const naDatum = (m) => (m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2,
 const zaokrouhli = (n) => (n == null ? null : Math.round(n * 100) / 100);
 
 // Druhy položek: podle názvu (a jednotky). Pořadí rozhoduje – „pronájem rozvodů vody“ není voda za m³.
+// Jednorázové vyrovnání („vyúčtování tepla za rok 2025“, „přeplatek elektřiny“) není spotřeba toho měsíce – patří do ostatních.
 const DRUHY = [
+  ['ostatni', (n) => /vyúčtování|přeplat|nedoplat|doplat|dobropis|storno|oprava/i.test(n)],
   ['voda_sprava', (n) => /rozvod|odběrn/i.test(n)],
   ['elektrina_sprava', (n) => /zařízen|obsluh|pronájem el|sít/i.test(n)],
   ['elektrina', (n, j) => /elektř|elektric/i.test(n) || /kwh/i.test(j)],

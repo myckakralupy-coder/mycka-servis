@@ -1,0 +1,208 @@
+/**
+ * Faktury z e-mailu do archivu appky – Myčka Kralupy (Michal 15. 12. 2026).
+ *
+ * Skript běží v Google účtu se schránkou myčky (myckakralupy@gmail.com) a nestojí žádné tokeny ani peníze. Každou hodinu
+ * najde nové e-maily s fakturou (PDF, strojová faktura ISDOC, fotka nebo sken, odkaz na Fakturoid či ÚOL) a pošle je do
+ * appky. Appka z nich přečte dodavatele, číslo, data, částky, DPH a položky a uloží je do archivu (Více → Náklady →
+ * Faktury). Faktury za energie přidá i do rozboru spotřeby. Poprvé projde celou poštu zpětně, což může trvat pár hodin.
+ * E-maily nemaže, neposílá ani nečte nikam jinam; vlákno s fakturou dostane štítek „Myčka/Faktury“.
+ *
+ * Nastavení (jednou): 1. vlož celý kód do nového projektu na script.google.com. 2. Vlevo u „Služby“ dej + a přidej
+ * „Drive API“ (Google tím zdarma přečte text z fotek a skenů). 3. Nahoře vyber funkci „nastavit“ a dej ▶ Spustit.
+ * Google se zeptá na povolení – povol ho. Vypnutí: vyber funkci „vypnout“ a dej Spustit.
+ * KLIC (tajný klíč skriptu) a ADRESA (funkce appky) vložila appka při kopírování.
+ */
+const KLIC = '__KLIC__';
+const ADRESA = '__ADRESA__';
+const OD_KDY = '2025/01/01';                 // jak daleko zpátky poštu projít
+const STITEK = 'Myčka/Faktury';
+const PRILOHY = 'has:attachment {filename:pdf filename:isdoc filename:jpg filename:jpeg filename:png}';
+const ODKAZY = '-has:attachment subject:{faktura invoice vyúčtování}';
+const SLUZBY = /https:\/\/[\w.-]*(?:fakturoid\.cz|uol\.cz|idoklad\.cz|superfaktura\.cz|vyfakturuj\.cz)\/[^\s"'<>)\]]+/i;
+const JE_FAKTURA = /(faktur|invoice|vy[uú][cč]tov|doklad|[uú][cč]ten)/i;
+const MAX_PRILOHA = 18 * 1024 * 1024;
+const MAX_DAVKA = 14 * 1024 * 1024;          // tolik příloh najednou
+const CAS_MS = 4.5 * 60 * 1000;              // Google skript po 6 minutách zastaví, zbytek dodělá za chvíli
+const VERZE = 2;
+
+function nastavit() {
+  overNastaveni();
+  vypnout();
+  PropertiesService.getScriptProperties().deleteAllProperties();
+  ScriptApp.newTrigger('zkontrolovat').timeBased().everyHours(1).create();
+  const v = zkontrolovat();
+  Logger.log('Hotovo, kontrola pošty běží každou hodinu. Teď: ' + JSON.stringify(v)
+    + (umiCistObrazky() ? '' : ' POZOR: chybí služba „Drive API“, fotky a skeny faktur se nepřečtou (vlevo Služby → + → Drive API).'));
+  return v;
+}
+
+function vypnout() { smazSpoustece(['zkontrolovat', 'pokracovat']); }
+function smazSpoustece(funkce) {
+  ScriptApp.getProjectTriggers().filter(function (t) { return funkce.indexOf(t.getHandlerFunction()) >= 0; }).forEach(function (t) { ScriptApp.deleteTrigger(t); });
+}
+
+function overNastaveni() {
+  if (!/^mkv_[0-9a-f]{64}$/.test(KLIC)) throw new Error('Skript nemá klíč – zkopíruj ho z appky znovu (Správa → Nastavení → Faktury z e-mailu).');
+  if (!/^https:\/\/\S+\/functions\/v1\/faktury$/.test(ADRESA)) throw new Error('Skript nemá adresu appky – zkopíruj ho z appky znovu.');
+}
+function umiCistObrazky() { return typeof Drive !== 'undefined' && Drive && Drive.Files; }
+
+/** Pokračování první velké kontroly (jednorázový spouštěč). */
+function pokracovat() { smazSpoustece(['pokracovat']); return zkontrolovat(); }
+
+/** Projde poštu a nové faktury pošle do appky. Vrací souhrn { emailu, zapsano, doplneno, preskoceno, chyb, zbyva }. */
+function zkontrolovat() {
+  overNastaveni();
+  const zamek = LockService.getScriptLock();
+  if (!zamek.tryLock(5000)) return { ok: false, chyba: 'Kontrola už běží.' };
+  const konec = Date.now() + CAS_MS;
+  const pamet = PropertiesService.getScriptProperties();
+  const souhrn = { ok: true, verze: VERZE, emailu: 0, zapsano: 0, doplneno: 0, preskoceno: 0, chyb: 0, zbyva: 0 };
+  try {
+    // Celou poštu jednou (a pak jednou denně pro jistotu), jinak posledních 14 dní
+    const cela = pamet.getProperty('cela') !== dnes();
+    const doba = cela ? 'after:' + OD_KDY : 'newer_than:14d';
+    const zpravy = new Map();
+    [PRILOHY, ODKAZY].forEach(function (dotaz) {
+      for (let start = 0; ; start += 100) {
+        const vlakna = GmailApp.search(dotaz + ' -in:spam -in:trash -in:drafts ' + doba, start, 100);
+        vlakna.forEach(function (v) { v.getMessages().forEach(function (z) { if (!zpravy.has(z.getId()) && tykaSeMe(z)) zpravy.set(z.getId(), { zprava: z, vlakno: v }); }); });
+        if (vlakna.length < 100) break;
+      }
+    });
+    const nove = [];
+    const ids = Array.from(zpravy.keys());
+    for (let i = 0; i < ids.length; i += 200) nove.push.apply(nove, appka({ akce: 'nove', ids: ids.slice(i, i + 200) }).nove);
+    nove.sort(function (a, b) { return zpravy.get(a).zprava.getDate() - zpravy.get(b).zprava.getDate(); });   // nejstarší napřed
+    const preskocit = [];
+    for (let i = 0; i < nove.length; i += 1) {
+      if (Date.now() > konec) { souhrn.zbyva = nove.length - i; break; }
+      const id = nove[i];
+      const z = zpravy.get(id);
+      souhrn.emailu += 1;
+      try {
+        const vysledky = posliZpravu(z.zprava);
+        if (!vysledky) { preskocit.push(id); souhrn.preskoceno += 1; continue; }
+        vysledky.forEach(function (v) { if (souhrn[v.stav] != null) souhrn[v.stav] += 1; if (v.stav === 'chyba') throw new Error(v.nazev + ': ' + v.zprava); });
+        if (vysledky.some(function (v) { return v.stav === 'zapsano' || v.stav === 'doplneno'; })) z.vlakno.addLabel(stitek(STITEK));
+        pamet.deleteProperty('chyba_' + id);
+      } catch (e) {
+        if (/klíč nepřijala/.test(e.message)) throw e;
+        souhrn.chyb += 1;
+        Logger.log('Nepovedlo se: ' + z.zprava.getSubject() + ' – ' + e.message);
+        const pokus = Number(pamet.getProperty('chyba_' + id) || 0) + 1;
+        if (pokus >= 3) { appka({ akce: 'preskocit', ids: [id], chyba: e.message }); pamet.deleteProperty('chyba_' + id); } else pamet.setProperty('chyba_' + id, String(pokus));
+      }
+    }
+    for (let i = 0; i < preskocit.length; i += 200) appka({ akce: 'preskocit', ids: preskocit.slice(i, i + 200) });
+    if (cela && !souhrn.zbyva) pamet.setProperty('cela', dnes());
+    if (souhrn.zbyva) { smazSpoustece(['pokracovat']); ScriptApp.newTrigger('pokracovat').timeBased().after(60 * 1000).create(); }
+    souhrn.ok = !souhrn.chyb;
+    return souhrn;
+  } finally {
+    zamek.releaseLock();
+  }
+}
+
+function dnes() { return Utilities.formatDate(new Date(), 'Europe/Prague', 'yyyy-MM-dd'); }
+function stitek(nazev) { return GmailApp.getUserLabelByName(nazev) || GmailApp.createLabel(nazev); }
+const adresa = function (s) { const m = String(s || '').match(/[\w.+-]+@[\w.-]+/); return m ? m[0].toLowerCase() : ''; };
+
+/** Odeslané e-maily se přeskočí, ledaže si je schránka poslala sama sobě (přeposlaná faktura). */
+function tykaSeMe(z) {
+  const ja = adresa(Session.getEffectiveUser().getEmail());
+  return adresa(z.getFrom()) !== ja || String(z.getTo() || '').toLowerCase().indexOf(ja) >= 0;
+}
+
+/** Pošle jeden e-mail do appky. Vrátí výsledky, nebo null, když v něm žádná faktura být nemůže. */
+function posliZpravu(z) {
+  const predmet = String(z.getSubject() || '');
+  const hlavicka = { id: z.getId(), prijato: z.getDate().toISOString(), od: adresa(z.getFrom()), predmet: predmet.slice(0, 300) };
+  const soubory = [];
+  z.getAttachments({ includeInlineImages: false }).forEach(function (p) {
+    const nazev = String(p.getName() || '');
+    const pdf = p.getContentType() === 'application/pdf' || /\.pdf$/i.test(nazev);
+    const obrazek = /\.(jpe?g|png)$/i.test(nazev) && p.getSize() > 60 * 1024 && JE_FAKTURA.test(predmet + ' ' + nazev);
+    if ((!pdf && !obrazek && !/\.isdoc$/i.test(nazev)) || p.getSize() > MAX_PRILOHA) return;
+    soubory.push({ nazev: nazev, blob: p.copyBlob(), velikost: p.getSize(), obrazek: obrazek });
+  });
+  if (!soubory.length) {
+    const odkaz = (z.getPlainBody().match(SLUZBY) || z.getBody().match(SLUZBY) || [])[0];
+    if (!odkaz || !JE_FAKTURA.test(predmet)) return null;
+    const pdf = stahniFakturu(odkaz.replace(/&amp;/g, '&'));
+    if (!pdf) return appka({ zprava: Object.assign(hlavicka, { odkaz: odkaz, text: z.getPlainBody().slice(0, 6000) }), soubory: [] }).vysledky;
+    soubory.push({ nazev: 'Faktura z odkazu.pdf', blob: pdf, velikost: pdf.getBytes().length });
+  }
+  // Přílohy po dávkách; fotky a skeny rovnou s textem, který přečte Google
+  const vysledky = [];
+  let davka = [];
+  let velikost = 0;
+  const posli = function (posledni) {
+    if (!davka.length) return;
+    const v = appka({ zprava: hlavicka, posledni: posledni, soubory: davka }).vysledky;
+    const cekaji = v.filter(function (x) { return x.stav === 'ocr'; }).map(function (x) { return x.nazev; });
+    vysledky.push.apply(vysledky, v.filter(function (x) { return x.stav !== 'ocr'; }));
+    if (cekaji.length) {
+      const znovu = davka.filter(function (s) { return cekaji.indexOf(s.nazev) >= 0; }).map(function (s) {
+        return { nazev: s.nazev, data: s.data, text: prectiObrazek(soubory.filter(function (q) { return q.nazev === s.nazev; })[0].blob) };
+      });
+      vysledky.push.apply(vysledky, appka({ zprava: hlavicka, posledni: posledni, soubory: znovu }).vysledky);
+    }
+    davka = []; velikost = 0;
+  };
+  soubory.forEach(function (s) {
+    if (velikost && velikost + s.velikost > MAX_DAVKA) posli(false);
+    const x = { nazev: s.nazev, data: Utilities.base64Encode(s.blob.getBytes()) };
+    if (s.obrazek) x.text = prectiObrazek(s.blob);
+    davka.push(x); velikost += s.velikost;
+  });
+  posli(true);
+  return vysledky;
+}
+
+/** Text z fotky nebo skenu: Google Disk ho přečte při převodu na dokument, dokument se hned zase smaže. */
+function prectiObrazek(blob) {
+  if (!umiCistObrazky()) return 'Faktura (text se nepřečetl, ve skriptu chybí služba Drive API)';
+  const nastaveni = { name: 'mycka-faktura-cteni', mimeType: 'application/vnd.google-apps.document' };
+  const f = Drive.Files.create ? Drive.Files.create(nastaveni, blob, { ocrLanguage: 'cs', fields: 'id' })
+    : Drive.Files.insert({ title: nastaveni.name, mimeType: nastaveni.mimeType }, blob, { ocr: true, ocrLanguage: 'cs' });
+  try {
+    return DocumentApp.openById(f.id).getBody().getText().slice(0, 20000) || 'Faktura (na obrázku není text)';
+  } finally {
+    Drive.Files.remove(f.id);
+  }
+}
+
+/** Faktura z odkazu (Fakturoid, ÚOL…): PDF přímo, nebo odkaz na PDF na stejné stránce. Nejde-li, vrátí null. */
+function stahniFakturu(odkaz) {
+  const puvod = odkaz.match(/^https:\/\/[^\/]+/)[0];
+  const adresy = /fakturoid\.cz\//i.test(odkaz) ? [odkaz.replace(/[?#].*$/, '') + '.pdf', odkaz] : [odkaz];
+  for (let i = 0; i < adresy.length && i < 6; i += 1) {
+    try {
+      const r = UrlFetchApp.fetch(adresy[i], { muteHttpExceptions: true });
+      if (r.getResponseCode() !== 200) continue;
+      const b = r.getBlob();
+      const x = b.getBytes();
+      if (x[0] === 37 && x[1] === 80 && x[2] === 68 && x[3] === 70) return b;   // začíná %PDF
+      if (adresy[i] !== odkaz) continue;
+      const html = r.getContentText();
+      const re = /href=["']([^"']*(?:pdf|download|stahnout|stáhnout)[^"']*)["']/gi;
+      for (let m = re.exec(html); m; m = re.exec(html)) {
+        const a = m[1].replace(/&amp;/g, '&');
+        const cela = /^https:\/\//.test(a) ? a : a[0] === '/' ? puvod + a : null;
+        if (cela && cela.indexOf(puvod) === 0 && adresy.indexOf(cela) < 0) adresy.push(cela);
+      }
+    } catch (e) { Logger.log('Odkaz nejde otevřít: ' + e.message); }
+  }
+  return null;
+}
+
+function appka(telo) {
+  const r = UrlFetchApp.fetch(ADRESA, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + KLIC }, payload: JSON.stringify(telo) });
+  const kod = r.getResponseCode();
+  let d = null;
+  try { d = JSON.parse(r.getContentText()); } catch (e) { d = null; }
+  if (kod === 401) throw new Error('Appka klíč nepřijala – vytvoř v appce nový a zkopíruj skript znovu.');
+  if (kod !== 200 || !d) throw new Error('Appka neodpověděla (' + kod + '): ' + ((d && d.message) || r.getContentText().slice(0, 200)));
+  return d;
+}
