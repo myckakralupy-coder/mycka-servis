@@ -361,7 +361,7 @@ které nejsou jisté. Upravuje správce (i fotky štítků).
 
 **💧 Voda a energie** (Více → Voda a energie): stav vodoměru zapíše kdokoli z týmu (den jen jednou, oprava = zapsat
 znovu, kontrola proti sousedním odečtům a varování při neobvyklé spotřebě); appka ukáže spotřebu mezi odečty a po
-měsících. Elektroměr zatím ne. **🧾 Vyúčtování** (jen správce): faktury za energie od pronajímatele chodí e-mailem jako
+měsících. **🧾 Vyúčtování** (jen správce): faktury za energie od pronajímatele chodí e-mailem jako
 PDF – skript Gmailu je pošle funkci `faktury`, ta je přečte a zapíše (kWh, m³, GJ, Kč bez DPH, položky, PDF).
 U vyúčtování appka porovná vodu s vodoměrem za stejný měsíc a spočítá kWh, litry a Kč na motohodinu boxů. PDF jde
 nahrát i ručně, vyúčtování jde zapsat a opravit ručně. Faktury 05/2025 a 02/2026 jsou převzaté z Notionu.
@@ -383,6 +383,14 @@ motohodinám, nebo voda bez provozu boxů); připomínka odečtu vodoměru po 8 
 po zápisu nejnovějšího vyúčtování (z e-mailu i ručně) a čerstvého odečtu vodoměru přijde správci oznámení do telefonu
 a na úvodu (Dnes) se ukáže karta s odkazem do rozboru; doplňování starších vyúčtování zpětně ani opakované poslání
 stejné faktury nic nehlásí.
+
+**📷 Foto měřidla** (Michal 15. 12.: „Udělej k odečtům možnost focení vodoměrů i elektroměru a převod na čísla.“): u stavu
+vodoměru, elektroměru v boudě i u testu úniku je tlačítko Vyfotit. Appka na fotce najde číslice, přečte je přímo v telefonu
+(bez AI a bez signálu), vyplní políčko a ukáže zvětšený výřez; fotku na boku nebo vzhůru nohama srovná. Číslo potvrdí člověk
+a fotka zůstane u odečtu (`meridlo_odecet.fotky`, úložiště `meridla/…`). Když číslo nenavazuje na minulý odečet, do políčka
+se nezapíše a jde posunout rámeček. Displej elektroměru čte `prectiSegmenty` (sedm segmentů), kolečka vodoměru malá síť
+(`js/cteni_kolecek.js`, váhy `js/cislice_sit.js` 27 kB, naučená `scripts/sit_cislic.py` jen na kreslených číslicích),
+hledání řady a kontrola `js/cteni_meridla.js`, obrazovka `js/obrazovky/foto_meridla.js`, testy `test/test_meridla.mjs`.
 
 **💧 Hlídání vody** (Voda a energie → Vodoměr; Michal 12. 12.: „Někde se nám ztrácí voda, potřebuji to monitorovat
 co nejlépe a vidět nejasnosti.“): stav vodoměru se zapisuje **každý den ráno** – na úvodu (Dnes) je výzva, dokud ho
@@ -419,7 +427,7 @@ Více → Náklady, jen správce. Všechno počítá appka a dvě funkce bez AI,
   změní sazbu, stará zůstane v historii (`sazbaDoHistorie`) a starší měsíce se nepřepočítají.
 - **🔬 Spotřeba** – kolik vody, elektřiny a tepla má myčka spotřebovat podle motohodin, průtoků, štítků, počasí a směn
   (`js/spotreba.js`), proti faktuře; co je navíc, je červeně šrafované. Když se rozdíl chová jako zapomenuté topení,
-  řekne kolik kW a od jaké teploty (`hledejTopeni`). Elektroměr v boudě (klimatizace + Tesla) se zapisuje tady, jde tu
+  řekne kolik kW a od jaké teploty (`hledejTopeni`). Elektroměr v boudě (klimatizace + Tesla) se zapisuje tady (i vyfocením), jde tu
   změřit i průtok pistole a výkon podlahovky (průtokoměry na rozdělovači × rozdíl teplot, `vykonTopeni`).
   **🔥💧 Utíká teplá voda?** (`bilanceTeple`, Michal 15. 12.: „voda se nám ztrácí a mám podezření na tu teplou“): každý m³
   uniklé teplé vody odnese i teplo, proto se teplo navíc přepočítá na m³ teplé vody a porovná s vodou navíc – pozná, jestli

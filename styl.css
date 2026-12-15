@@ -2066,3 +2066,19 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .mesice-pole { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 8px; }
 .radek.vypnuto { opacity: .55; }
 @media (min-width: 700px) { .dlazdice-cisla { grid-template-columns: repeat(4, 1fr); } }
+
+/* 📷 Foto měřidla: fotka s rámečkem přes číslice (Michal 15. 12.) */
+.mer { margin: 0 0 12px; }
+.mer .napoveda { margin: 6px 0 0; }
+.mer-scena { --pomer: 1; position: relative; width: min(100%, calc(58vh * var(--pomer))); aspect-ratio: var(--pomer); margin: 10px auto 0; border-radius: 12px; overflow: hidden; background: #111; touch-action: pan-y; }
+.mer-platno { display: block; width: 100%; height: 100%; }
+.mer-ram { position: absolute; box-sizing: border-box; border: 2.5px solid #facc15; border-radius: 6px; box-shadow: 0 0 0 2000px rgba(0, 0, 0, .38); touch-action: none; cursor: move; }
+.mer-uchyt { position: absolute; width: 34px; height: 34px; touch-action: none; }
+.mer-uchyt::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: #facc15; border: 2px solid #1b2027; }
+.mer-uchyt.lh { left: -18px; top: -18px; cursor: nwse-resize; }
+.mer-uchyt.pd { right: -18px; bottom: -18px; cursor: nwse-resize; }
+.mer-pod { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 0; font-size: .88rem; }
+.mer-vyrez { display: block; width: 100%; max-height: 92px; object-fit: contain; margin: 8px 0 0; border-radius: 10px; background: #111; }
+.mer-stav { margin: 10px 0 0; padding: 9px 12px; border-radius: 11px; background: var(--bg); font-size: .95rem; }
+.mer-stav.ok { background: var(--zelena-bg); color: #14532d; }
+.mer-stav.pozor { background: var(--oranzova-bg); color: #7c3a06; }

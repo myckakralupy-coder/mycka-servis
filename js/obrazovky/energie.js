@@ -8,7 +8,8 @@
 // 📈 Rozbor (jen správce, Michal 12. 12.): vývoj spotřeby a cen za jednotku spolu s provozem (motohodiny, auta z kamer,
 // tržby) a nestandardní výkyvy, ať jde odhalit únik. Výkyvy hlásí i databáze hlídači (db/043) – oznámení do telefonu.
 import { h, panel, potvrd, toast, prazdne, nahrad, vyber } from '../ui.js';
-import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
+import { hlavicka, obrazovka, pruhUkazky, nahledFotek } from './spolecne.js';
+import { fotoMeridla } from './foto_meridla.js';
 import { zimaPodlePocasi } from '../zima.js';
 import {
   radaVodomeru, kontrolaVodomeru, neobvyklyVodomer, vodaPoMesicich, rozborVyuctovani, nazevMesice, formatKc, formatDatum, formatCas,
@@ -73,6 +74,7 @@ export function formularVodomeru(ctx, odecty, { kompaktni = false } = {}) {
   const datum = h('input', { class: 'vstup', type: 'date', value: ctx.dnes, max: ctx.dnes, 'aria-label': 'Den odečtu' });
   const poznamka = h('input', { class: 'vstup', placeholder: 'Poznámka (nepovinné)', maxlength: '300', 'aria-label': 'Poznámka' });
   const zprava = h('div', { class: 'napoveda', 'aria-live': 'polite' });
+  const foto = fotoMeridla(ctx, { druh: 'voda', vstup: stav, rada, den: () => (kompaktni ? ctx.dnes : datum.value) || ctx.dnes, poDatu: kompaktni ? null : (d) => { datum.value = d; } });
   const tl = h('button', { class: 'tl plne velke', type: 'button' }, '💧 Zapsat stav');
   tl.onclick = async () => {
     const hodnota = cisloZPole(stav.value);
@@ -86,7 +88,8 @@ export function formularVodomeru(ctx, odecty, { kompaktni = false } = {}) {
       && !await potvrd('Přepsat odečet?', `Na ${formatDatum(den, true)} už je zapsaný stav – nahradit ho?`, { ano: 'Přepsat' })) return;
     tl.disabled = true;
     try {
-      const v = await ctx.data.ulozVodomer({ datum: den, stav: hodnota, poznamka: kompaktni ? null : poznamka.value.trim() || null });
+      const fotky = await foto.nahraj();
+      const v = await ctx.data.ulozVodomer({ datum: den, stav: hodnota, poznamka: kompaktni ? null : poznamka.value.trim() || null, fotky });
       toast(v?.vFronte ? 'Zapsáno – odešle se, až bude signál.' : 'Stav vodoměru zapsán 💧');
       ctx.obnov();
     } catch (e) { tl.disabled = false; ctx.chyba(e); }
@@ -99,6 +102,7 @@ export function formularVodomeru(ctx, odecty, { kompaktni = false } = {}) {
       h('h2', null, '💧 Zapiš stav vodoměru'),
       h('p', { class: 'popis' }, odPosledniho ? `${odPosledniho}. ` : '', 'Každý den ráno – appka z toho pozná, jestli někde neteče voda.'),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, stitek), stav),
+      foto.uzel,
       zprava,
       tl);
   }
@@ -106,6 +110,7 @@ export function formularVodomeru(ctx, odecty, { kompaktni = false } = {}) {
     h('h2', null, '💧 Stav vodoměru'),
     odPosledniho ? h('p', { class: 'popis', style: { marginTop: 0 } }, odPosledniho) : null,
     h('div', { class: 'pole' }, h('div', { class: 'label' }, stitek), stav),
+    foto.uzel,
     h('div', { class: 'dve-pole' }, h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Den'), datum), h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Poznámka'), poznamka)),
     zprava,
     tl,
@@ -137,7 +142,7 @@ async function obrazovkaVody(ctx, vodomer) {
           o.spotreba != null ? `+${cz(o.spotreba, 2)} m³ za ${o.dni} ${o.dni === 1 ? 'den' : o.dni < 5 ? 'dny' : 'dní'}` : 'první odečet',
           o.zaDen != null && o.dni > 1 ? `${cz(o.zaDen, 1)} m³/den` : null,
           o.zapsal ? ctx.jmeno(o.zapsal) : o.notion_id ? 'z Notionu' : null,
-          o.vFronte ? 'čeká na signál' : null, o.poznamka].filter(Boolean).join(' · '))),
+          o.vFronte ? 'čeká na signál' : null, o.fotky?.length ? '📷 foto' : null, o.poznamka].filter(Boolean).join(' · '))),
     ];
     return ctx.spravce
       ? h('li', null, h('button', { class: 'radek radek-tl', type: 'button', onclick: () => detailOdectu(ctx, o) }, ...obsahRadku))
@@ -147,7 +152,7 @@ async function obrazovkaVody(ctx, vodomer) {
   return h('div', null,
     pise ? formularVodomeru(ctx, vodomer) : null,
     kartaNejasnosti(bilance),
-    kartaTestuUniku(ctx, bilance, { pise, zima: zima?.zima }),
+    kartaTestuUniku(ctx, bilance, { pise, zima: zima?.zima, rada }),
     kartaBilance(ctx, bilance),
     mesice.length ? h('section', { class: 'karta' },
       h('h2', null, '📅 Spotřeba po měsících'),
@@ -187,7 +192,7 @@ const VERDIKT = {
 };
 
 /** 🔍 Test úniku: stav na začátku a na konci, mezitím nic nejede → kolik teče za hodinu. Kroky = zavírat části rozvodu. */
-function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
+function kartaTestuUniku(ctx, bilance, { pise = true, zima = false, rada = [] } = {}) {
   const testy = bilance.testy;
   const bezi = testy.find((t) => t.verdikt === 'bezi') || null;
   const hotove = testy.filter((t) => t.verdikt !== 'bezi').slice(0, 10);
@@ -211,6 +216,7 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
 
   const stav = h('input', { class: 'vstup velky', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': 'Stav vodoměru v m³ i s litry' });
   const poznamka = h('input', { class: 'vstup', maxlength: '300', 'aria-label': 'Co je zavřené nebo vypnuté' });
+  const foto = pise ? fotoMeridla(ctx, { druh: 'voda', vstup: stav, vcetneDne: true, rada: bezi ? [...rada, { datum: ctx.dnes, stav: Number(bezi.stav_zacatek) }] : rada }) : null;
   const zprava = h('div', { class: 'napoveda', 'aria-live': 'polite' });
   const chybaText = (t) => nahrad(zprava, h('span', { class: 'chyba-text' }, t));
 
@@ -266,7 +272,7 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
       kamery,
       h('p', { class: 'napoveda' }, 'Aspoň 15 minut nic nepouštěj (mytí, hadice, WC). Pak zapiš stav i s červenými čísly.'),
       pise ? [
-        h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Stav teď (m³ i s litry)'), stav),
+        h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Stav teď (m³ i s litry)'), stav), foto.uzel,
         h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Během testu'), myl.uzel),
         h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Co bylo zavřené / vypnuté'), poznamka),
         zprava, tl, zrusit] : null,
@@ -303,7 +309,7 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
     h('p', { class: 'napoveda' }, '🔥 Podezření na teplou vodu: první test nech všechno otevřené, u druhého zavři odbočku studené do kotelny. Když průtok přestane, utíká teplá (i trubka v zemi).'),
     zima ? h('p', { class: 'pruh-varovani' }, '❄️ Mrzne – jestli běží zimní provoz (proplachování proti zamrznutí), teče voda i bez mytí. Na test ho vypni, nebo to poznamenej.') : null,
     pise ? [
-      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Stav teď (m³ i s litry)'), stav),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Stav teď (m³ i s litry)'), stav), foto.uzel,
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Co je zavřené / vypnuté'), zavrene.uzel, poznamka),
       zprava, h('div', { class: 'tlacitka' }, tl, dalsiKrok)] : null,
     historie);
@@ -393,6 +399,7 @@ async function detailOdectu(ctx, o) {
     podtitulek: `${formatDatum(o.datum, true)}${o.zapsal ? ` · zapsal ${ctx.jmeno(o.zapsal)} ${formatDatum(dnesISO(new Date(o.zapsano)))} ${formatCas(o.zapsano)}` : ''}`,
     obsah: (zavrit) => h('div', null,
       o.poznamka ? h('p', { class: 'poznamka-dilu' }, o.poznamka) : null,
+      o.fotky?.length ? nahledFotek(ctx, o.fotky, 'Fotka vodoměru') : null,
       h('p', { class: 'napoveda' }, 'Opravit stav: zapiš ho znovu na stejný den.'),
       h('button', { class: 'tl svetle plne', style: { color: 'var(--cervena)' }, onclick: () => zavrit('smazat') }, 'Smazat odečet')),
   });

@@ -5,6 +5,8 @@ import { formatKc, formatDatum, formatCas, dnesISO, nazevMesice, pridejDny, rada
 import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni, vykonTopeni, ztrataTrubky, bilanceTeple, chybeloTepla, hledejMrazoveTeplo } from '../spotreba.js';
 import { sloupce, cary, legenda, zkratka, BARVY, SEDA } from '../grafy.js';
 import { kartaNalezu } from './naklady.js';
+import { fotoMeridla } from './foto_meridla.js';
+import { nahledFotek } from './spolecne.js';
 
 const cz = (x, des = 2) => (x == null || !Number.isFinite(x) ? '–' : new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: des }).format(x));
 const procent = (x) => (x == null ? '' : `${x >= 0 ? '+' : '−'}${cz(Math.abs(x) * 100, 0)} %`);
@@ -183,16 +185,18 @@ function kartaBoudy(ctx, n) {
     const pred = rada.filter((o) => o.datum < datum.value).pop();
     const po = rada.find((o) => o.datum > datum.value);
     if ((pred && v < pred.stav) || (po && v > po.stav)) { toast('Stav nesedí s ostatními odečty, zkontroluj číslo.', 'chyba'); return; }
-    try { await ctx.data.ulozBoudu({ datum: datum.value || ctx.dnes, stav: v }); toast('Zapsáno ⚡'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
+    try { await ctx.data.ulozBoudu({ datum: datum.value || ctx.dnes, stav: v, fotky: await foto.nahraj() }); toast('Zapsáno ⚡'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
   };
+  const foto = fotoMeridla(ctx, { druh: 'bouda', vstup: stav, rada, den: () => datum.value || ctx.dnes, poDatu: (d) => { datum.value = d; } });
   const b = n.v.meridla.bouda[0];
   return h('section', { class: 'karta' },
     h('h2', null, '🏠 Elektroměr v boudě'),
     h('p', { class: 'popis' }, 'Topení v boudě a nabíjení auta. Když ho zapíšeš vždycky kolem prvního v měsíci, odečte se od faktury a uvidíš, co bere samotná myčka.'),
     b?.model ? h('p', { class: 'popis' }, 'Bouda s autem bere ', h('b', null, `${cz(b.zaDen, 1)} kWh denně`), `, model počítá ${cz(b.model / b.dni, 1)}. ${Math.abs(b.podil) < 0.25 ? 'To sedí, elektřina navíc tedy není tady.' : b.podil > 0 ? 'To je víc, podívej se na topení a nabíjení.' : 'To je míň, uprav topení nebo nabíjení v Proměnných.'}`) : null,
     h('div', { class: 'dve-pole' }, pole('Stav (kWh)', stav), pole('Den', datum)),
+    foto.uzel,
     h('button', { class: 'tl plne', type: 'button', onclick: ulozit }, '⚡ Zapsat stav'),
-    rada.length ? h('ul', { class: 'pohyby' }, [...rada].reverse().slice(0, 8).map((o) => h('li', null, h('span', null, `${formatDatum(o.datum, true)} · ${cz(o.stav, 1)} kWh`), h('b', null, o.spotreba != null ? `+${cz(o.spotreba, 0)} kWh, ${cz(o.zaDen, 1)} kWh denně` : 'první odečet')))) : null);
+    rada.length ? h('ul', { class: 'pohyby' }, [...rada].reverse().slice(0, 8).map((o) => h('li', null, h('span', null, `${formatDatum(o.datum, true)} · ${cz(o.stav, 1)} kWh`, o.fotky?.length ? [' ', h('button', { class: 'odkaz-tl', type: 'button', onclick: () => panel({ titulek: `${cz(o.stav, 2)} kWh`, podtitulek: formatDatum(o.datum, true), obsah: () => nahledFotek(ctx, o.fotky, 'Fotka elektroměru') }) }, '📷 foto')] : null), h('b', null, o.spotreba != null ? `+${cz(o.spotreba, 0)} kWh, ${cz(o.zaDen, 1)} kWh denně` : 'první odečet')))) : null);
 }
 
 /** 🧪 Změř průtok: kolik litrů proteklo vodoměrem za minuty jednoho programu → rovnou do proměnné. */

@@ -922,10 +922,11 @@ function supabaseData({ url, klic }) {
   d.ulozZarizeni = (z) => zapis('ulozZarizeni', { ...z, id: z.id || uuid() });
   d.smazZarizeni = (id) => zapis('smazZarizeni', { id });
   d.vodomer = () => cti('vodomer', () => sb.select('meridlo_odecet', 'select=*&meridlo=eq.voda&order=datum.desc&limit=1000'));
-  d.ulozVodomer = async ({ datum, stav, poznamka = null }) => {
+  // fotky = cesty z nahrajFotky (js/obrazovky/foto_meridla.js); bez nové fotky zůstane ta, co u odečtu už je
+  d.ulozVodomer = async ({ datum, stav, poznamka = null, fotky = [] }) => {
     const chybaStavu = kontrolaVodomeru(await d.vodomer().catch(() => []), datum, stav);
     if (chybaStavu) throw new ChybaApi(chybaStavu, 400);
-    return zapis('ulozVodomer', { meridlo: 'voda', datum, stav: Number(stav), poznamka: poznamka || null });
+    return zapis('ulozVodomer', { meridlo: 'voda', datum, stav: Number(stav), poznamka: poznamka || null, ...(fotky.length ? { fotky } : {}) });
   };
   d.smazVodomer = (id) => zapis('smazVodomer', { id });
   // Test úniku (db/044): čas začátku a konce zapíše telefon (jde to i bez signálu)
@@ -952,7 +953,7 @@ function supabaseData({ url, klic }) {
     const t = (tabulka, dotaz) => sb.select(tabulka, dotaz);
     const [vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalezy, trhStav, osoby, sazby, dochazka] = await Promise.all([
       t('vyuctovani', `select=*&obdobi=gte.${od}&order=obdobi`), t('odecet', `select=misto_id,datum,mth&datum=gte.${od}&order=datum.desc&limit=1000`),
-      t('meridlo_odecet', 'select=datum,stav&meridlo=eq.voda&order=datum.desc&limit=1000'), t('meridlo_odecet', 'select=id,datum,stav,poznamka,zapsal&meridlo=eq.bouda&order=datum.desc&limit=1000'),
+      t('meridlo_odecet', 'select=datum,stav&meridlo=eq.voda&order=datum.desc&limit=1000'), t('meridlo_odecet', 'select=id,datum,stav,poznamka,zapsal,fotky&meridlo=eq.bouda&order=datum.desc&limit=1000'),
       t('trzba', 'select=rok,mesic,vstup'), t('trh_den', `select=den,spot_kc,kurz,teploty&den=gte.${od}&order=den.desc&limit=1000`), t('trh_cena', 'select=*&order=klic,plati_od'), t('spotreba', 'select=*&order=poradi,nazev'),
       t('zaznam', 'select=nazev,datum&nazev=ilike.*zimn*provoz*'), t('faktura', `select=${FAKTURA}&order=vystaveno.desc.nullslast&limit=1000`), t('dodavatel', 'select=*&order=nazev'),
       t('ucet_pohyb', `select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${od}&order=datum.desc&limit=1000`), t('platba_zarazeni', 'select=*'),
@@ -979,7 +980,7 @@ function supabaseData({ url, klic }) {
   d.smazNalez = (klic) => sb.delete('nalez', `klic=eq.${encodeURIComponent(klic)}`);
   d.trhTed = () => sb.rpc('trh_ted', {});
   // Elektroměr v boudě (topení a nabíjení auta) – stejná tabulka jako vodoměr
-  d.ulozBoudu = ({ datum, stav, poznamka = null }) => sb.insert('meridlo_odecet', { meridlo: 'bouda', datum, stav: Number(stav), poznamka }, { upsert: true, naKonfliktu: 'meridlo,datum' });
+  d.ulozBoudu = ({ datum, stav, poznamka = null, fotky = [] }) => sb.insert('meridlo_odecet', { meridlo: 'bouda', datum, stav: Number(stav), poznamka, ...(fotky.length ? { fotky } : {}) }, { upsert: true, naKonfliktu: 'meridlo,datum' });
   d.smazBoudu = (id) => sb.delete('meridlo_odecet', `id=eq.${id}`);
   d.nakup = () => cti('nakup', () => sb.select('nakup',
     `select=*&or=(stav.neq.doruceno,doruceno.gte.${pridejDny(dnesISO(), -60)})&order=zalozeno.desc&limit=300`));
@@ -2375,12 +2376,12 @@ function ukazkaData(config) {
   d.ulozZarizeni = async (z) => { jenSpravce(); return upsert('zarizeni', { okruh: 'ostatni', mista: [], fotky: [], overit: false, aktivni: true, poradi: 0, ...z }); };
   d.smazZarizeni = async (id) => { jenSpravce(); const z = st.zarizeni.find((x) => x.id === id); if (z) z.aktivni = false; ulozit(); };
   d.vodomer = async () => (d.ja?.role === 'brigada' ? [] : [...st.vodomer].sort((a, b) => (a.datum < b.datum ? 1 : -1)));
-  d.ulozVodomer = async ({ datum, stav, poznamka = null }) => {
+  d.ulozVodomer = async ({ datum, stav, poznamka = null, fotky = [] }) => {
     jeClen();
     const chybaStavu = kontrolaVodomeru(st.vodomer, datum, stav);
     if (chybaStavu) chyba(chybaStavu);
     const stary = st.vodomer.find((o) => o.datum === datum);
-    const novy = { ...(stary || { id: uuid(), meridlo: 'voda' }), datum, stav: Number(stav), poznamka: poznamka || null, zapsal: kdo(), zapsano: ted() };
+    const novy = { ...(stary || { id: uuid(), meridlo: 'voda' }), datum, stav: Number(stav), poznamka: poznamka || null, zapsal: kdo(), zapsano: ted(), ...(fotky.length ? { fotky } : {}) };
     st.vodomer = [...st.vodomer.filter((o) => o !== stary), novy];
     ulozit();
     return [novy];
