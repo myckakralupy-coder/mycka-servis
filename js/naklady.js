@@ -160,35 +160,37 @@ const stejnyNazev = (s) => String(s || '').toLowerCase().normalize('NFD').replac
  */
 export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
   const v = [];
+  // kdy = den, podle kterého se pozná, jestli je nález čerstvý (nezaplacená faktura je aktuální pořád, i když je za září)
   const pridej = (klic, uroven, ikona, nazev, text, obdobi, dalsi = {}) => v.push({ klic, skupina: 'faktury', uroven, ikona, nazev, text, obdobi: obdobi || `${dnes.slice(0, 7)}-01`, kc: null, ...dalsi });
+  const placeno = (f) => f.platba.platby.map((p) => p.datum).sort().pop() || null;
   const od = pridejDny(dnes, -dni);
   const { faktury, bezFaktury, dodavatele } = rozbor;
   for (const f of faktury) {
     const popis = `${f.jmeno}, faktura ${f.cislo || 'bez čísla'}`;
     const cerstva = (f.vystaveno || f.prijato?.slice(0, 10) || '') >= od;
-    if (f.stav === 'kontrola') pridej(`kontrola:${f.id}`, 'oranzova', '🧐', `Zkontroluj fakturu: ${f.jmeno}`, `${[...(f.chyby || [])].join(', ') || 'Nešla přečíst celá'}. Doplň, co chybí, a potvrď ji.`, f.obdobi, { fakturaId: f.id });
+    if (f.stav === 'kontrola') pridej(`kontrola:${f.id}`, 'oranzova', '🧐', `Zkontroluj fakturu: ${f.jmeno}`, `${[...(f.chyby || [])].join(', ') || 'Nešla přečíst celá'}. Doplň, co chybí, a potvrď ji.`, f.obdobi, { kdy: dnes, fakturaId: f.id });
     if (f.stav === 'vyrazeno') continue;
     if (f.platba.stav === 'po_splatnosti') {
-      pridej(`splatnost:${f.id}`, f.platba.dni < -3 ? 'cervena' : 'oranzova', '⏰', `${popis}: ${f.platba.text}`, `${formatKc(castkaPlatby(f))}, splatná ${formatDatum(f.splatnost || f.vystaveno, true)}. Platba na účtu není – jestli je zaplacená jinak, označ to u faktury.`, f.obdobi, { kc: castkaPlatby(f), fakturaId: f.id });
+      pridej(`splatnost:${f.id}`, f.platba.dni < -3 ? 'cervena' : 'oranzova', '⏰', `${popis}: ${f.platba.text}`, `${formatKc(castkaPlatby(f))}, splatná ${formatDatum(f.splatnost || f.vystaveno, true)}. Platba na účtu není – jestli je zaplacená jinak, označ to u faktury.`, f.obdobi, { kdy: dnes, kc: castkaPlatby(f), fakturaId: f.id });
     }
-    if (f.platba.stav === 'dvakrat' && f.platba.platby.some((p) => p.datum >= od)) pridej(`dvakrat:${f.id}`, 'cervena', '💸', `${popis}: zaplaceno dvakrát`, `${f.platba.text}. Navíc odešlo ${formatKc(f.platba.navicKc)} – požádej o vrácení.`, f.obdobi, { kc: f.platba.navicKc, fakturaId: f.id });
+    if (f.platba.stav === 'dvakrat' && f.platba.platby.some((p) => p.datum >= od)) pridej(`dvakrat:${f.id}`, 'cervena', '💸', `${popis}: zaplaceno dvakrát`, `${f.platba.text}. Navíc odešlo ${formatKc(f.platba.navicKc)} – požádej o vrácení.`, f.obdobi, { kdy: placeno(f), kc: f.platba.navicKc, fakturaId: f.id });
     const jinam = f.platba.platby.find((p) => p.datum >= od && p.protiucet && f.ucet && p.protiucet !== f.ucet && !(dodavatele.get(f.dodavatel)?.ucty || []).includes(p.protiucet));
-    if (jinam) pridej(`jinam:${f.id}`, 'oranzova', '🏦', `${popis}: peníze šly na jiný účet`, `${formatDatum(jinam.datum, true)} odešlo ${formatKc(-Number(jinam.castka))} na ${jinam.protiucet}, na faktuře je ${f.ucet}.`, f.obdobi, { fakturaId: f.id });
-    if (f.platba.stav === 'jinak' && f.platba.platby.some((p) => p.datum >= od)) pridej(`castka:${f.id}`, 'oranzova', '💸', `${popis}: jiná částka`, `${f.platba.text}.`, f.obdobi, { kc: f.platba.navicKc, fakturaId: f.id });
-    if (cerstva && f.upozorneni?.length && !['vydana', 'jine'].includes(f.druh)) pridej(`udaj:${f.id}`, 'info', 'ℹ️', popis, f.upozorneni.join(' '), f.obdobi, { fakturaId: f.id });
+    if (jinam) pridej(`jinam:${f.id}`, 'oranzova', '🏦', `${popis}: peníze šly na jiný účet`, `${formatDatum(jinam.datum, true)} odešlo ${formatKc(-Number(jinam.castka))} na ${jinam.protiucet}, na faktuře je ${f.ucet}.`, f.obdobi, { kdy: jinam.datum, fakturaId: f.id });
+    if (f.platba.stav === 'jinak' && f.platba.platby.some((p) => p.datum >= od)) pridej(`castka:${f.id}`, 'oranzova', '💸', `${popis}: jiná částka`, `${f.platba.text}.`, f.obdobi, { kdy: placeno(f), kc: f.platba.navicKc, fakturaId: f.id });
+    if (cerstva && f.upozorneni?.length && !['vydana', 'jine'].includes(f.druh)) pridej(`udaj:${f.id}`, 'info', 'ℹ️', popis, f.upozorneni.join(' '), f.obdobi, { kdy: f.vystaveno, fakturaId: f.id });
     if (!cerstva || f.druh !== 'faktura') continue;
 
     const starsi = faktury.filter((x) => x.id !== f.id && x.dodavatel && x.dodavatel === f.dodavatel && x.druh === 'faktura' && x.kat === f.kat && x.naklad && (x.vystaveno || '') < (f.vystaveno || ''));
     const dvoj = starsi.find((x) => x.cislo !== f.cislo && blizko(x.celkem_kc, f.celkem_kc, 0.01) && x.obdobi === f.obdobi && rozdilDni(x.vystaveno, f.vystaveno) <= 20 && Number(f.celkem_kc) > 300);
-    if (dvoj) pridej(`stejna:${f.id}`, 'oranzova', '👯', `${f.jmeno}: dvě stejné faktury za ${nazevMesice(f.obdobi)}`, `Čísla ${dvoj.cislo} a ${f.cislo}, obě ${formatKc(f.celkem_kc)}. Není to jedna věc dvakrát?`, f.obdobi, { kc: Number(f.zaklad_kc), fakturaId: f.id });
+    if (dvoj) pridej(`stejna:${f.id}`, 'oranzova', '👯', `${f.jmeno}: dvě stejné faktury za ${nazevMesice(f.obdobi)}`, `Čísla ${dvoj.cislo} a ${f.cislo}, obě ${formatKc(f.celkem_kc)}. Není to jedna věc dvakrát?`, f.obdobi, { kc: Number(f.zaklad_kc), kdy: f.vystaveno, fakturaId: f.id });
     // Jiný účet než na dřívějších fakturách = nejčastější podvod s fakturami
     const ucty = [...new Set(starsi.map((x) => x.ucet).filter(Boolean))];
     if (f.ucet && ucty.length && !ucty.includes(f.ucet)) pridej(`ucet:${f.id}`, 'cervena', '🏦', `${f.jmeno}: jiný účet než dřív`, f.platba.platby.length || f.zaplaceno
       ? `Faktura ${f.cislo} se platila na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Ověř u dodavatele po telefonu, že účet opravdu změnil a peníze dostal.`
-      : `Faktura ${f.cislo} chce platbu na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Než zaplatíš, ověř to u dodavatele po telefonu.`, f.obdobi, { kc: castkaPlatby(f), fakturaId: f.id });
+      : `Faktura ${f.cislo} chce platbu na ${f.ucet}, dřív to bylo ${ucty[ucty.length - 1]}. Než zaplatíš, ověř to u dodavatele po telefonu.`, f.obdobi, { kc: castkaPlatby(f), kdy: f.vystaveno, fakturaId: f.id });
     const obvykle = starsi.length >= 3 ? median(starsi.slice(-12).map((x) => Number(x.zaklad_kc))) : null;
     if (f.kat !== 'energie' && obvykle && Number(f.zaklad_kc) > obvykle * (1 + limit / 100) && Number(f.zaklad_kc) - obvykle > 1000) {
-      pridej(`vyssi:${f.id}`, 'oranzova', '📈', `${f.jmeno}: faktura o ${cs((Number(f.zaklad_kc) / obvykle - 1) * 100)} % vyšší než obvykle`, `${formatKc(f.zaklad_kc)} bez DPH, obvykle kolem ${formatKc(obvykle)}.`, f.obdobi, { kc: Number(f.zaklad_kc) - obvykle, fakturaId: f.id });
+      pridej(`vyssi:${f.id}`, 'oranzova', '📈', `${f.jmeno}: faktura o ${cs((Number(f.zaklad_kc) / obvykle - 1) * 100)} % vyšší než obvykle`, `${formatKc(f.zaklad_kc)} bez DPH, obvykle kolem ${formatKc(obvykle)}.`, f.obdobi, { kc: Number(f.zaklad_kc) - obvykle, kdy: f.vystaveno, fakturaId: f.id });
     }
     // Stejná položka dražší než minule (cena za kus)
     for (const p of f.polozky || []) {
@@ -197,7 +199,7 @@ export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
         .map((x) => ({ x, q: (x.polozky || []).find((q) => q.cena_j && stejnyNazev(q.nazev) === stejnyNazev(p.nazev)) })).find((y) => y.q);
       const zmena = minule ? Number(p.cena_j) / Number(minule.q.cena_j) - 1 : 0;
       const kc = minule ? (Number(p.cena_j) - Number(minule.q.cena_j)) * Number(p.mnozstvi) * Number(f.kurz || 1) : 0;
-      if (zmena > 0.05 && kc > 50) pridej(`cena:${f.id}:${stejnyNazev(p.nazev).slice(0, 24)}`, zmena > 0.15 ? 'oranzova' : 'info', '🏷️', `${f.jmeno}: ${p.nazev.slice(0, 50)} zdražilo o ${cs(zmena * 100)} %`, `Z ${cs(minule.q.cena_j, 2)} na ${cs(p.cena_j, 2)} ${f.mena === 'CZK' ? 'Kč' : f.mena} za ${p.jednotka || 'kus'} (naposledy ${formatDatum(minule.x.vystaveno, true)}).`, f.obdobi, { kc, fakturaId: f.id });
+      if (zmena > 0.05 && kc > 50) pridej(`cena:${f.id}:${stejnyNazev(p.nazev).slice(0, 24)}`, zmena > 0.15 ? 'oranzova' : 'info', '🏷️', `${f.jmeno}: ${p.nazev.slice(0, 50)} zdražilo o ${cs(zmena * 100)} %`, `Z ${cs(minule.q.cena_j, 2)} na ${cs(p.cena_j, 2)} ${f.mena === 'CZK' ? 'Kč' : f.mena} za ${p.jednotka || 'kus'} (naposledy ${formatDatum(minule.x.vystaveno, true)}).`, f.obdobi, { kc, kdy: f.vystaveno, fakturaId: f.id });
     }
     if (!starsi.length && !faktury.some((x) => x.id !== f.id && x.dodavatel === f.dodavatel) && rozdilDni(f.vystaveno, dnes) <= 45) pridej(`novy:${f.dodavatel}`, 'info', '🆕', `Nový dodavatel: ${f.jmeno}`, `První faktura ${f.cislo || ''} na ${formatKc(f.celkem_kc)}${f.kat === 'nezarazeno' ? '. Zařaď ho do kategorie.' : '.'}`, f.obdobi, { fakturaId: f.id });
   }
@@ -217,6 +219,9 @@ export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
   }
   return seradNalezy(v);
 }
+
+/** Týká se nález posledních dvou až tří měsíců? Starší jsou v appce schované pod „Starší“ a do telefonu nechodí. */
+export const cerstvyNalez = (n, dnes) => rozdilDni(n.kdy || n.obdobi, dnes) <= 75;
 
 /** Regulované ceny a ceníky se mění k 1. lednu. Když po 20. lednu letošní chybí, srovnání by běželo s loňskými – řekne si o ně. */
 export function nalezyCeniku(ceny, dnes) {

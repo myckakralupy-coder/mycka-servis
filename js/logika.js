@@ -3652,6 +3652,21 @@ export function testUniku(t) {
 }
 
 /**
+ * Dva testy úniku po sobě: poprvé teklo, podruhé se zavřeným bojlerem skoro ne → utíká teplá voda (Michal 15. 12.: „mám
+ * podezření na tu teplou“). testy = hotové testy od nejnovějšího (výstup testUniku). Vrátí { co: 'tepla' | 'studena', lh, m3Mesic }, nebo null.
+ */
+export function zaverTestu(testy) {
+  const bojler = (t) => /bojler|tepl/i.test(t.poznamka || '');
+  const [b, ...starsi] = testy || [];
+  if (!b || !bojler(b) || !['tece', 'netece'].includes(b.verdikt)) return null;
+  const a = starsi.find((t) => t.verdikt === 'tece' && !bojler(t) && Math.abs(Date.parse(b.zacatek) - Date.parse(t.zacatek)) < 36 * 3600000);
+  if (!a) return null;
+  const co = b.verdikt === 'netece' || b.lh < a.lh * 0.3 ? 'tepla' : 'studena';
+  const lh = co === 'tepla' ? a.lh : b.lh;
+  return { co, lh, m3Mesic: (lh * 24 * 30) / 1000 };
+}
+
+/**
  * Model vody z intervalů [{ dni, m3, mth }]: voda za den = zaklad (voda mimo mytí, m³ za den) + naMth (m³ na motohodinu)
  * × motohodiny za den. Vážená regrese (váha = dny). spolehlive až s dost daty a různě rušnými dny; duvod: malo / stejne / nesedi.
  */

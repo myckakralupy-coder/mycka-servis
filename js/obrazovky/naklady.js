@@ -4,8 +4,8 @@
 // Všechny výpočty jsou v js/naklady.js a js/spotreba.js – stejné běží každé ráno ve funkci trh a hlásí do telefonu.
 import { h, toast, prazdne, nahrad } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
-import { formatKc, formatDatum, nazevMesice, median, pridejDny, rozdilDni } from '../logika.js';
-import { vyhodnotNaklady, KATEGORIE, kategorie } from '../naklady.js';
+import { formatKc, formatDatum, nazevMesice, median, pridejDny } from '../logika.js';
+import { vyhodnotNaklady, KATEGORIE, kategorie, cerstvyNalez } from '../naklady.js';
 import { sloupce, legenda, BARVY, SEDA } from '../grafy.js';
 import { archivFaktur, detailFaktury } from './naklady_faktury.js';
 import { prehledSpotreby, prehledTrhu, prehledPromennych } from './naklady_spotreba.js';
@@ -22,7 +22,7 @@ export async function obrazovkaNaklady(ctx, zalozka = null) {
   const vim = new Map(p.nalezy.map((n) => [n.klic, n]));
   const n = { p, v, nav, vim, nove: v.nalezy.filter((x) => !vim.has(x.klic)), otevri: (f) => detailFaktury(ctx, n, f) };
   const kontrola = v.rozbor.faktury.filter((f) => f.stav === 'kontrola').length;
-  const vaznych = n.nove.filter((x) => x.uroven !== 'info' && cerstvy(x, ctx.dnes)).length;
+  const vaznych = n.nove.filter((x) => x.uroven !== 'info' && cerstvyNalez(x, ctx.dnes)).length;
   const pocty = { prehled: vaznych, faktury: kontrola };
   const obsah = tab === 'faktury' ? archivFaktur(ctx, n) : tab === 'spotreba' ? prehledSpotreby(ctx, n) : tab === 'trh' ? prehledTrhu(ctx, n) : tab === 'promenne' ? prehledPromennych(ctx, n) : prehled(ctx, n);
   return h('div', { class: 'naklady' },
@@ -33,9 +33,6 @@ export async function obrazovkaNaklady(ctx, zalozka = null) {
       obsah));
 }
 
-/** Týká se nález posledních dvou až tří měsíců? Starší jsou schované pod „Starší“. */
-const cerstvy = (x, dnes) => rozdilDni(x.obdobi, dnes) <= 75;
-
 // =====================================================================
 // ⚠️ Podezřelosti
 // =====================================================================
@@ -43,9 +40,10 @@ const cerstvy = (x, dnes) => rozdilDni(x.obdobi, dnes) <= 75;
 export function kartaNalezu(ctx, n, { jen = null, nadpis = '⚠️ Podezřelosti', zde = null } = {}) {
   const vybrane = n.v.nalezy.filter((x) => !jen || jen(x));
   const nove = vybrane.filter((x) => !n.vim.has(x.klic));
-  const ted = nove.filter((x) => cerstvy(x, ctx.dnes));
-  const [vazne, info] = [ted.filter((x) => x.uroven !== 'info'), ted.filter((x) => x.uroven === 'info')];
-  const starsi = nove.filter((x) => !cerstvy(x, ctx.dnes));
+  const ted = nove.filter((x) => cerstvyNalez(x, ctx.dnes));
+  // Nahoře to nejvážnější a nejdražší
+  const [vazne, info] = [ted.filter((x) => x.uroven !== 'info').sort((a, b) => (a.uroven !== b.uroven ? (a.uroven === 'cervena' ? -1 : 1) : (b.kc || 0) - (a.kc || 0))), ted.filter((x) => x.uroven === 'info')];
+  const starsi = nove.filter((x) => !cerstvyNalez(x, ctx.dnes));
   const vim = vybrane.filter((x) => n.vim.has(x.klic));
   const polozka = (x) => {
     const znam = n.vim.get(x.klic);

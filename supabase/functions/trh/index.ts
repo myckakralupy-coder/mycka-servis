@@ -10,7 +10,7 @@
 // POST JSON { od?: 'YYYY-MM-DD', bezHlaseni? } → { ok, dny, spot, kurz, teploty, nalezu, ohlaseno, chyby }
 
 import { dnesISO, pridejDny, rozdilDni } from '../../../js/logika.js';
-import { vyhodnotNaklady } from '../../../js/naklady.js';
+import { vyhodnotNaklady, cerstvyNalez } from '../../../js/naklady.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -166,7 +166,7 @@ async function vyhodnot(dnes: string) {   // databáze vydá nejvýš 1000 řád
 /** Nové podezřelosti posledních dvou měsíců do telefonu: do tří každá zvlášť, víc najednou v jednom souhrnu. */
 async function ohlas(nalezy: { klic: string; uroven: string; ikona: string; nazev: string; text: string; obdobi: string; kc: number | null }[], uz: string[], dnes: string) {
   const znam = new Set(uz);
-  const nove = nalezy.filter((n) => n.uroven !== 'info' && !znam.has(n.klic) && rozdilDni(n.obdobi, dnes) <= 75);
+  const nove = nalezy.filter((n) => n.uroven !== 'info' && !znam.has(n.klic) && cerstvyNalez(n, dnes));
   const posli = (klic: string, nazev: string, text: string) => rest('rpc/hlidac_ohlas', 'POST', { p_klic: klic.slice(0, 80), p_nazev: nazev.slice(0, 120), p_text: text.slice(0, 500), p_pauza: '20 hours' });
   if (nove.length && nove.length <= 3) for (const n of nove) await posli(`naklady:${n.klic}`, `${n.ikona} ${n.nazev}`, n.text);
   else if (nove.length) {

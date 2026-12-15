@@ -2,7 +2,7 @@
 // motohodin, počasí a štítků proti faktuře, ceny proti trhu a místo, kde se všechna čísla modelu mění a přidávají.
 import { h, panel, potvrd, toast, prazdne, nahrad, vyber } from '../ui.js';
 import { formatKc, formatDatum, formatCas, dnesISO, nazevMesice, pridejDny, radaVodomeru } from '../logika.js';
-import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni, vykonTopeni } from '../spotreba.js';
+import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni, vykonTopeni, bilanceTeple } from '../spotreba.js';
 import { sloupce, cary, legenda, zkratka, BARVY, SEDA } from '../grafy.js';
 import { kartaNalezu } from './naklady.js';
 
@@ -64,6 +64,7 @@ export function prehledSpotreby(ctx, n) {
       h('h2', null, '🔬 Kam to jde'),
       h('p', { class: 'popis' }, 'Barevně, kolik by myčka měla spotřebovat podle motohodin, počasí a štítků. Černá čárka je faktura. Ťukni na měsíc.'),
       volba.uzel, graf, leg, rozpad),
+    kartaTepleVody(n),
     topeni ? h('section', { class: 'karta' },
       h('h2', null, '🔌 Co vysvětluje elektřinu navíc'),
       h('p', { class: 'popis' }, `Rozdíly nejlíp sedí na topení kolem `, h('b', null, `${cz(topeni.kw, 1)} kW`), `, které běží, kdykoli je venku pod `, h('b', null, `${cz(topeni.prah, 0)} °C`), `. Vysvětlí ${cz(topeni.vysvetli * 100, 0)} % rozdílů za ${topeni.mesicu} měsíců.`),
@@ -98,6 +99,35 @@ function rozpadSpotreby(ctx, n, m, k) {
         x.faktura != null ? radekT(h('b', null, 'Faktura'), x.faktura, 'soucet') : null,
         x.rozdil != null ? radekT(h('b', null, x.rozdil >= 0 ? 'Navíc' : 'Míň'), x.rozdil, x.uroven || '', `${procent(x.podil)}${k === 'elektrina' ? ` · jako ${cz(m.prikonNavic, 1)} kW pořád` : ''}`) : null)),
     k === 'teplo' && x.faktura != null ? h('p', { class: 'napoveda' }, 'Teplo na faktuře je všechno dohromady: voda na mytí, podlahovka, která se hřeje z téže teplé vody přes výměník, i ztráty cestou.') : null);
+}
+
+/** 🔥💧 Utíká teplá voda, studená, nebo jen teplo? (Michal 15. 12.: „voda se nám ztrácí a mám podezření na tu teplou“) */
+const ZAVERY = { sedi: ['✅', 'voda i teplo odpovídají provozu'], tepla: ['🔴', 'sedí to na uniklou teplou vodu'], studena: ['🟠', 'navíc je studená voda'], teplo: ['🔴', 'teplo mizí bez vody'],
+  vse: ['📏', 'vody i tepla je víc ve stejném poměru jako při mytí, spíš delší odečtové období'], min: ['📏', 'vody i tepla je míň, spíš kratší odečtové období'], chladna: ['🧊', 'tepla je míň, asi tekla studenější voda'] };
+function kartaTepleVody(n) {
+  const rada = n.v.spotreba.slice(-12).map((m) => ({ m, b: bilanceTeple(m) })).filter((x) => x.b);
+  if (!rada.length) return null;
+  const { m, b } = rada[rada.length - 1];
+  const navic = (x, des) => `${x < 0 ? '−' : '+'}${cz(Math.abs(x), des)}`;
+  const kc = b.kc ? ` (asi ${formatKc(b.kc)} bez DPH)` : '';
+  const vodaText = b.voda > 1 ? `je navíc jen ${cz(b.voda, 0)} m³` : 'navíc není';
+  const text = b.zaver === 'teplo' ? `Navíc je ${cz(b.teplo, 1)} GJ tepla${kc}. Kdyby odteklo jako teplá voda, bylo by to ${cz(b.jakoVoda, 0)} m³, ale vody ${vodaText}. Teplo tedy mizí jinudy: podlahovka, výměník nebo potrubí.`
+    : b.zaver === 'tepla' ? `Navíc je ${cz(b.voda, 0)} m³ vody a ${cz(b.teplo, 1)} GJ tepla. Sedí to na ${cz(b.m3, 0)} m³ uniklé teplé vody${kc}.`
+      : b.zaver === 'studena' ? `Navíc je ${cz(b.voda, 0)} m³ vody${kc}, tepla ale ne. Když něco uniká, tak studená.`
+        : `${ZAVERY[b.zaver][1][0].toUpperCase()}${ZAVERY[b.zaver][1].slice(1)}.`;
+  return h('section', { class: 'karta' },
+    h('h2', null, '🔥💧 Utíká teplá voda?'),
+    h('p', { class: 'popis' }, h('b', null, `${nazevMesice(m.obdobi)}: `), text),
+    h('details', { class: 'jak-hlidam' }, h('summary', null, 'Po měsících'),
+      h('ul', { class: 'seznam' }, [...rada].reverse().map((x) => h('li', null, h('div', { class: 'nazev' }, `${ZAVERY[x.b.zaver][0]} ${nazevMesice(x.m.obdobi)}`),
+        h('div', { class: 'vedlejsi' }, `${ZAVERY[x.b.zaver][1]} · voda ${navic(x.b.voda, 0)} m³, teplo ${navic(x.b.teplo, 1)} GJ`))))),
+    h('details', { class: 'jak-hlidam' }, h('summary', null, 'Jak to zjistit jistě'),
+      h('ul', null,
+        h('li', null, 'Když nikdo nemyje, udělej ', h('a', { href: '#/energie' }, 'test úniku'), ' se vším otevřeným a pak znovu se zavřeným přívodem do bojleru. Když průtok přestane, utíká teplá voda.'),
+        h('li', null, 'Sáhni na odpad pojistného ventilu u bojleru. Když kape nebo je teplý, teče tudy.'),
+        h('li', null, 'Když podlahovka nemá topit, musí být trubky na rozdělovači studené a čerpadlo stát.'),
+        h('li', null, 'Opiš měřič tepla večer a ráno. V noci bez mytí nemá skoro přibývat.'))),
+    h('p', { class: 'napoveda' }, 'Uniklá teplá voda musí být vidět na obou fakturách, každý m³ odnese i teplo. Platí, když teče přes stejný vodoměr jako studená.'));
 }
 
 /** 🫧 Osmóza a teplá voda na den: kolik, jak dlouho se vyrábí, nejvytíženější den. */

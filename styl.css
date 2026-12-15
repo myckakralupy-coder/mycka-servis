@@ -1965,6 +1965,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .tabulka-vody tr.cervena td:first-child, .tabulka-vody tr.oranzova td:first-child { font-weight: 800; }
 .tabulka-vody .udalosti-radek td { text-align: left; white-space: normal; border-top: 0; padding-top: 0; font-size: .74rem; color: var(--text2); }
 .tabulka-vody .udalost { display: inline-block; margin-right: 10px; }
+.test-uniku .vyber { margin-bottom: 8px; }
 .test-uniku .test-bezi { font-size: 1rem; margin: 4px 0; }
 .test-kamery { margin: 4px 0 8px; }
 .test-kamery.pozor { color: var(--oranzova); font-weight: 700; }

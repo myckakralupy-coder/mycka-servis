@@ -10,7 +10,7 @@ import { stavFlotil, mesicZVs, splatnostFlotily } from '../js/logika.js';
 import { trendTeploty } from '../js/logika.js';
 import { INTERVALY_KONTROLY, textIntervalu, dalsiKontrola } from '../js/logika.js';
 import { stavyPlanu, zbyvaMthText, textOdkladu, prahyServisu } from '../js/logika.js';
-import { VODA, mthZmereno, autZaDny, udalostiVody, testUniku, modelVody, bilanceVody } from '../js/logika.js';
+import { VODA, mthZmereno, autZaDny, udalostiVody, testUniku, zaverTestu, modelVody, bilanceVody } from '../js/logika.js';
 import { vidiZapis, textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes } from '../js/logika.js';
 import { pripominkyPriPrichodu, pripominkyPriOdchodu, rozdelZapis, slozZapis } from '../js/logika.js';
 import { castiChatu } from '../js/logika.js';
@@ -1223,6 +1223,10 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('test úniku: kapka pod prahem', t('2026-12-12T21:00:00Z', '2026-12-12T22:00:00Z', 8000, 8000.002).verdikt, 'netece');
   over('test úniku: krátký', t('2026-12-12T21:00:00Z', '2026-12-12T21:05:00Z', 8000, 8000).verdikt, 'kratky');
   over('test úniku: někdo myl', t('2026-12-12T21:00:00Z', '2026-12-12T21:30:00Z', 8000, 8000.2, false).verdikt, 'neplatny');
+  const [otevrene, sBojlerem, teceDal] = [['21:00', '21:30', 8000, 8000.1, 'všechno otevřené'], ['21:35', '22:05', 8000.1, 8000.1, 'bojler (teplá voda)'], ['21:35', '22:05', 8000.1, 8000.19, 'bojler (teplá voda)']]
+    .map(([od, do_, a, z, poznamka]) => ({ ...t(`2026-12-12T${od}:00Z`, `2026-12-12T${do_}:00Z`, a, z), poznamka }));
+  over('dva testy: se zavřeným bojlerem přestalo téct = teplá voda', zaverTestu([sBojlerem, otevrene]), { co: 'tepla', lh: 200, m3Mesic: 144 });
+  over('teče i se zavřeným bojlerem = studená; jeden test nic neřekne', [zaverTestu([teceDal, otevrene])?.co, zaverTestu([otevrene]), zaverTestu([sBojlerem]), zaverTestu([])], ['studena', null, null, null]);
   over('test úniku: běží', testUniku({ id: 't', zacatek: '2026-12-12T21:00:00Z', stav_zacatek: 8000 }).verdikt, 'bezi');
   const sTestem = bilanceVody({ vodomer: cisty, odecty, dnes: '2026-11-22',
     testy: [{ id: 'a1', zacatek: '2026-11-21T21:00:00Z', konec: '2026-11-21T21:30:00Z', stav_zacatek: 8000, stav_konec: 8000.025, boxy_staly: true, poznamka: 'zavřená osmóza' }] });

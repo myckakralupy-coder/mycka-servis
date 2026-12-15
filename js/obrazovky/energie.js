@@ -13,7 +13,7 @@ import { zimaPodlePocasi } from '../zima.js';
 import {
   radaVodomeru, kontrolaVodomeru, neobvyklyVodomer, vodaPoMesicich, rozborVyuctovani, nazevMesice, formatKc, formatDatum, formatCas,
   dnesISO, pridejDny, prehledEnergii, vykyvyEnergii, intervalyVodomeru, trzbaPodlePocitadel, median,
-  bilanceVody, udalostiVody, testUniku, rozdilDni, VODA,
+  bilanceVody, udalostiVody, testUniku, zaverTestu, rozdilDni, VODA,
 } from '../logika.js';
 
 const cz = (x, des = 2) => (x == null ? '–' : new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: des }).format(x));
@@ -222,7 +222,12 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
         `${cz(t.minut, 0)} min`, `${cz(t.litru, 1)} l`, t.poznamka, t.ukoncil || t.zapsal ? ctx.jmeno(t.ukoncil || t.zapsal) : null, t.vFronte ? 'čeká na signál' : null,
       ].filter(Boolean).join(' · '))));
 
-  const historie = hotove.length ? h('div', null, h('h3', { class: 'podnadpis' }, 'Poslední testy'), h('ul', { class: 'seznam' }, hotove.map(vysledek))) : null;
+  const z = zaverTestu(hotove);
+  const historie = hotove.length ? h('div', null,
+    z ? h('p', { class: `pruh ${z.co === 'tepla' ? 'varovani' : 'info'}` }, z.co === 'tepla'
+      ? `🔥 Se zavřeným bojlerem průtok přestal: utíká teplá voda, ${cz(z.lh, 0)} l za hodinu, tedy asi ${cz(z.m3Mesic, 0)} m³ za měsíc. Zkontroluj pojistný ventil u bojleru, ventily boxů a trubky s teplou vodou.`
+      : `💧 Teče i se zavřeným bojlerem (${cz(z.lh, 0)} l za hodinu), teplá voda to není. Zavírej dál studenou: osmóza, změkčovač, zimní provoz, WC.`) : null,
+    h('h3', { class: 'podnadpis' }, 'Poslední testy'), h('ul', { class: 'seznam' }, hotove.map(vysledek))) : null;
 
   if (bezi) {
     const minuty = h('b');
@@ -282,6 +287,8 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
   };
   stav.placeholder = 'např. 1234,567';
   poznamka.placeholder = 'Co je zavřené / vypnuté (nepovinné)';
+  const zavrene = vyber([['všechno otevřené', 'Nic, všechno otevřené'], ['bojler (teplá voda)', 'Bojler (teplá)'], ['osmóza', 'Osmóza'], ['změkčovač', 'Změkčovač'], ['zimní provoz', 'Zimní provoz'], ['boxy', 'Boxy'], ['WC', 'WC']]);
+  zavrene.uzel.addEventListener('change', () => { poznamka.value = zavrene.hodnoty().join(', '); });
   const posledniTece = hotove[0]?.verdikt === 'tece' ? hotove[0] : null;
   const dalsiKrok = posledniTece && pise ? h('button', { class: 'tl svetle', type: 'button', onclick: () => {
     stav.value = String(posledniTece.stav_konec).replace('.', ',');
@@ -293,10 +300,11 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
     h('p', { class: 'popis' }, 'Když nikdo nemyje, nesmí se vodoměr ani pohnout. Zapiš stav i s červenými čísly (litry), aspoň 15 minut nic nepouštěj a zapiš ho znovu. ',
       'Když teče, zavírej postupně části rozvodu (osmóza, změkčovač, zimní provoz, boxy, WC, bojler) a měř znovu – kde průtok přestane, tam je únik.'),
     h('p', { class: 'napoveda' }, '👀 Rychlá kontrola: točí se na vodoměru hvězdička (trojúhelníček), i když nic nejede? Pak někde teče.'),
+    h('p', { class: 'napoveda' }, '🔥 Podezření na teplou vodu: první test nech všechno otevřené, u druhého zavři přívod do bojleru. Když průtok přestane, utíká teplá.'),
     zima ? h('p', { class: 'pruh-varovani' }, '❄️ Mrzne – jestli běží zimní provoz (proplachování proti zamrznutí), teče voda i bez mytí. Na test ho vypni, nebo to poznamenej.') : null,
     pise ? [
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Stav teď (m³ i s litry)'), stav),
-      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Co je zavřené / vypnuté'), poznamka),
+      h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Co je zavřené / vypnuté'), zavrene.uzel, poznamka),
       zprava, h('div', { class: 'tlacitka' }, tl, dalsiKrok)] : null,
     historie);
   return karta;
