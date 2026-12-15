@@ -84,7 +84,8 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   odkliknuté podezřelosti `nalez`; vše jen pro správce; elektroměr v boudě v `meridlo_odecet`; denní `trh_spust`
   přes pg_cron v 5:37 UTC s klíčem ve Vaultu),
   `050_ztraty_tepla.sql` (ztráty teplé vody v zimě zvlášť od podlahovky),
-  `051_podlahovka_mraz.sql` (podlahovka se v modelu počítá až s mrazem pod −2 °C)
+  `051_podlahovka_mraz.sql` (podlahovka se v modelu počítá až s mrazem pod −2 °C),
+  `052_trubka_z_kotelny.sql` (ztráty 100 m trubky z kotelny v zemi, klimatizace v boudě jen při směně)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -406,8 +407,10 @@ Více → Náklady, jen správce. Všechno počítá appka a dvě funkce bez AI,
   změřit i průtok pistole a výkon podlahovky (průtokoměry na rozdělovači × rozdíl teplot, `vykonTopeni`).
   **🔥💧 Utíká teplá voda?** (`bilanceTeple`, Michal 15. 12.: „voda se nám ztrácí a mám podezření na tu teplou“): každý m³
   uniklé teplé vody odnese i teplo, proto se teplo navíc přepočítá na m³ teplé vody a porovná s vodou navíc – pozná, jestli
-  mizí teplá voda, studená, jen teplo, nebo je delší odečtové období. Test úniku (Voda a energie) má kroky s ťuknutím a po
-  druhém kroku se zavřeným bojlerem řekne, jestli utíká teplá (`zaverTestu`).
+  mizí teplá voda, studená, jen teplo, nebo je delší odečtové období. Všechna voda jde přes vodoměr, teplá se ohřeje
+  v kotelně a vrací se 100 m trubkou v zemi. Teplo, které se drží mrazu, najde `hledejMrazoveTeplo` (kolik kW pod 0 °C).
+  Test úniku (Voda a energie) má kroky s ťuknutím a po druhém kroku se zavřenou odbočkou do kotelny řekne, jestli utíká
+  teplá (`zaverTestu`). Ztrátu trubky jde změřit ze dvou teplot (`ztrataTrubky`).
 - **📉 Trh** – co platíme proti burze, fixaci, distribuci, teplu z parovodu a vodě z řeky (`trh_cena` jde upravit).
 - **🎛️ Proměnné** – čísla modelu (`spotreba`): měnit, vypnout, přidat vlastní proměnnou nebo spotřebič. Místo čísla jde
   napsat vzorec z jiných proměnných (`prutok * vyuziti / 100`). Zdroj štítek / odhad / ceník / změřeno / doplň. Hodnotu

@@ -32,7 +32,7 @@ export const ZAKLADY = {
   hodina: { nazev: 'pořád, 24 hodin denně', hodiny: true },
   zima: { nazev: 'celou dobu, co je zapnutý zimní provoz', hodiny: true },
   mraz: { nazev: 'hodiny, kdy je venku pod zadanou teplotou', hodiny: true, prah: true },
-  stupne: { nazev: 'topení: čím větší zima pod zadanou teplotou, tím víc', prah: true },
+  stupne: { nazev: 'čím větší zima pod zadanou teplotou, tím víc', prah: true },
   tma: { nazev: 'hodiny tmy', popis: 'od západu do východu slunce', hodiny: true },
   den: { nazev: 'každý den' },
   auto: { nazev: 'každé auto z kamer' },
@@ -303,25 +303,53 @@ export function srovnaniSpotreby(mesice, { radky = [], odecty = [], vstupy = {},
   }
 }
 
+/** Kolikrát delší období faktura pokrývá než kalendářní měsíc: podle vody na mytí, odečty nebývají přesně k prvnímu. */
+export const delkaFaktury = (m) => (m.media.voda.podil == null ? 1 : Math.min(1.6, Math.max(0.7, 1 + m.media.voda.podil)));
+const soucin = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+/** Nejmenší čtverce y = a·x + b·z, a i b nezáporné. Vrátí { a, b, vysvetli } (podíl vysvětlených rozdílů 0–1). */
+function dvaVlivy(x, z, y) {
+  const [xx, zz, xz, xy, zy] = [soucin(x, x), soucin(z, z), soucin(x, z), soucin(x, y), soucin(z, y)];
+  const det = xx * zz - xz * xz;
+  let [a, b] = det > 1e-9 * xx * zz ? [(xy * zz - zy * xz) / det, (zy * xx - xy * xz) / det] : [0, zz ? zy / zz : 0];
+  if (a < 0) [a, b] = [0, zz ? zy / zz : 0];
+  if (b < 0) [a, b] = [xx ? xy / xx : 0, 0];
+  const prumer = y.reduce((s, v) => s + v, 0) / y.length;
+  const celkem = y.reduce((s, v) => s + (v - prumer) ** 2, 0);
+  const zbytek = y.reduce((s, v, i) => s + (v - a * x[i] - b * z[i]) ** 2, 0);
+  return { a, b, vysvetli: celkem ? 1 - zbytek / celkem : 0 };
+}
 /**
- * Co vysvětlí elektřinu navíc: hledá topení, které běží, kdykoli je venku pod nějakou teplotou (0–14 °C). Vrátí
- * { prah, kw, vysvetli (0–1) }, nebo null, když to na topení nevypadá. Potřebuje aspoň 5 měsíců.
+ * Co vysvětlí elektřinu navíc: topení, které běží, kdykoli je venku pod nějakou teplotou (0–14 °C), a k tomu něco, co jede
+ * pořád. Různě dlouhá období faktur se srovnají podle vody. Vrátí { prah, kw, stale (kW), vysvetli, mesicu }, nebo null,
+ * když to na topení nevypadá. Potřebuje aspoň 5 měsíců.
  */
 export function hledejTopeni(srovnani) {
-  const body = (srovnani || []).filter((m) => m.media.elektrina.rozdil != null && !vsechnoNaraz(m));
+  const body = (srovnani || []).filter((m) => m.media.elektrina.rozdil != null);
   if (body.length < 5) return null;
-  const celkem = body.reduce((a, m) => a + m.media.elektrina.rozdil ** 2, 0);
+  const y = body.map((m) => m.media.elektrina.faktura - delkaFaktury(m) * m.model.elektrina);
+  const porad = body.map((m) => delkaFaktury(m) * m.zaklady.hodina);
   let nej = null;
   for (let prah = 0; prah <= 14; prah += 1) {
-    const x = body.map((m) => m.zaklady.mraz(prah));
-    const xx = x.reduce((a, v) => a + v * v, 0);
-    if (!xx) continue;
-    const kw = Math.max(0, body.reduce((a, m, i) => a + x[i] * m.media.elektrina.rozdil, 0) / xx);
-    const zbytek = body.reduce((a, m, i) => a + (m.media.elektrina.rozdil - kw * x[i]) ** 2, 0);
-    const vysvetli = celkem ? 1 - zbytek / celkem : 0;
-    if (!nej || vysvetli > nej.vysvetli + 0.005) nej = { prah, kw, vysvetli };
+    const { a, b, vysvetli } = dvaVlivy(porad, body.map((m) => delkaFaktury(m) * m.zaklady.mraz(prah)), y);
+    if (b > 0 && (!nej || vysvetli > nej.vysvetli + 0.005)) nej = { prah, kw: b, stale: a, vysvetli };
   }
   return nej && nej.kw >= 0.5 && nej.vysvetli >= 0.7 ? { ...nej, mesicu: body.length } : null;
+}
+/**
+ * Totéž pro teplo: kolik kW by muselo něco brát, kdykoli je venku pod 0–5 °C, aby to sedělo na faktury. Podlahovka z modelu
+ * se přitom nepočítá, hledá se celá. Vrátí { prah, kw, vysvetli, mesicu, hodin (za poslední měsíc) }, nebo null.
+ */
+export function hledejMrazoveTeplo(srovnani) {
+  const body = (srovnani || []).filter((m) => m.media.teplo.rozdil != null);
+  if (body.length < 5) return null;
+  const podlaha = (m) => m.model.polozky.find((p) => p.klic === 'podlaha')?.mnozstvi || 0;
+  const y = body.map((m) => m.media.teplo.faktura - delkaFaktury(m) * (m.model.teplo - podlaha(m)));
+  let nej = null;
+  for (let prah = 0; prah <= 5; prah += 1) {
+    const { b, vysvetli } = dvaVlivy(body.map(() => 0), body.map((m) => delkaFaktury(m) * m.zaklady.mraz(prah) * 0.0036), y);
+    if (!nej || vysvetli > nej.vysvetli + 0.02) nej = { prah, kw: b, vysvetli };
+  }
+  return nej && nej.kw >= 3 && nej.vysvetli >= 0.6 ? { ...nej, mesicu: body.length, hodin: body[body.length - 1].zaklady.mraz(nej.prah) } : null;
 }
 /**
  * Jaká hodnota spotřebiče by nejlíp seděla na faktury, kdyby všechno ostatní v modelu platilo (metoda nejmenších čtverců).
@@ -368,6 +396,12 @@ export function bilanceTeple(m, limit = 0.15) {
   return { zaver, voda: voda.rozdil, teplo: teplo.rozdil, jakoVoda, gjNaM3, m3, kc };
 }
 
+/** Kolik GJ chybělo o měsíc dřív (posunutý odečet měřiče tepla přelije část spotřeby do další faktury), jinak 0. */
+export function chybeloTepla(m, srovnani) {
+  const pred = (srovnani || []).find((x) => dalsiMesic(x.obdobi) === m.obdobi);
+  return pred?.media.teplo.rozdil < -3 ? -pred.media.teplo.rozdil : 0;
+}
+
 // ---------- Trh ----------
 /** Cena z ceníku platná v daný den (poslední s platností do toho dne), jinak null. */
 /**
@@ -375,6 +409,8 @@ export function bilanceTeple(m, limit = 0.15) {
  * 3,9 kJ/(l·K) platí pro nemrznoucí směs (čistá voda má 4,19).
  */
 export const vykonTopeni = (litryMin, vstup, vystup, teplo = 3.9) => (Number(litryMin) / 60) * teplo * (Number(vstup) - Number(vystup));
+/** Jak trubka z kotelny izoluje: o kolik po cestě vychladne tekoucí voda → W na metr a °C (rozdíl proti zemi). */
+export const ztrataTrubky = (litryMin, vKotelne, uNas, metru, zeme) => (vykonTopeni(litryMin, vKotelne, uNas, 4.186) * 1000) / (Number(metru) * ((Number(vKotelne) + Number(uNas)) / 2 - Number(zeme)));
 
 export function cenaKDni(ceny, klic, den) {
   const c = (ceny || []).filter((x) => x.klic === klic && x.plati_od <= den).sort((a, b) => (a.plati_od < b.plati_od ? -1 : 1)).pop();
@@ -402,7 +438,7 @@ export function srovnaniTrhu(mesice, { trh = new Map(), ceny = [], radky = [] } 
     const { elektrina: silova, sprava, elektrinaCelkem: celkem, teplo, voda } = m.ceny;
     const pripojka = t.pripojka(m.kwh);
     const prirazka = silova != null && t.spot != null ? silova - t.spot : null;
-    const gjNaM3 = ((promennaNebo(radky, 't_tepla', 46, mesic) - promennaNebo(radky, 't_reky', 10, mesic)) * 4.186) / 1000 / (promennaNebo(radky, 'ucinnost_tepla', 93, mesic) / 100);
+    const gjNaM3 = ((promennaNebo(radky, 't_tepla', 46, mesic) - promennaNebo(radky, 't_reky', 10, mesic)) * 4.186) / 1000 / (promennaNebo(radky, 'ucinnost_tepla', 98, mesic) / 100);
     return {
       obdobi: m.obdobi, nazev: nazevMesice(m.obdobi), kwh: m.kwh, gj: m.gj, m3: m.m3, spot: t.spot, silova, sprava, celkem, prirazka, obvyklaPrirazka: t.obvyklaPrirazka,
       spravaKc: sprava != null && m.kwh ? sprava * m.kwh : null,
@@ -445,7 +481,7 @@ export function nalezyEnergii(spotreba, trh, { radky = [] } = {}) {
       }
       const navic = k === 'elektrina' ? ` To je, jako by něco bralo ${cs(m.prikonNavic, 1)} kW ve dne v noci.` : k === 'voda' ? ` To je ${cs((x.rozdil * 1000) / m.zaklady.hodina)} l za hodinu navíc, ve dne v noci.` : '';
       const b = k === 'elektrina' ? null : bilanceTeple(m);
-      const kam = !b ? '' : b.zaver === 'teplo' && k === 'teplo' ? ` Jako uniklá teplá voda by to bylo ${cs(b.jakoVoda)} m³, vody ale ${b.voda > 1 ? `je navíc jen ${cs(b.voda)} m³` : 'navíc není'}. Teplo tedy mizí jinudy: podlahovka, výměník, potrubí.`
+      const kam = !b ? '' : b.zaver === 'teplo' && k === 'teplo' ? ` Jako uniklá teplá voda by to bylo ${cs(b.jakoVoda)} m³, vody ale ${b.voda > 1 ? `je navíc jen ${cs(b.voda)} m³` : 'navíc není'}. Teplo tedy mizí jinudy: podlahovka, trubka z kotelny, výměník.${chybeloTepla(m, spotreba) ? ` O měsíc dřív ale ${cs(chybeloTepla(m, spotreba), 1)} GJ chybělo, část může být jen posunutý odečet.` : ''}`
         : b.zaver === 'tepla' ? ` Vody i tepla je navíc, sedí to na uniklou teplou vodu (asi ${cs(b.m3)} m³).`
           : b.zaver === 'studena' && k === 'voda' ? ' Tepla navíc skoro není, takže je to studená voda.'
             : b.zaver === 'vse' ? ' Vody i tepla je víc ve stejném poměru jako při mytí, spíš tedy delší odečtové období.' : '';
@@ -456,8 +492,10 @@ export function nalezyEnergii(spotreba, trh, { radky = [] } = {}) {
   const topeni = hledejTopeni(spotreba);
   const posledni = (spotreba || [])[(spotreba || []).length - 1];
   if (topeni && posledni && posledni.media.elektrina.uroven && posledni.media.elektrina.uroven !== 'info') {
+    const topitka = radky.find((r) => r.klic === 'topitka');
+    const naKus = topitka && Number(topitka.kusu) > 1 ? ` Na topítka v totemech by vycházelo ${cs(Math.round((topeni.kw * 100) / Number(topitka.kusu)) * 10)} W na kus, podívej se na jejich štítek.` : '';
     pridej('topeni', 'cervena', '🔌', `Elektřina navíc vypadá na topení kolem ${cs(topeni.kw, 1)} kW`,
-      `Spotřeba navíc se drží hodin, kdy je venku pod ${cs(topeni.prah)} °C (vysvětlí ${cs(topeni.vysvetli * 100)} % rozdílů za ${topeni.mesicu} měsíců). Zkontroluj termostaty a topná tělesa: zásobník zimního provozu, bojler, totemy, technická místnost.`,
+      `Spotřeba navíc se drží hodin, kdy je venku pod ${cs(topeni.prah)} °C (vysvětlí ${cs(topeni.vysvetli * 100)} % rozdílů za ${topeni.mesicu} měsíců).${naKus} Zkontroluj i termostaty a topná tělesa: zásobník zimního provozu, bojler, technická místnost.`,
       posledni.obdobi, posledni.media.elektrina.kc);
   }
 
@@ -537,14 +575,16 @@ export const VYCHOZI_SPOTREBA = [
   S('regenerace', 'osmoza', 'Regenerace změkčovače', 'voda', 'tvrdost / zmek_kapacita * regen_voda', 'l', 'zmekcena', 'odhad', { voda_druh: 'odpad' }),
   P('t_tepla', 'tepla', 'Teplota teplé vody na mytí', 46, '°C', 'odhad'),
   P('t_reky', 'tepla', 'Teplota říční vody', null, '°C', 'odhad', 'Po měsících.', { mesice: [3, 3, 5.5, 9.5, 13.5, 17.5, 19.5, 19.5, 17, 13, 8.5, 4.5] }),
-  P('ucinnost_tepla', 'tepla', 'Účinnost výměníku a rozvodů', 93, '%', 'odhad'),
+  P('ucinnost_tepla', 'tepla', 'Účinnost výměníku v kotelně', 98, '%', 'odhad', 'Ztráty trubky k nám se počítají zvlášť.'),
   S('ohrev', 'tepla', 'Ohřev vody na mytí', 'teplo', '(t_tepla - t_reky) * 4.186 / ucinnost_tepla * 100', 'MJ', 'tepla', 'odhad'),
   S('bojler', 'tepla', 'Ztráta bojleru', 'teplo', 2.3, 'kWh', 'den', 'stitek', { poznamka: 'Bojler Buderus 388 l: 2,3 kWh za den.' }),
+  P('trubka_m', 'tepla', 'Délka trubky z kotelny', 100, 'm', 'odhad', 'Vede v zemi, asi 100 metrů (Michal 15. 12.).'),
+  P('trubka_ztrata', 'tepla', 'Kolik trubka ztrácí na metr', 0.25, 'W/m·°C', 'odhad', 'Dobře izolovaná 0,2–0,3, stará kolem 0,5, mokrá nebo bez izolace 2 a víc. Jde změřit: Spotřeba → Změřit trubku z kotelny.'),
+  S('ztraty_tepla', 'tepla', 'Ztráty trubky z kotelny', 'teplo', 'trubka_m * trubka_ztrata * (t_tepla - t_reky) / 1000', 'kW', 'hodina', 'odhad', { poznamka: 'Studená jde přes vodoměr do kotelny, tam se ohřeje a vrací se k nám trubkou v zemi (Michal 15. 12.). Země má podobnou teplotu jako řeka.' }),
   S('zima_voda', 'zima', 'Zimní okruh – doplňování zásobníku', 'voda', 10, 'l/h', 'mraz', 'odhad', { prah: 2, voda_druh: 'odpad', poznamka: 'Běží od 2 °C, zásobník se sám dopouští říční vodou.' }),
   S('zima_cerpadlo', 'zima', 'Čerpadlo zimního okruhu', 'elektrina', 0.55, 'kW', 'mraz', 'stitek', { prah: 2 }),
   S('topitka', 'zima', 'Topítka v totemech', 'elektrina', 10, 'W/°C', 'stupne', 'doplnit', { prah: 4, kusu: 5, poznamka: 'Drží asi 4 °C v malém prostoru. Až zjistíš příkon ze štítku, uprav.' }),
   S('podlaha', 'zima', 'Podlahové topení v boxech', 'teplo', 16, 'kW', 'mraz', 'odhad', { prah: -2, poznamka: 'Letos zima skoro nebyla a panely se skoro nevyhřívaly (Michal 15. 12.), proto počítám až s mrazem pod −2 °C. Výkon jde změřit: Spotřeba → Změřit podlahovku.' }),
-  S('ztraty_tepla', 'zima', 'Ztráty teplé vody v potrubí v zimě', 'teplo', 60, 'W/°C', 'stupne', 'odhad', { prah: 15, poznamka: 'Čím větší zima, tím víc tepla uteče cestou (Michal 15. 12.).' }),
   P('motor_prikon', 'elektro', 'Příkon motoru čerpadla', 2.98, 'kW', 'stitek', 'Motor 2,2 kW na hřídeli, 5,9 A.'),
   S('cerpadla', 'elektro', 'Vysokotlaká čerpadla při mytí', 'elektrina', 'motor_prikon * voda_tece / 100', 'kW', 'mth', 'stitek'),
   S('cerpadla_volno', 'elektro', 'Vysokotlaká čerpadla naprázdno', 'elektrina', 'motor_prikon * (100 - voda_tece) / 100', 'kW', 'mth', 'odhad', { podil: 40 }),
@@ -557,7 +597,7 @@ export const VYCHOZI_SPOTREBA = [
   S('rizeni', 'elektro', 'Řízení myčky, panel, internet', 'elektrina', 120, 'W', 'hodina', 'odhad'),
   S('menicka', 'elektro', 'Měnička peněz', 'elektrina', 40, 'W', 'hodina', 'odhad'),
   S('obeh', 'elektro', 'Oběhová čerpadla topení a vody', 'elektrina', 100, 'W', 'hodina', 'odhad'),
-  S('klimatizace', 'bouda', 'Klimatizace v boudě (topí)', 'elektrina', 40, 'W/°C', 'stupne', 'odhad', { prah: 18, poznamka: 'Příkon do 1,5 kW, bouda asi 15 m². Zpřesní ji odečty elektroměru v boudě.' }),
+  S('klimatizace', 'bouda', 'Klimatizace v boudě (topí)', 'elektrina', 40, 'W/°C', 'stupne', 'odhad', { prah: 18, podil: 30, poznamka: 'Topí se, jen když je někdo v práci, pak se vypíná (Michal 15. 12.). Podle docházky je to asi 200 hodin měsíčně. Zpřesní ji odečty elektroměru v boudě.' }),
   P('nabiti_tydne', 'bouda', 'Kolikrát týdně se auto nabíjí', 1.9, '×', 'odhad'),
   P('nabiti_km', 'bouda', 'Kolik km dojezdu se dobije', 260, 'km', 'odhad'),
   P('nabiti_spotreba', 'bouda', 'Spotřeba auta', 15, 'kWh/100 km', 'mereni'),

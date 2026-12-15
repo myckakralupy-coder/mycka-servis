@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { pridejDny, prehledEnergii } from '../js/logika.js';
 import {
   spocitejVzorec, ctiPromenne, promennaNebo, hodinTmy, chladDne, vysavaceKc, zimniDny, zakladyObdobi, spocitejSpotrebu, srovnaniSpotreby, srovnaniTrhu, cenaKDni, nalezyEnergii,
-  hledejTopeni, dopocitejHodnotu, vykonTopeni, bilanceTeple, vodaNaDen, boudaZmereno, dalsiMesic, VYCHOZI_SPOTREBA, ZAKLADY, JEDNOTKY, SKUPINY_SPOTREBY, ZDROJE_HODNOT,
+  hledejTopeni, dopocitejHodnotu, vykonTopeni, bilanceTeple, chybeloTepla, hledejMrazoveTeplo, ztrataTrubky, vodaNaDen, boudaZmereno, dalsiMesic, VYCHOZI_SPOTREBA, ZAKLADY, JEDNOTKY, SKUPINY_SPOTREBY, ZDROJE_HODNOT,
 } from '../js/spotreba.js';
 import { vyhodnotNaklady, nalezyCeniku } from '../js/naklady.js';
 
@@ -52,7 +52,8 @@ over('letní měsíc bez chyb', m6.chyby, []);
 blizko('voda z pistolí: 500 h × 11 l/min × 85 %', m6.druhy.litr, 280.5);
 blizko('teplá voda 45 %, osmóza 12 %', m6.druhy.tepla / m6.druhy.litr + m6.druhy.osmoza / m6.druhy.litr, 0.57);
 blizko('voda celkem i s osmózou a regenerací', m6.voda, 309, 0.02);
-blizko('v létě je teplo skoro jen ohřev vody', m6.teplo, 16.4, 0.03);
+blizko('v létě je teplo ohřev vody a ztráty trubky z kotelny', m6.teplo, 17.46, 0.01);
+blizko('trubka z kotelny: 100 m × 0,25 W × (46 − 17,5) °C za 30 dní', m6.polozky.find((p) => p.klic === 'ztraty_tepla').mnozstvi, 1.847, 0.01);
 over('v létě neběží topení ani zimní okruh', m6.polozky.filter((p) => ['zima_voda', 'zima_cerpadlo', 'topitka', 'podlaha'].includes(p.klic)).map((p) => p.mnozstvi), [0, 0, 0, 0]);
 const m1 = spocitejSpotrebu(VYCHOZI_SPOTREBA, zakladyObdobi({ od: '2099-01-01', do_: '2099-02-01', mth: 500, vysavacHodin: 80, trh, zimni, nabitiTydne: 2 }));
 over('v mrazu běží zimní okruh, podlaha i topítka', ['zima_voda', 'zima_cerpadlo', 'podlaha', 'topitka'].map((k) => Math.round(m1.polozky.find((p) => p.klic === k).mnozstvi * 10) / 10), [7.4, 409.2, 42.9, 260.4]);
@@ -77,7 +78,7 @@ const sp = srovnaniSpotreby(prehled, { radky: VYCHOZI_SPOTREBA, odecty, vstupy: 
 over('když faktura odpovídá provozu, nic nehlásí', ['2099-04-01', '2099-08-01'].map((od) => Object.values(sp.find((m) => m.obdobi === od).media).map((x) => x.uroven)), [[null, null, null], [null, null, null]]);
 blizko('3 kW navíc pořád se poznají jako 3 kW', sp.find((m) => m.obdobi === '2099-11-01').prikonNavic, 3, 0.02);
 const topeni = hledejTopeni(sp);
-over('topení navíc se pozná podle chladu', [Boolean(topeni), topeni.vysvetli > 0.95, Math.round(topeni.kw)], [true, true, 3]);
+over('topení navíc se pozná podle chladu', [Boolean(topeni), topeni.vysvetli > 0.95, Math.round(topeni.kw), topeni.stale < 0.05], [true, true, 3, true]);
 const tr = srovnaniTrhu(prehled, { trh, ceny, radky: VYCHOZI_SPOTREBA });
 const li = tr[tr.length - 1];
 over('trh: přirážka k burze, vlastní přípojka, teplo', [li.spot, Math.round(li.prirazka * 100) / 100, li.pripojka > 5.4 && li.pripojka < 5.8, Math.round(li.protiTeplu * 1000) / 1000], [3, 2.2, true, 0.077]);
@@ -93,11 +94,18 @@ blizko('… a opraví i špatný odhad', dopocitejHodnotu('podlaha', bezPodlahy,
 // ---------- Utíká teplá voda, studená, nebo jen teplo? ----------
 const bilance = (navic) => bilanceTeple(srovnaniSpotreby(prehledEnergii([faktura('2099-04-01', navic)], { odecty }), { radky: VYCHOZI_SPOTREBA, odecty, trh })[0]);
 const naM3 = bilance({}).gjNaM3;
-blizko('teplo na m³ teplé vody: (46 − 9,5) °C při 93 %', naM3, 0.1643, 0.005);
+blizko('teplo na m³ teplé vody: (46 − 9,5) °C při 98 %', naM3, 0.1559, 0.005);
 over('kam se to ztrácí', [{}, { m3: 100, gj: 100 * naM3 }, { m3: 100 }, { gj: 17 }, { m3: 120, gj: 120 * 0.41 * naM3 }, { m3: -80, gj: -6 }, { gj: -6 }].map((x) => bilance(x).zaver), ['sedi', 'tepla', 'studena', 'teplo', 'vse', 'min', 'chladna']);
 blizko('uniklá teplá voda stojí vodu i ohřev', bilance({ m3: 100, gj: 100 * naM3 }).kc, 100 * (13 + naM3 * 600), 0.01);
 const ztrata = nalezyEnergii(srovnaniSpotreby(prehledEnergii([faktura('2099-04-01', { gj: 17 })], { odecty }), { radky: VYCHOZI_SPOTREBA, odecty, trh }), [], {}).find((n) => n.klic === 'spotreba-teplo:2099-04');
-over('teplo bez vody: nález řekne, že do kanálu neodteklo', [ztrata.uroven, /Jako uniklá teplá voda by to bylo 103 m³, vody ale navíc není/.test(ztrata.text)], ['cervena', true]);
+over('teplo bez vody: nález řekne, že do kanálu neodteklo', [ztrata.uroven, /Jako uniklá teplá voda by to bylo 109 m³, vody ale navíc není/.test(ztrata.text)], ['cervena', true]);
+const dva = srovnaniSpotreby(prehledEnergii([faktura('2099-04-01', { gj: -7 }), faktura('2099-05-01', { gj: 17 })], { odecty }), { radky: VYCHOZI_SPOTREBA, odecty, trh });
+over('když o měsíc dřív teplo chybělo, připomene posunutý odečet', [Math.round(chybeloTepla(dva[1], dva)), chybeloTepla(dva[0], dva), /O měsíc dřív ale 7 GJ chybělo/.test(nalezyEnergii(dva, [], {}).find((n) => n.klic === 'spotreba-teplo:2099-05').text)], [7, 0, true]);
+const mrzne = mesice12.map((od) => faktura(od, chladne.includes(od) ? { gj: 20 * 0.0036 * 24 * (od.slice(5, 7) === '02' ? 28 : od.slice(5, 7) === '11' ? 30 : 31) } : {}));
+const mraz = hledejMrazoveTeplo(srovnaniSpotreby(prehledEnergii(mrzne, { odecty }), { radky: VYCHOZI_SPOTREBA, odecty, trh }));
+over('teplo navíc v mrazu: kolik kW by muselo něco brát (i s 16 kW podlahovky z modelu)', [mraz.prah, Math.round(mraz.kw), mraz.vysvetli > 0.98, mraz.hodin], [0, 36, true, 720]);
+over('když teplo sedí, nic v mrazu nehledá navíc proti podlahovce', Math.round(hledejMrazoveTeplo(sp).kw), 16);
+blizko('trubka z kotelny: o kolik vychladne → W na metr a °C', ztrataTrubky(10, 52, 50.5, 100, 8), 0.2419, 0.01);
 over('bez motohodin se nehádá', bilanceTeple(srovnaniSpotreby(prehledEnergii([faktura('2099-04-01')], {}), { radky: VYCHOZI_SPOTREBA, trh })[0]), null);
 
 // ---------- Elektroměr v boudě, voda na den, odhad běžícího měsíce ----------

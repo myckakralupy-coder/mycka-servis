@@ -225,8 +225,8 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
   const z = zaverTestu(hotove);
   const historie = hotove.length ? h('div', null,
     z ? h('p', { class: `pruh ${z.co === 'tepla' ? 'varovani' : 'info'}` }, z.co === 'tepla'
-      ? `🔥 Se zavřeným bojlerem průtok přestal: utíká teplá voda, ${cz(z.lh, 0)} l za hodinu, tedy asi ${cz(z.m3Mesic, 0)} m³ za měsíc. Zkontroluj pojistný ventil u bojleru, ventily boxů a trubky s teplou vodou.`
-      : `💧 Teče i se zavřeným bojlerem (${cz(z.lh, 0)} l za hodinu), teplá voda to není. Zavírej dál studenou: osmóza, změkčovač, zimní provoz, WC.`) : null,
+      ? `🔥 Se zavřenou odbočkou do kotelny průtok přestal: utíká teplá voda, ${cz(z.lh, 0)} l za hodinu, tedy asi ${cz(z.m3Mesic, 0)} m³ za měsíc. Zkontroluj pojistný ventil u bojleru, ventily boxů a trubku v zemi.`
+      : `💧 Teče i se zavřenou odbočkou do kotelny (${cz(z.lh, 0)} l za hodinu), teplá voda to není. Zavírej dál studenou: osmóza, změkčovač, zimní provoz, WC.`) : null,
     h('h3', { class: 'podnadpis' }, 'Poslední testy'), h('ul', { class: 'seznam' }, hotove.map(vysledek))) : null;
 
   if (bezi) {
@@ -287,7 +287,7 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
   };
   stav.placeholder = 'např. 1234,567';
   poznamka.placeholder = 'Co je zavřené / vypnuté (nepovinné)';
-  const zavrene = vyber([['všechno otevřené', 'Nic, všechno otevřené'], ['bojler (teplá voda)', 'Bojler (teplá)'], ['osmóza', 'Osmóza'], ['změkčovač', 'Změkčovač'], ['zimní provoz', 'Zimní provoz'], ['boxy', 'Boxy'], ['WC', 'WC']]);
+  const zavrene = vyber([['všechno otevřené', 'Nic, všechno otevřené'], ['odbočka do kotelny (teplá voda)', 'Do kotelny (teplá)'], ['osmóza', 'Osmóza'], ['změkčovač', 'Změkčovač'], ['zimní provoz', 'Zimní provoz'], ['boxy', 'Boxy'], ['WC', 'WC']]);
   zavrene.uzel.addEventListener('change', () => { poznamka.value = zavrene.hodnoty().join(', '); });
   const posledniTece = hotove[0]?.verdikt === 'tece' ? hotove[0] : null;
   const dalsiKrok = posledniTece && pise ? h('button', { class: 'tl svetle', type: 'button', onclick: () => {
@@ -298,9 +298,9 @@ function kartaTestuUniku(ctx, bilance, { pise = true, zima = false } = {}) {
   nahrad(karta,
     h('h2', null, '🔍 Test úniku'),
     h('p', { class: 'popis' }, 'Když nikdo nemyje, nesmí se vodoměr ani pohnout. Zapiš stav i s červenými čísly (litry), aspoň 15 minut nic nepouštěj a zapiš ho znovu. ',
-      'Když teče, zavírej postupně části rozvodu (osmóza, změkčovač, zimní provoz, boxy, WC, bojler) a měř znovu – kde průtok přestane, tam je únik.'),
+      'Když teče, zavírej postupně části rozvodu (odbočka do kotelny, osmóza, změkčovač, zimní provoz, boxy, WC) a měř znovu – kde průtok přestane, tam je únik.'),
     h('p', { class: 'napoveda' }, '👀 Rychlá kontrola: točí se na vodoměru hvězdička (trojúhelníček), i když nic nejede? Pak někde teče.'),
-    h('p', { class: 'napoveda' }, '🔥 Podezření na teplou vodu: první test nech všechno otevřené, u druhého zavři přívod do bojleru. Když průtok přestane, utíká teplá.'),
+    h('p', { class: 'napoveda' }, '🔥 Podezření na teplou vodu: první test nech všechno otevřené, u druhého zavři odbočku studené do kotelny. Když průtok přestane, utíká teplá (i trubka v zemi).'),
     zima ? h('p', { class: 'pruh-varovani' }, '❄️ Mrzne – jestli běží zimní provoz (proplachování proti zamrznutí), teče voda i bez mytí. Na test ho vypni, nebo to poznamenej.') : null,
     pise ? [
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Stav teď (m³ i s litry)'), stav),

@@ -3652,14 +3652,14 @@ export function testUniku(t) {
 }
 
 /**
- * Dva testy úniku po sobě: poprvé teklo, podruhé se zavřeným bojlerem skoro ne → utíká teplá voda (Michal 15. 12.: „mám
- * podezření na tu teplou“). testy = hotové testy od nejnovějšího (výstup testUniku). Vrátí { co: 'tepla' | 'studena', lh, m3Mesic }, nebo null.
+ * Dva testy úniku po sobě: poprvé teklo, podruhé se zavřenou odbočkou do kotelny skoro ne → utíká teplá voda (Michal 15. 12.:
+ * „mám podezření na tu teplou“, studená jde přes vodoměr do kotelny a vrací se teplá). testy = hotové testy od nejnovějšího (výstup testUniku). Vrátí { co: 'tepla' | 'studena', lh, m3Mesic }, nebo null.
  */
 export function zaverTestu(testy) {
-  const bojler = (t) => /bojler|tepl/i.test(t.poznamka || '');
+  const tepla = (t) => /koteln|bojler|tepl/i.test(t.poznamka || '');
   const [b, ...starsi] = testy || [];
-  if (!b || !bojler(b) || !['tece', 'netece'].includes(b.verdikt)) return null;
-  const a = starsi.find((t) => t.verdikt === 'tece' && !bojler(t) && Math.abs(Date.parse(b.zacatek) - Date.parse(t.zacatek)) < 36 * 3600000);
+  if (!b || !tepla(b) || !['tece', 'netece'].includes(b.verdikt)) return null;
+  const a = starsi.find((t) => t.verdikt === 'tece' && !tepla(t) && Math.abs(Date.parse(b.zacatek) - Date.parse(t.zacatek)) < 36 * 3600000);
   if (!a) return null;
   const co = b.verdikt === 'netece' || b.lh < a.lh * 0.3 ? 'tepla' : 'studena';
   const lh = co === 'tepla' ? a.lh : b.lh;

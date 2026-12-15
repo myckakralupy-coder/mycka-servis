@@ -2,7 +2,7 @@
 // motohodin, počasí a štítků proti faktuře, ceny proti trhu a místo, kde se všechna čísla modelu mění a přidávají.
 import { h, panel, potvrd, toast, prazdne, nahrad, vyber } from '../ui.js';
 import { formatKc, formatDatum, formatCas, dnesISO, nazevMesice, pridejDny, radaVodomeru } from '../logika.js';
-import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni, vykonTopeni, bilanceTeple } from '../spotreba.js';
+import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni, vykonTopeni, ztrataTrubky, bilanceTeple, chybeloTepla, hledejMrazoveTeplo } from '../spotreba.js';
 import { sloupce, cary, legenda, zkratka, BARVY, SEDA } from '../grafy.js';
 import { kartaNalezu } from './naklady.js';
 
@@ -18,7 +18,7 @@ const cena = (x) => (x == null || !Number.isFinite(x) ? '–' : new Intl.NumberF
 const DILY = {
   elektrina: [['myti', 'Čerpadla a osmóza'], ['vysavace', 'Vysavače'], ['bouda', 'Bouda a auto'], ['stale', 'Světla, kamery, řízení'], ['zima', 'Zimní provoz']],
   voda: [['studena', 'Studená (oplach, pěna)'], ['tepla', 'Teplá (mytí, vosk)'], ['osmoza', 'Osmóza'], ['odpad', 'Odpad z osmózy a změkčovače'], ['zima', 'Zimní okruh']],
-  teplo: [['podlaha', 'Podlahovka'], ['ohrev', 'Teplá voda na mytí'], ['ztraty', 'Ztráty (bojler, potrubí)']],
+  teplo: [['podlaha', 'Podlahovka'], ['ohrev', 'Teplá voda na mytí'], ['ztraty', 'Ztráty (trubka, bojler)']],
 };
 function dil(medium, r) {
   if (medium === 'elektrina') return r.skupina === 'bouda' ? 'bouda' : r.skupina === 'zima' ? 'zima' : /vysava/.test(r.klic) ? 'vysavace' : /^(cerpadla|osm_)/.test(r.klic) ? 'myti' : r.skupina === 'elektro' ? 'stale' : 'ostatni';
@@ -64,16 +64,18 @@ export function prehledSpotreby(ctx, n) {
       h('h2', null, '🔬 Kam to jde'),
       h('p', { class: 'popis' }, 'Barevně, kolik by myčka měla spotřebovat podle motohodin, počasí a štítků. Černá čárka je faktura. Ťukni na měsíc.'),
       volba.uzel, graf, leg, rozpad),
-    kartaTepleVody(n),
+    kartaTepleVody(ctx, n),
     topeni ? h('section', { class: 'karta' },
       h('h2', null, '🔌 Co vysvětluje elektřinu navíc'),
-      h('p', { class: 'popis' }, `Rozdíly nejlíp sedí na topení kolem `, h('b', null, `${cz(topeni.kw, 1)} kW`), `, které běží, kdykoli je venku pod `, h('b', null, `${cz(topeni.prah, 0)} °C`), `. Vysvětlí ${cz(topeni.vysvetli * 100, 0)} % rozdílů za ${topeni.mesicu} měsíců.`),
-      h('p', { class: 'napoveda' }, 'Protizámraz má zabírat až kolem 2–4 °C. Zkontroluj termostaty a topná tělesa: zásobník zimního provozu, bojler, totemy, technická místnost.')) : null,
+      h('p', { class: 'popis' }, `Rozdíly nejlíp sedí na topení kolem `, h('b', null, `${cz(topeni.kw, 1)} kW`), `, které běží, kdykoli je venku pod `, h('b', null, `${cz(topeni.prah, 0)} °C`), `${topeni.stale > 0.15 ? `, a k tomu ${cz(topeni.stale, 1)} kW pořád` : ''}. Vysvětlí ${cz(topeni.vysvetli * 100, 0)} % rozdílů za ${topeni.mesicu} měsíců.`),
+      h('p', { class: 'popis' }, `Kdyby to dělala topítka v totemech, bralo by každé asi ${cz(Math.round((topeni.kw * 100) / (Number(radky.get('topitka')?.kusu) || 5)) * 10, 0)} W a jelo by pořád. Podívej se na jejich štítek a termostat.`),
+      h('p', { class: 'napoveda' }, 'Protizámraz má zabírat až kolem 2–4 °C. Další podezřelí: zásobník zimního provozu, bojler, technická místnost. Klešťový ampérmetr v rozvaděči ukáže, který okruh to je.')) : null,
     kartaVodyNaDen(n, vse.find((m) => m.obdobi === vybrany) || vse[vse.length - 1]),
     kartaOdhadu(n),
     kartaBoudy(ctx, n),
     kartaPrutoku(ctx, n),
     kartaPodlahovky(ctx, n),
+    kartaTrubky(ctx, n),
     h('p', { class: 'napoveda' }, 'Model je odhad. Čím víc čísel v Proměnných bude ze štítků a změřených, tím přesněji pozná, kde něco utíká.'));
 }
 
@@ -104,30 +106,39 @@ function rozpadSpotreby(ctx, n, m, k) {
 /** 🔥💧 Utíká teplá voda, studená, nebo jen teplo? (Michal 15. 12.: „voda se nám ztrácí a mám podezření na tu teplou“) */
 const ZAVERY = { sedi: ['✅', 'voda i teplo odpovídají provozu'], tepla: ['🔴', 'sedí to na uniklou teplou vodu'], studena: ['🟠', 'navíc je studená voda'], teplo: ['🔴', 'teplo mizí bez vody'],
   vse: ['📏', 'vody i tepla je víc ve stejném poměru jako při mytí, spíš delší odečtové období'], min: ['📏', 'vody i tepla je míň, spíš kratší odečtové období'], chladna: ['🧊', 'tepla je míň, asi tekla studenější voda'] };
-function kartaTepleVody(n) {
+function kartaTepleVody(ctx, n) {
   const rada = n.v.spotreba.slice(-12).map((m) => ({ m, b: bilanceTeple(m) })).filter((x) => x.b);
   if (!rada.length) return null;
   const { m, b } = rada[rada.length - 1];
   const navic = (x, des) => `${x < 0 ? '−' : '+'}${cz(Math.abs(x), des)}`;
   const kc = b.kc ? ` (asi ${formatKc(b.kc)} bez DPH)` : '';
+  const chybelo = chybeloTepla(m, n.v.spotreba);
+  const mraz = hledejMrazoveTeplo(n.v.spotreba);
+  const podlaha = n.p.radky.find((r) => r.klic === 'podlaha');
   const vodaText = b.voda > 1 ? `je navíc jen ${cz(b.voda, 0)} m³` : 'navíc není';
-  const text = b.zaver === 'teplo' ? `Navíc je ${cz(b.teplo, 1)} GJ tepla${kc}. Kdyby odteklo jako teplá voda, bylo by to ${cz(b.jakoVoda, 0)} m³, ale vody ${vodaText}. Teplo tedy mizí jinudy: podlahovka, výměník nebo potrubí.`
+  const text = b.zaver === 'teplo' ? `Navíc je ${cz(b.teplo, 1)} GJ tepla${kc}. Kdyby odteklo jako teplá voda, bylo by to ${cz(b.jakoVoda, 0)} m³, ale vody ${vodaText}. Teplo tedy mizí jinudy: podlahovka, trubka z kotelny nebo výměník.${chybelo ? ` O měsíc dřív ale ${cz(chybelo, 1)} GJ chybělo, část může být jen posunutý odečet.` : ''}`
     : b.zaver === 'tepla' ? `Navíc je ${cz(b.voda, 0)} m³ vody a ${cz(b.teplo, 1)} GJ tepla. Sedí to na ${cz(b.m3, 0)} m³ uniklé teplé vody${kc}.`
       : b.zaver === 'studena' ? `Navíc je ${cz(b.voda, 0)} m³ vody${kc}, tepla ale ne. Když něco uniká, tak studená.`
         : `${ZAVERY[b.zaver][1][0].toUpperCase()}${ZAVERY[b.zaver][1].slice(1)}.`;
   return h('section', { class: 'karta' },
     h('h2', null, '🔥💧 Utíká teplá voda?'),
     h('p', { class: 'popis' }, h('b', null, `${nazevMesice(m.obdobi)}: `), text),
+    mraz && b.zaver === 'teplo' ? h('div', null,
+      h('p', { class: 'popis' }, '❄️ Teplo navíc se drží mrazu: jako by něco bralo ', h('b', null, `${cz(mraz.kw, 0)} kW`), `, kdykoli je venku pod ${cz(mraz.prah, 0)} °C. Tolik hodin bylo v posledním měsíci ${cz(mraz.hodin, 0)}, hlavně v noci. Takhle se chová podlahovka, která se zapíná sama.`),
+      podlaha ? h('button', { class: 'tl svetle', type: 'button', onclick: async () => {
+        if (!await potvrd('Je to podlahovka?', `Model pak bude počítat s ${cz(mraz.kw, 0)} kW, kdykoli je pod ${cz(mraz.prah, 0)} °C, a teplo navíc zmizí z podezřelostí. Lepší je ji napřed změřit (níž na téhle stránce).`, { ano: 'Ano, počítat' })) return;
+        try { await ctx.data.ulozSpotrebu({ ...podlaha, hodnota: Math.round(mraz.kw), prah: mraz.prah, zdroj: 'faktura', poznamka: `Podle faktur ${formatDatum(ctx.dnes, true)}: teplo navíc v mrazu.` }); toast('Uloženo, model se přepočítal'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
+      } }, 'Ano, to je podlahovka') : null) : null,
     h('details', { class: 'jak-hlidam' }, h('summary', null, 'Po měsících'),
       h('ul', { class: 'seznam' }, [...rada].reverse().map((x) => h('li', null, h('div', { class: 'nazev' }, `${ZAVERY[x.b.zaver][0]} ${nazevMesice(x.m.obdobi)}`),
         h('div', { class: 'vedlejsi' }, `${ZAVERY[x.b.zaver][1]} · voda ${navic(x.b.voda, 0)} m³, teplo ${navic(x.b.teplo, 1)} GJ`))))),
     h('details', { class: 'jak-hlidam' }, h('summary', null, 'Jak to zjistit jistě'),
       h('ul', null,
-        h('li', null, 'Když nikdo nemyje, udělej ', h('a', { href: '#/energie' }, 'test úniku'), ' se vším otevřeným a pak znovu se zavřeným přívodem do bojleru. Když průtok přestane, utíká teplá voda.'),
-        h('li', null, 'Sáhni na odpad pojistného ventilu u bojleru. Když kape nebo je teplý, teče tudy.'),
+        h('li', null, 'Když nikdo nemyje, udělej ', h('a', { href: '#/energie' }, 'test úniku'), ' se vším otevřeným a pak znovu se zavřenou odbočkou do kotelny. Když průtok přestane, utíká teplá voda, možná i trubka v zemi.'),
         h('li', null, 'Když podlahovka nemá topit, musí být trubky na rozdělovači studené a čerpadlo stát.'),
-        h('li', null, 'Opiš měřič tepla večer a ráno. V noci bez mytí nemá skoro přibývat.'))),
-    h('p', { class: 'napoveda' }, 'Uniklá teplá voda musí být vidět na obou fakturách, každý m³ odnese i teplo. Platí, když teče přes stejný vodoměr jako studená.'));
+        h('li', null, 'Sáhni na odpad pojistného ventilu u bojleru. Když kape nebo je teplý, teče tudy.'),
+        h('li', null, 'Opiš měřič tepla večer a ráno po noci bez mytí. Přes noc má přibýt nejvýš pár setin GJ.'))),
+    h('p', { class: 'napoveda' }, 'Všechna voda jde přes vodoměr v šachtě, i ta, která se pak v kotelně ohřeje. Uniklá teplá voda by proto byla vidět na faktuře za vodu i za teplo.'));
 }
 
 /** 🫧 Osmóza a teplá voda na den: kolik, jak dlouho se vyrábí, nejvytíženější den. */
@@ -216,6 +227,30 @@ function kartaPodlahovky(ctx, n) {
   return h('details', { class: 'karta faktury-mesic' }, h('summary', null, h('span', null, '🧪 Změřit podlahovku')),
     h('p', { class: 'popis' }, 'Až podlahovka poběží aspoň půl hodiny: na rozdělovači sečti průtokoměry všech okruhů a opiš teploty, stejné jako do rutiny.'),
     pole('Průtok všech okruhů (l/min)', litry), h('div', { class: 'dve-pole' }, pole('Červená, vstup (°C)', vstup), pole('Modrá, výstup (°C)', vystup)), vysledek);
+}
+
+/** 🧪 Jak izoluje 100 metrů trubky z kotelny: o kolik po cestě vychladne tekoucí teplá voda. */
+function kartaTrubky(ctx, n) {
+  const [litry, odtud, sem] = ['např. 10', 'např. 52', 'např. 50,5'].map((p) => h('input', { class: 'vstup', type: 'text', inputmode: 'decimal', placeholder: p, autocomplete: 'off' }));
+  const vysledek = h('div', { 'aria-live': 'polite' });
+  const r = n.p.radky.find((x) => x.klic === 'trubka_ztrata');
+  const metru = promennaNebo(n.p.radky, 'trubka_m', 100);
+  const zeme = promennaNebo(n.p.radky, 't_reky', 10, Number(ctx.dnes.slice(5, 7)));
+  const gj = n.v.trh[n.v.trh.length - 1]?.teplo;
+  const spocti = () => {
+    const [l, a, b] = [litry, odtud, sem].map((i) => cislo(i.value));
+    const w = ztrataTrubky(l, a, b, metru, zeme);
+    if ([l, a, b].some((x) => x == null || !Number.isFinite(x)) || !(l > 0) || !(a >= b) || !Number.isFinite(w)) { nahrad(vysledek, null); return; }
+    const kw = vykonTopeni(l, a, b, 4.186);
+    nahrad(vysledek, h('p', { class: 'popis' }, 'Cestou se ztratí ', h('b', null, `${cz(kw, 1)} kW`), gj ? `, za měsíc asi ${formatKc(kw * 720 * 0.0036 * gj)}` : '', `. ${w < 0.4 ? 'Trubka je dobře izolovaná.' : w < 1 ? 'Izolace je stará nebo slabá.' : 'Izolace je nejspíš mokrá nebo žádná, to stojí za opravu.'}`),
+      r ? h('button', { class: 'tl svetle', type: 'button', onclick: async () => {
+        try { await ctx.data.ulozSpotrebu({ ...r, hodnota: Math.round(w * 100) / 100, zdroj: 'mereni', poznamka: `Změřeno ${formatDatum(ctx.dnes, true)}: ${cz(l, 1)} l/min, ${cz(a, 1)} → ${cz(b, 1)} °C.` }); toast('Uloženo, model se přepočítal'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
+      } }, 'Uložit do modelu') : null);
+  };
+  for (const i of [litry, odtud, sem]) i.addEventListener('input', spocti);
+  return h('details', { class: 'karta faktury-mesic' }, h('summary', null, h('span', null, '🧪 Změřit trubku z kotelny')),
+    h('p', { class: 'popis' }, 'Pusť v boxu teplou vodu aspoň na 10 minut a opiš teplotu teplé vody v kotelně a u nás. Jeden box bere asi 10 litrů za minutu.'),
+    pole('Kolik teplé teče (l/min)', litry), h('div', { class: 'dve-pole' }, pole('V kotelně (°C)', odtud), pole('U nás (°C)', sem)), vysledek);
 }
 
 // =====================================================================
