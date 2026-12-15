@@ -1010,6 +1010,24 @@ async function prihlasM2Web(kontext, u, log) {
 }
 
 /**
+ * Co M2Web ukazuje, když se obrazovka panelu neotevře (Michal 15. 12.: „zjisti, co může být za problém, že se modem vždy
+ * po několika přihlášeních deaktivuje“): text stránky a obrázky – stránka s obrazovkou a stránka zařízení. Jdou jen do
+ * appky správci (robot_beh), výpis na GitHubu je veřejný.
+ */
+async function coHlasiM2Web(stranka) {
+  const obrazovky = [];
+  const text = async () => (await stranka.evaluate(() => document.body?.innerText || '').catch(() => '')).replace(/\s+/g, ' ').trim();
+  const vyfot = async () => { const png = await stranka.screenshot({ timeout: 15000 }).catch(() => null); if (png) obrazovky.push(png); };
+  const texty = [await text()];
+  await vyfot();
+  await stranka.goto(`${M2WEB}ui/m2web/device/${encodeURIComponent(ZARIZENI)}`, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+  await stranka.waitForTimeout(6000).catch(() => {});
+  texty.push(await text());
+  await vyfot();
+  return { obrazovky, texty };
+}
+
+/**
  * 2.–3. vzdálená obrazovka panelu v nové záložce (heslo VNC). Vrací { panel, zavri } – zavri zavře jen záložku
  * s obrazovkou (panel je pak zase volný pro lidi), přihlášení do M2Web zůstane. Když M2Web mezitím odhlásil, vrací null.
  */
@@ -1036,7 +1054,7 @@ async function otevriPanel(kontext, u, ctecka, log) {
 
     // 3. druhé přihlášení: heslo VNC (barvy nechá, jak je M2Web nabízí – na tom je čtení ověřené)
     const vnc = stranka.locator('input[name="vncpassword"]');
-    await vnc.waitFor({ timeout: 60000 }).catch(() => { throw new ChybaRobota('Nenaskočilo zadání hesla VNC.'); });
+    if (!await vnc.waitFor({ timeout: 60000 }).then(() => true, () => false)) throw new ChybaRobota('Nenaskočilo zadání hesla VNC.');
     await vnc.fill(u.vnc);
     await stranka.click('#connect');
     const rozmer = await stranka.waitForFunction(() => {
@@ -1080,6 +1098,7 @@ async function otevriPanel(kontext, u, ctecka, log) {
       && await stranka.evaluate(([w, h]) => [...document.querySelectorAll('canvas')].some((c) => c.width === w && c.height === h), [SIRKA, VYSKA]).catch(() => false);
     return { panel, ziva, zavri: () => stranka.close().catch(() => {}) };
   } catch (e) {
+    if (e instanceof ChybaRobota && !stranka.isClosed()) e.m2web = await coHlasiM2Web(stranka).catch(() => null);
     await stranka.close().catch(() => {});
     throw e;
   }
@@ -1385,7 +1404,21 @@ async function prikazEkonomika(u, duvod, pripoj = () => pripojPanel(u, console.l
 const NAZVY_PRIKAZU = { ekonomika: 'Ekonomika (tržby)', motohodiny: 'motohodiny (SERVICE → OPH)', snimek: 'snímek přehledu SYSTEMS – GEN',
   kontrola: 'kontrola chyb na přehledu SYSTEMS – GEN' };
 
-function udelejPrikaz(u, prikaz, duvod, pripoj) {
+async function udelejPrikaz(u, prikaz, duvod, pripoj) {
+  try {
+    return await spustPrikaz(u, prikaz, duvod, pripoj);
+  } catch (e) {
+    if (e.m2web) {
+      if (e.m2web.obrazovky.length) await posliRobotovi('diagnostika', e.m2web.obrazovky).catch((x) => console.log(`Obrázek M2Web se neposlal (${x.message}).`));
+      // text stránky jen do appky (výpis na GitHubu je veřejný)
+      const text = e.m2web.texty.filter(Boolean).map((t) => t.slice(0, 220)).join(' | ');
+      if (text) e.proAppku = `${e.message} M2Web ukazuje: ${text}`;
+    }
+    throw e;
+  }
+}
+
+function spustPrikaz(u, prikaz, duvod, pripoj) {
   if (prikaz === 'snimek') return prikazSnimek(u, pripoj);
   if (prikaz === 'kontrola') return prikazKontrola(u, pripoj);
   if (prikaz === 'motohodiny') return prikazMotohodiny(u, pripoj);
@@ -1429,7 +1462,7 @@ export async function behVHlidaci(d, { u, pripoj, hlidac, udelej = udelejPrikaz,
   } catch (e) {
     const zprava = e instanceof ChybaRobota ? e.message : `Robot spadl: ${e.message}`;
     log(`::warning::${zprava}`);
-    await hlasit('chyba', zprava.slice(0, 600));
+    await hlasit('chyba', (e.proAppku || zprava).slice(0, 600));
     return false;
   } finally {
     clearTimeout(casovac);
@@ -1528,7 +1561,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const konec = async (e) => {
     const zprava = e instanceof ChybaRobota ? e.message : `Robot spadl: ${e.message}`;
     console.error(`::error::${zprava}`);
-    await hlas('chyba', zprava.slice(0, 600));
+    await hlas('chyba', (e.proAppku || zprava).slice(0, 600));
     process.exit(1);
   };
   const jeHlidac = process.env.PANEL_ROBOT_PRIKAZ === 'hlidac';
