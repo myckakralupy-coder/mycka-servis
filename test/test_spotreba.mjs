@@ -7,9 +7,9 @@ import { dirname, join } from 'node:path';
 import { pridejDny, prehledEnergii } from '../js/logika.js';
 import {
   spocitejVzorec, ctiPromenne, promennaNebo, hodinTmy, chladDne, vysavaceKc, zimniDny, zakladyObdobi, spocitejSpotrebu, srovnaniSpotreby, srovnaniTrhu, cenaKDni, nalezyEnergii,
-  hledejTopeni, dopocitejHodnotu, vodaNaDen, boudaZmereno, dalsiMesic, VYCHOZI_SPOTREBA, ZAKLADY, JEDNOTKY, SKUPINY_SPOTREBY, ZDROJE_HODNOT,
+  hledejTopeni, dopocitejHodnotu, vykonTopeni, vodaNaDen, boudaZmereno, dalsiMesic, VYCHOZI_SPOTREBA, ZAKLADY, JEDNOTKY, SKUPINY_SPOTREBY, ZDROJE_HODNOT,
 } from '../js/spotreba.js';
-import { vyhodnotNaklady } from '../js/naklady.js';
+import { vyhodnotNaklady, nalezyCeniku } from '../js/naklady.js';
 
 let ok = 0;
 const chyby = [];
@@ -100,6 +100,10 @@ const v = vodaNaDen(sBoudou, VYCHOZI_SPOTREBA, nav);
 over('nejvytíženější den podle kamer', [v.nejvic.den, Math.round((v.nejvic.osmoza / v.prumer.osmoza) * 10) / 10], ['2099-04-10', 2.8]);
 const vse = vyhodnotNaklady({ vyuctovani: vyuct, odecty, vycetky, trhDny: [...trh].map(([d, x]) => ({ den: d, ...x })), ceny, radky: VYCHOZI_SPOTREBA, dnes: '2099-12-16', dodavatele: [], faktury: [] });
 over('odhad měsíce, za který faktura ještě nepřišla', vse.odhady.map((o) => [o.obdobi, o.bezi, o.zaklady.dni, o.celkem > 5000, o.celyMesic > o.celkem]), [['2099-12-01', true, 15, true, true]]);
+blizko('výkon podlahovky z průtokoměrů a teplot', vykonTopeni(10, 42, 19), 14.95, 0.001);
+const cenikTrhu = [{ klic: 'voda_ricni', nazev: 'Voda z řeky', plati_od: '2098-01-01', hodnota: 5 }, { klic: 'teplo_primar', nazev: 'Teplo', plati_od: '2098-01-01', hodnota: 600 }, { klic: 'teplo_primar', nazev: 'Teplo', plati_od: '2099-01-01', hodnota: 650 }, { klic: 'el_dan', nazev: 'Daň', plati_od: '2098-01-01', hodnota: 0.03 }];
+over('loňský ceník trhu: do 20. ledna ticho, pak jednou za rok řekne, co chybí', [nalezyCeniku(cenikTrhu, '2099-01-19').length, ...nalezyCeniku(cenikTrhu, '2099-02-03').map((n) => [n.klic, n.uroven, n.text.includes('Voda z řeky. '), n.text.includes('Teplo')])], [0, ['cenik:2099', 'oranzova', true, false]]);
+over('cena, která platí až od budoucna, se jako letošní nepočítá', nalezyCeniku([{ klic: 'x', nazev: 'X', plati_od: '2098-01-01' }, { klic: 'x', nazev: 'X', plati_od: '2099-11-01' }], '2099-03-01').length, 1);
 over('prázdná data nespadnou', vyhodnotNaklady({ dnes: '2099-12-16' }).nalezy, []);
 
 // ---------- Denní funkce trh přes Deno ----------

@@ -203,7 +203,10 @@ function kartaHlidace(ctx, zaznamy) {
   const vykyvy = nove.filter((x) => String(x.klic || '').startsWith('vykyv:')).length;
   const voda = nove.some((x) => /^vykyv:(voda|bezprovozu|interval|tyden|test):/.test(`${x.klic || ''}:`));
   const energie = nove.some((x) => String(x.klic || '').startsWith('vykyv:') && !/^vykyv:(voda|bezprovozu|interval|tyden|test):/.test(`${x.klic}:`));
+  // Podezřelosti v nákladech (funkce trh, db/049)
+  const naklady = nove.filter((x) => String(x.klic || '').startsWith('naklady:')).length;
   const titulek = vykyvy === n ? (n === 1 ? 'nestandardní výkyv' : `${n} ${n < 5 ? 'nestandardní výkyvy' : 'nestandardních výkyvů'}`)
+    : naklady + vykyvy === n ? (n === 1 ? 'podezřelost v nákladech' : `${n} ${n < 5 ? 'podezřelosti' : 'podezřelostí'} v nákladech`)
     : n === 1 ? 'něco se nepovedlo' : `${n} ${n < 5 ? 'problémy' : 'problémů'}`;
   const karta = h('section', { class: 'karta hlidac-domu' },
     h('h2', null, `⚠️ Hlídač: ${titulek}`),
@@ -216,7 +219,8 @@ function kartaHlidace(ctx, zaznamy) {
       } }, '✓ Beru na vědomí'),
       voda ? h('a', { class: 'tl svetle', href: '#/energie' }, '💧 Voda →') : null,
       energie ? h('a', { class: 'tl svetle', href: '#/energie/rozbor' }, '📈 Rozbor →') : null,
-      vykyvy < n ? h('a', { class: 'tl svetle', href: '#/servis/panel' }, '🛡️ Hlídač →') : null));
+      naklady ? h('a', { class: 'tl svetle', href: '#/naklady' }, '💸 Náklady →') : null,
+      vykyvy + naklady < n ? h('a', { class: 'tl svetle', href: '#/servis/panel' }, '🛡️ Hlídač →') : null));
   return karta;
 }
 

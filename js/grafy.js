@@ -18,6 +18,12 @@ export const BARVY = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#0
 export const SEDA = '#9aa3ad';
 const ZKRATKY = ['led', 'úno', 'bře', 'dub', 'kvě', 'čvn', 'čvc', 'srp', 'zář', 'říj', 'lis', 'pro'];
 export const zkratka = (obdobi) => ZKRATKY[Number(obdobi.slice(5, 7)) - 1];
+/** Popisky měsíců pod grafem: rok se připíše k prvnímu měsíci a ke každému lednu, když graf přesahuje jeden rok. */
+const popisky = (body) => {
+  const viceLet = new Set(body.map((b) => b.id.slice(0, 4))).size > 1;
+  return body.map((b, i) => ({ mesic: b.popis || zkratka(b.id), rok: viceLet && (i === 0 || body[i - 1].id.slice(0, 4) !== b.id.slice(0, 4)) ? b.id.slice(0, 4) : null }));
+};
+const popisekMesice = (p, x, V, trida) => [s('text', { x, y: V - 11, 'text-anchor': 'middle', class: trida }, p.mesic), p.rok ? s('text', { x, y: V - 2, 'text-anchor': 'middle', class: `rok ${trida}` }, p.rok) : null];
 const cs = (v, des = 0) => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: des }).format(v);
 /** Krátké číslo do grafu: 84 381 → 84 tis. */
 export const kratce = (v, des = 0) => (Math.abs(v) >= 10000 ? `${cs(v / 1000)} tis.` : cs(v, Math.abs(v) >= 100 ? 0 : des));
@@ -59,6 +65,7 @@ export function sloupce(body, rady, { jednotka = '', des = 0, vybrany = null, po
   const y = (v) => T + (V - T - D) * (1 - v / strop);
   const sirka = (W - L - P) / Math.max(body.length, 1);
   const vsechny = body.length <= 7;
+  const dole_ = popisky(body);
   return s('svg', { viewBox: `0 0 ${W} ${V}`, class: 'graf', role: 'img', 'aria-label': popisek },
     s('defs', {}, s('pattern', { id: vzor, width: 5, height: 5, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, s('rect', { width: 5, height: 5, fill: '#fdebed' }), s('rect', { width: 2, height: 5, fill: '#d0202e' }))),
     body.map((b, i) => zona(b, i, sirka, V, vybrany, poVyberu, `${nazevMesice(b.id)}: ${b.faktura != null ? `faktura ${cs(b.faktura, des)}, model ` : ''}${cs(soucet(b), des)} ${jednotka}`)),
@@ -82,7 +89,7 @@ export function sloupce(body, rady, { jednotka = '', des = 0, vybrany = null, po
       return s('g', { class: 'bez-mysi' }, casti, navic,
         b.faktura != null ? s('line', { x1: x - 3, x2: x + w + 3, y1: y(b.faktura), y2: y(b.faktura), class: 'faktura-cara' }) : null,
         vsechny || b.id === vybrany ? s('text', { x: x + w / 2, y: y(b.faktura != null && y(b.faktura) - y(celkem) > 14 ? b.faktura : horni) - 5, 'text-anchor': 'middle', class: 'hodnota' }, kratce(b.faktura ?? celkem, des)) : null,   // číslo patří k faktuře, ne k modelu nad ní
-        body.length <= 12 || i % 2 === (body.length - 1) % 2 ? s('text', { x: L + sirka * i + sirka / 2, y: V - 10, 'text-anchor': 'middle', class: b.id === vybrany ? 'vybrany' : '' }, b.popis || zkratka(b.id)) : null);
+        body.length <= 13 || i % 2 === (body.length - 1) % 2 ? popisekMesice(dole_[i], L + sirka * i + sirka / 2, V, b.id === vybrany ? 'vybrany' : '') : null);
     }));
 }
 
@@ -108,5 +115,5 @@ export function cary(body, rady, { jednotka = '', des = 1, vybrany = null, poVyb
         r.carkovane ? null : body.map((b, i) => (b.hodnoty[r.klic] == null ? null : s('circle', { cx: x(i), cy: y(b.hodnoty[r.klic]), r: b.id === vybrany ? 4.6 : 3.6, fill: r.barva, class: 'bod' }))));
     }),
     videt.map((k) => s('text', { x: x(k.i) + 8, y: k.yy + 3.5, class: 'hodnota bez-mysi' }, cs(k.v, des))),
-    body.map((b, i) => (body.length <= 12 || i % 2 === (body.length - 1) % 2 ? s('text', { x: x(i), y: V - 10, 'text-anchor': 'middle', class: b.id === vybrany ? 'vybrany bez-mysi' : 'bez-mysi' }, zkratka(b.id)) : null)));
+    popisky(body).map((p, i) => (body.length <= 13 || i % 2 === (body.length - 1) % 2 ? popisekMesice(p, x(i), V, `bez-mysi ${body[i].id === vybrany ? 'vybrany' : ''}`) : null)));
 }

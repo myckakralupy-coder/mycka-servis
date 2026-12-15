@@ -396,19 +396,21 @@ Více → Náklady, jen správce. Všechno počítá appka a dvě funkce bez AI,
 
 - **📊 Přehled** – náklady po měsících podle kategorií (faktury bez DPH za měsíc, ke kterému patří, platby z účtu bez
   faktury, hotové výplaty z výčetek), co zbývá zaplatit, odhad energií běžícího měsíce a **⚠️ Podezřelosti**. Podezřelost
-  jde odkliknout („Vím o tom“) nebo k ní napsat poznámku.
+  jde odkliknout („Vím o tom“), víc už se neukáže.
 - **🧾 Faktury** – archiv s hledáním i v položkách, PDF, splatností a spárováním s platbami z účtu (`parujPlatby`:
   variabilní symbol, účet, částka, i jedna platba za víc faktur). Platby bez faktury se zařadí ťuknutím, stejná příště sama.
 - **🔬 Spotřeba** – kolik vody, elektřiny a tepla má myčka spotřebovat podle motohodin, průtoků, štítků, počasí a směn
   (`js/spotreba.js`), proti faktuře; co je navíc, je červeně šrafované. Když se rozdíl chová jako zapomenuté topení,
-  řekne kolik kW a od jaké teploty (`hledejTopeni`). Elektroměr v boudě (klimatizace + Tesla) se zapisuje tady.
+  řekne kolik kW a od jaké teploty (`hledejTopeni`). Elektroměr v boudě (klimatizace + Tesla) se zapisuje tady, jde tu
+  změřit i průtok pistole a výkon podlahovky (průtokoměry na rozdělovači × rozdíl teplot, `vykonTopeni`).
 - **📉 Trh** – co platíme proti burze, fixaci, distribuci, teplu z parovodu a vodě z řeky (`trh_cena` jde upravit).
 - **🎛️ Proměnné** – čísla modelu (`spotreba`): měnit, vypnout, přidat vlastní proměnnou nebo spotřebič. Místo čísla jde
   napsat vzorec z jiných proměnných (`prutok * vyuziti / 100`). Zdroj štítek / odhad / ceník / změřeno / doplň. Hodnotu
   jde dopočítat z faktur (`dopocitejHodnotu`). Model se přepočítá i zpětně.
 
 Podezřelosti: spotřeba nad model, cena nad trh nebo skok ceny, dvojí platba, po splatnosti, jiný účet než dřív,
-dvakrát stejná faktura, faktura výrazně vyšší než obvykle, zdražená položka, nový dodavatel, chybějící pravidelná faktura.
+dvakrát stejná faktura, faktura výrazně vyšší než obvykle, zdražená položka, nový dodavatel, chybějící pravidelná faktura
+a po 20. lednu ceník trhu, který je ještě loňský (voda z Vltavy, distribuce, teplo – mění se k 1. lednu, zadává se ručně).
 Vážné pošle funkce `trh` ráno do telefonu, každou jen jednou.
 
 ## Flotily (kdo zaplatil a kdo dluží)

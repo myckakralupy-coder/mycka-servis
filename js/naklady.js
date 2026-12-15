@@ -218,6 +218,18 @@ export function nalezyFaktur(rozbor, { dnes, limit = 50, dni = 120 } = {}) {
   return seradNalezy(v);
 }
 
+/** Regulované ceny a ceníky se mění k 1. lednu. Když po 20. lednu letošní chybí, srovnání by běželo s loňskými – řekne si o ně. */
+export function nalezyCeniku(ceny, dnes) {
+  const rok = dnes.slice(0, 4);
+  const stare = new Map();
+  if (dnes < `${rok}-01-20`) return [];
+  for (const c of ceny || []) if (c.klic !== 'el_dan' && c.plati_od <= dnes) stare.set(c.klic, { ...c, letos: Boolean(stare.get(c.klic)?.letos) || c.plati_od >= `${rok}-01-01` });
+  const chybi = [...stare.values()].filter((c) => !c.letos).map((c) => c.nazev);
+  if (!chybi.length) return [];
+  return [{ klic: `cenik:${rok}`, skupina: 'energie', uroven: 'oranzova', ikona: '📋', nazev: `Ceník trhu je ještě loňský (${chybi.length} ${chybi.length === 1 ? 'cena' : chybi.length < 5 ? 'ceny' : 'cen'})`,
+    text: `Doplň ceny pro rok ${rok}: ${chybi.join(', ')}. Náklady → Trh → Ceník, ťukni na cenu a dej „Nová cena od…“. Do té doby se srovnává se starými.`, obdobi: `${dnes.slice(0, 7)}-01`, kc: null }];
+}
+
 // ---------- Všechno dohromady ----------
 /**
  * Celé vyhodnocení z tabulek databáze (appka i denní funkce trh): mesice (prehledEnergii), spotreba (faktury × model),
@@ -238,7 +250,7 @@ export function vyhodnotNaklady({ vyuctovani = [], odecty = [], vodomer = [], bo
   const spotreba = srovnaniSpotreby(mesice, podklady);
   const srovnani = srovnaniTrhu(mesice, { trh, ceny, radky });
   const rozbor = rozborFaktur({ faktury, pohyby, zarazeni, dodavatele, ucet, dnes });
-  const nalezy = seradNalezy([...nalezyEnergii(spotreba, srovnani, { radky }), ...nalezyFaktur(rozbor, { dnes, limit: promennaNebo(radky, 'lim_faktura', 50) })]);
+  const nalezy = seradNalezy([...nalezyEnergii(spotreba, srovnani, { radky }), ...nalezyCeniku(ceny, dnes), ...nalezyFaktur(rozbor, { dnes, limit: promennaNebo(radky, 'lim_faktura', 50) })]);
 
   // Odhad měsíců, za které faktura ještě nepřišla (i rozběhnutého): model × burza s poslední přirážkou a poslední ceny
   const odhady = [];

@@ -2,7 +2,7 @@
 // motohodin, počasí a štítků proti faktuře, ceny proti trhu a místo, kde se všechna čísla modelu mění a přidávají.
 import { h, panel, potvrd, toast, prazdne, nahrad, vyber } from '../ui.js';
 import { formatKc, formatDatum, formatCas, dnesISO, nazevMesice, pridejDny, radaVodomeru } from '../logika.js';
-import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni } from '../spotreba.js';
+import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni, vykonTopeni } from '../spotreba.js';
 import { sloupce, cary, legenda, zkratka, BARVY, SEDA } from '../grafy.js';
 import { kartaNalezu } from './naklady.js';
 
@@ -11,7 +11,8 @@ const procent = (x) => (x == null ? '' : `${x >= 0 ? '+' : '−'}${cz(Math.abs(x
 const cislo = (v) => { const t = String(v ?? '').replace(/\s/g, '').replace(',', '.'); return t === '' ? null : Number(t); };
 const pole = (popis, prvek, pod = null) => h('label', { class: 'pole blok' }, h('div', { class: 'label' }, popis), prvek, pod ? h('small', { class: 'vedlejsi' }, pod) : null);
 const kratky = (obdobi) => `${zkratka(obdobi)} ${obdobi.slice(2, 4)}`;
-const jeTrh = (x) => /^(prirazka|pripojka|teplo|zdrazeni)/.test(x.klic);
+const jeTrh = (x) => /^(prirazka|pripojka|teplo|zdrazeni|cenik)/.test(x.klic);
+const cena = (x) => (x == null || !Number.isFinite(x) ? '–' : new Intl.NumberFormat('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x));   // ceny v tabulce pod sebou, ať sedí desetinné čárky
 
 // Do kterého dílu sloupce spotřebič patří (barvy mají pevné pořadí)
 const DILY = {
@@ -71,6 +72,7 @@ export function prehledSpotreby(ctx, n) {
     kartaOdhadu(n),
     kartaBoudy(ctx, n),
     kartaPrutoku(ctx, n),
+    kartaPodlahovky(ctx, n),
     h('p', { class: 'napoveda' }, 'Model je odhad. Čím víc čísel v Proměnných bude ze štítků a změřených, tím přesněji pozná, kde něco utíká.'));
 }
 
@@ -95,7 +97,7 @@ function rozpadSpotreby(ctx, n, m, k) {
         radekT(h('b', null, 'Podle modelu'), m.model[k], 'soucet'),
         x.faktura != null ? radekT(h('b', null, 'Faktura'), x.faktura, 'soucet') : null,
         x.rozdil != null ? radekT(h('b', null, x.rozdil >= 0 ? 'Navíc' : 'Míň'), x.rozdil, x.uroven || '', `${procent(x.podil)}${k === 'elektrina' ? ` · jako ${cz(m.prikonNavic, 1)} kW pořád` : ''}`) : null)),
-    k === 'teplo' && x.faktura != null ? h('p', { class: 'napoveda' }, 'Teplo na faktuře je všechno dohromady: voda na mytí i podlahovka, která se hřeje z téže teplé vody přes výměník.') : null);
+    k === 'teplo' && x.faktura != null ? h('p', { class: 'napoveda' }, 'Teplo na faktuře je všechno dohromady: voda na mytí, podlahovka, která se hřeje z téže teplé vody přes výměník, i ztráty cestou.') : null);
 }
 
 /** 🫧 Osmóza a teplá voda na den: kolik, jak dlouho se vyrábí, nejvytíženější den. */
@@ -165,6 +167,27 @@ function kartaPrutoku(ctx, n) {
     h('div', { class: 'dve-pole' }, pole('Vodoměr před (m³)', od), pole('Vodoměr po (m³)', do_)), pole('Kolik minut to teklo', min), vysledek);
 }
 
+/** 🧪 Kolik bere podlahovka: průtokoměry na rozdělovači × o kolik se voda ochladí (Michal 15. 12.: „na podlahovku a taky větší ztráty“). */
+function kartaPodlahovky(ctx, n) {
+  const [litry, vstup, vystup] = ['součet, např. 10', 'např. 42', 'např. 19'].map((p) => h('input', { class: 'vstup', type: 'text', inputmode: 'decimal', placeholder: p, autocomplete: 'off' }));
+  const vysledek = h('div', { 'aria-live': 'polite' });
+  const r = n.p.radky.find((x) => x.klic === 'podlaha');
+  const gj = n.v.trh[n.v.trh.length - 1]?.teplo;
+  const spocti = () => {
+    const [l, a, b] = [litry, vstup, vystup].map((i) => cislo(i.value));
+    const kw = vykonTopeni(l, a, b);
+    if ([l, a, b].some((x) => x == null || !Number.isFinite(x)) || !(l > 0) || !(kw > 0)) { nahrad(vysledek, null); return; }
+    nahrad(vysledek, h('p', { class: 'popis' }, 'Podlaha teď bere ', h('b', null, `${cz(kw, 1)} kW`), gj ? `, to je asi ${formatKc(kw * 0.0036 * gj)} za hodinu` : '', r ? ` (model počítá s ${cz(Number(r.hodnota), 1)} kW).` : '.'),
+      r && kw < 80 ? h('button', { class: 'tl svetle', type: 'button', onclick: async () => {
+        try { await ctx.data.ulozSpotrebu({ ...r, hodnota: Math.round(kw * 10) / 10, zdroj: 'mereni', poznamka: `Změřeno na rozdělovači ${formatDatum(ctx.dnes, true)}: ${cz(l, 1)} l/min, ${cz(a, 1)} → ${cz(b, 1)} °C.` }); toast('Uloženo, model se přepočítal'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
+      } }, 'Uložit do modelu') : null);
+  };
+  for (const i of [litry, vstup, vystup]) i.addEventListener('input', spocti);
+  return h('details', { class: 'karta faktury-mesic' }, h('summary', null, h('span', null, '🧪 Změřit podlahovku')),
+    h('p', { class: 'popis' }, 'Až podlahovka poběží aspoň půl hodiny: na rozdělovači sečti průtokoměry všech okruhů a opiš teploty, stejné jako do rutiny.'),
+    pole('Průtok všech okruhů (l/min)', litry), h('div', { class: 'dve-pole' }, pole('Červená, vstup (°C)', vstup), pole('Modrá, výstup (°C)', vystup)), vysledek);
+}
+
 // =====================================================================
 // 📈 Trh
 // =====================================================================
@@ -185,7 +208,7 @@ export function prehledTrhu(ctx, n) {
   const dlazdice = (nazev, hodnota, pod) => h('div', { class: 'dlazdice-cislo' }, h('span', null, nazev), h('b', null, hodnota), pod ? h('small', null, pod) : null);
   const tabulka = (hlava, radky) => h('div', { class: 'tabulka-posuv' }, h('table', { class: 'tabulka-energii' }, h('thead', null, h('tr', null, hlava.map((x) => h('th', null, x)))), h('tbody', null, radky)));
   const body = (klice) => t.map((m) => ({ id: m.obdobi, hodnoty: Object.fromEntries(klice.map((k) => [k, m[k] ?? null])) }));
-  const navic = t.filter((m) => m.obdobi.startsWith(ctx.dnes.slice(0, 4))).reduce((a, m) => a + Math.max(0, m.protiPripojceKc || 0), 0);
+  const navic = t.filter((m) => m.obdobi.startsWith(ctx.dnes.slice(0, 4))).reduce((a, m) => a + (m.protiPripojceKc || 0), 0);
   const sprava = t.filter((m) => m.obdobi.startsWith(ctx.dnes.slice(0, 4))).reduce((a, m) => a + (m.spravaKc || 0), 0);
   const trida = (x, mez) => (x == null ? '' : x > 2 * mez ? 'cervena' : x > mez ? 'oranzova' : '');
   const lim = (k, d) => promennaNebo(n.p.radky, k, d);
@@ -194,14 +217,14 @@ export function prehledTrhu(ctx, n) {
     h('div', { class: 'dlazdice-cisla' },
       dlazdice('Burza dnes', dnes ? `${cz(Number(dnes.spot_kc) / 1000)} Kč` : '–', dnes ? `za kWh, ${formatDatum(dnes.den)}` : null),
       dlazdice('Posledních 30 dní', prumer30 ? `${cz(prumer30)} Kč` : '–', prumerRok ? `za rok průměr ${cz(prumerRok)} Kč` : null),
-      dlazdice('Proti vlastní přípojce', formatKc(navic), `navíc za rok ${ctx.dnes.slice(0, 4)}`),
+      dlazdice('Proti vlastní přípojce', formatKc(Math.abs(navic)), `${navic >= 0 ? 'navíc' : 'méně'} za rok ${ctx.dnes.slice(0, 4)}`),
       dlazdice('Správa el. zařízení', formatKc(sprava), 'jen tahle položka za rok')),
     h('div', { class: 'trh-stav' }, nacist, h('span', null, stav?.naposledy ? `Trh se stahuje sám každé ráno, naposledy ${formatDatum(dnesISO(new Date(stav.naposledy)))} v ${formatCas(stav.naposledy)}.${stav.chyba ? ` Nepovedlo se: ${stav.chyba}.` : ''}` : 'Trh se stahuje sám každé ráno.')),
     t.length < 2 ? null : h('section', { class: 'karta' },
       h('h2', null, '⚡ Elektřina: faktura proti trhu'),
       h('div', { class: 'graf-obal' }, cary(body(['celkem', 'silova', 'spot', 'pripojka']), [{ klic: 'celkem', nazev: 'platíš celkem', barva: BARVY[0] }, { klic: 'silova', nazev: 'z toho elektřina', barva: BARVY[1] }, { klic: 'spot', nazev: 'burza', barva: BARVY[2] }, { klic: 'pripojka', nazev: 'vlastní přípojka', barva: '#5a6472', carkovane: true }], { jednotka: 'Kč/kWh', des: 1, popisek: 'Cena elektřiny za kWh proti burze a vlastní přípojce' })),
       legenda([{ nazev: 'platíš celkem (i správa)', barva: BARVY[0] }, { nazev: 'elektřina na faktuře', barva: BARVY[1] }, { nazev: 'burza', barva: BARVY[2] }, { nazev: 'běžná cena s vlastní přípojkou', trida: 'carkovane' }]),
-      tabulka(['Kč/kWh', 'Burza', 'Faktura', 'Přirážka', 'Správa', 'Celkem', 'Přípojka', 'Rozdíl Kč'], [...t].reverse().map((m) => h('tr', null, h('td', null, kratky(m.obdobi)), h('td', null, cz(m.spot)), h('td', null, cz(m.silova)), h('td', { class: trida(m.prirazka, lim('lim_prirazka', 1.5)) || (m.prirazka > lim('lim_prirazka', 1.5) ? 'oranzova' : '') }, cz(m.prirazka)), h('td', null, cz(m.sprava)), h('td', null, h('b', null, cz(m.celkem))), h('td', null, cz(m.pripojka)), h('td', { class: trida(m.protiPripojce, lim('lim_elektrina', 15) / 100) }, m.protiPripojceKc == null ? '–' : `${m.protiPripojceKc > 0 ? '+' : ''}${cz(m.protiPripojceKc, 0)}`)))),
+      tabulka(['Kč/kWh', 'Burza', 'Faktura', 'Přirážka', 'Správa', 'Celkem', 'Přípojka', 'Rozdíl Kč'], [...t].reverse().map((m) => h('tr', null, h('td', null, kratky(m.obdobi)), h('td', null, cena(m.spot)), h('td', null, cena(m.silova)), h('td', { class: trida(m.prirazka, lim('lim_prirazka', 1.5)) || (m.prirazka > lim('lim_prirazka', 1.5) ? 'oranzova' : '') }, cena(m.prirazka)), h('td', null, cena(m.sprava)), h('td', null, h('b', null, cena(m.celkem))), h('td', null, cena(m.pripojka)), h('td', { class: trida(m.protiPripojce, lim('lim_elektrina', 15) / 100) }, m.protiPripojceKc == null ? '–' : `${m.protiPripojceKc > 0 ? '+' : ''}${cz(m.protiPripojceKc, 0)}`)))),
       h('p', { class: 'napoveda' }, 'Přirážka = o kolik je elektřina na faktuře dražší než průměr burzy za ten měsíc. Distribuce, služby a daň na vysokém napětí dělají zhruba 1,1–1,5 Kč za kWh. Přípojka = kolik by stála, kdyby myčka měla vlastní smlouvu s fixní cenou.'),
       h('details', { class: 'jak-hlidam' }, h('summary', null, 'Co si od pronajímatele vyžádat'),
         h('ul', null, h('li', null, 'Počáteční a konečný stav elektroměru, vodoměru a měřiče tepla na každé faktuře.'), h('li', null, 'Za kolik elektřinu sám nakupuje (faktura dodavatele) a z čeho se skládá přirážka.'), h('li', null, 'Co přesně je ve „správě elektrického zařízení“ a doklady k těm nákladům.'), h('li', null, 'Novou cenu po zafixování a od kdy platí.')))),
@@ -214,7 +237,7 @@ export function prehledTrhu(ctx, n) {
     posledni?.voda != null ? h('section', { class: 'karta' },
       h('h2', null, '💧 Studená říční voda'),
       h('p', { class: 'popis' }, 'Platíš ', h('b', null, `${cz(posledni.voda)} Kč za m³`), posledni.vodaTrh ? `. Surová voda z Vltavy stojí ${cz(posledni.vodaTrh)} Kč, pronajímatel si tedy za čerpání a rozvod bere ${cz(posledni.voda - posledni.vodaTrh)} Kč (${cz(posledni.nasobekVody, 1)}násobek).` : '.'),
-      tabulka(['Kč/m³', 'Platíš', 'Vltava', 'm³', 'Kč'], [...t].reverse().map((m) => h('tr', null, h('td', null, kratky(m.obdobi)), h('td', null, cz(m.voda)), h('td', null, cz(m.vodaTrh)), h('td', null, cz(m.m3, 0)), h('td', null, m.m3 && m.voda ? formatKc(m.m3 * m.voda) : '–'))))) : null,
+      tabulka(['Kč/m³', 'Platíš', 'Vltava', 'm³', 'Kč'], [...t].reverse().map((m) => h('tr', null, h('td', null, kratky(m.obdobi)), h('td', null, cena(m.voda)), h('td', null, cena(m.vodaTrh)), h('td', null, cz(m.m3, 0)), h('td', null, m.m3 && m.voda ? formatKc(m.m3 * m.voda) : '–'))))) : null,
     kartaCeniku(ctx, n));
 }
 

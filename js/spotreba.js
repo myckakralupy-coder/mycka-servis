@@ -345,6 +345,12 @@ export const vsechnoNaraz = (m) => ['voda', 'elektrina', 'teplo'].every((k) => m
 
 // ---------- Trh ----------
 /** Cena z ceníku platná v daný den (poslední s platností do toho dne), jinak null. */
+/**
+ * Skutečný výkon podlahovky z průtokoměrů na rozdělovači a dvou teploměrů: litry za minutu × o kolik se směs ochladí.
+ * 3,9 kJ/(l·K) platí pro nemrznoucí směs (čistá voda má 4,19).
+ */
+export const vykonTopeni = (litryMin, vstup, vystup, teplo = 3.9) => (Number(litryMin) / 60) * teplo * (Number(vstup) - Number(vystup));
+
 export function cenaKDni(ceny, klic, den) {
   const c = (ceny || []).filter((x) => x.klic === klic && x.plati_od <= den).sort((a, b) => (a.plati_od < b.plati_od ? -1 : 1)).pop();
   return c ? Number(c.hodnota) : null;

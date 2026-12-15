@@ -66,6 +66,7 @@ Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje
 | **Více → Kontakty** | servis, dodavatelé, havárie | `kontakty` |
 | **Více → Návody** | postupy s fotkami | `navody` |
 | **Více → Kalendář** | směny, akce, plánovaný servis | (přes `prehled`/`servis`) |
+| **Více → Náklady** | archiv faktur, náklady po měsících, spotřeba proti modelu, ceny proti trhu (jen správce) | (jen v appce) |
 | **Správa** | lidé, sazby, nastavení, 🤖 AI | (jen v appce) |
 
 ## 5b. Appka krok za krokem (co kde ťuknout)
@@ -100,6 +101,7 @@ vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hl
 | Ředění RIMu (nemrznoucí směs) | **Více → 🧪 Ředění RIMu** (`#/rim`) – kalkulačka |
 | Upozornění do telefonu | **Více → 🔔 Upozornění** (`#/upozorneni`) |
 | Tržby (jen správce) | **Tržby** (`#/trzby`): Měsíce, Náklady (**+ Přidat náklad**), Počítadla, Rozdělení, Výčetka, Banka, Flotily, Srovnání |
+| Náklady, faktury, energie proti trhu (jen správce) | **Více → 💸 Náklady** (`#/naklady`): Přehled (⚠️ podezřelosti, náklady po měsících, co zaplatit), 🧾 Faktury (`#/naklady/faktury`, hledání i v položkách), 🔬 Spotřeba (`#/naklady/spotreba`, kam jde voda, elektřina a teplo), 📈 Trh (`#/naklady/trh`), 🎛️ Proměnné (`#/naklady/promenne`, čísla modelu se mění a přidávají tady). Faktury z e-mailu posílá skript: **Správa → Nastavení → 🧾 Faktury z e-mailu** |
 | Lidé, sazby, nastavení (jen správce) | **Více → ⚙️ Správa** (`#/sprava`): Lidé (**+ Přidat člověka**), Nastavení, 🤖 AI |
 | AI | kulaté tlačítko **💬** vpravo dole na každé stránce, nebo **Více → 💬 Chat s AI** (`#/chat`) – kdo ho má zapnutý; připojení chatu, Grok a Claude (správce): **Více → 🤖 Moje AI** (`#/sprava/ai`); chat zapnout/vypnout člověku: **Správa → Lidé** |
 

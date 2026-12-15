@@ -50,7 +50,7 @@ export function kartaNalezu(ctx, n, { jen = null, nadpis = '⚠️ Podezřelosti
   const polozka = (x) => {
     const znam = n.vim.get(x.klic);
     const faktura = x.fakturaId ? n.v.rozbor.faktury.find((f) => f.id === x.fakturaId) : null;
-    const kam = /^(prirazka|pripojka|teplo|zdrazeni)/.test(x.klic) ? ['#/naklady/trh', 'Trh'] : x.skupina === 'energie' ? ['#/naklady/spotreba', 'Spotřeba'] : x.klic.startsWith('platby:') ? ['#/naklady/faktury', 'Zařadit'] : null;
+    const kam = /^(prirazka|pripojka|teplo|zdrazeni|cenik)/.test(x.klic) ? ['#/naklady/trh', 'Trh'] : x.skupina === 'energie' ? ['#/naklady/spotreba', 'Spotřeba'] : x.klic.startsWith('platby:') ? ['#/naklady/faktury', 'Zařadit'] : null;
     return h('li', { class: `vykyv ${znam ? '' : x.uroven}` },
       h('div', { class: 'vykyv-nazev' }, h('span', { 'aria-hidden': 'true' }, `${znam ? '✔️' : IKONY[x.uroven]} ${x.ikona} `), x.nazev),
       h('div', { class: 'vedlejsi' }, x.text),
@@ -121,7 +121,10 @@ function prehled(ctx, n) {
 
 /** Rozpad měsíce po kategoriích; ťuknutím se rozbalí faktury a platby. */
 function rozpadMesice(ctx, n, m, mesice) {
-  const radky = KATEGORIE.filter((k) => m.kat[k.id]).map((k) => ({ ...k, kc: m.kat[k.id], obvykle: median(mesice.filter((x) => x.mesic !== m.mesic && x.mesic < `${ctx.dnes.slice(0, 7)}-01`).map((x) => x.kat[k.id] || 0)) })).sort((a, b) => b.kc - a.kc);
+  // Obvyklá částka: chemie nebo díly se nekupují každý měsíc, medián by u nich byl skoro nula – proto aspoň průměr
+  const ostatni = mesice.filter((x) => x.mesic !== m.mesic && x.mesic < `${ctx.dnes.slice(0, 7)}-01`);
+  const obvykleKat = (id) => { const c = ostatni.map((x) => x.kat[id] || 0); return c.length ? Math.max(median(c), c.reduce((a, b) => a + b, 0) / c.length) : 0; };
+  const radky = KATEGORIE.filter((k) => m.kat[k.id]).map((k) => ({ ...k, kc: m.kat[k.id], obvykle: obvykleKat(k.id) })).sort((a, b) => b.kc - a.kc);
   return h('div', { class: 'rozpad' },
     h('h3', { class: 'podnadpis' }, nazevMesice(m.mesic), h('b', null, formatKc(m.celkem))),
     radky.map((k) => {
