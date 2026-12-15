@@ -2226,7 +2226,10 @@ ok++;
   await db.query("insert into public.robot_beh (spusteno, duvod, prikaz, stav, obrazky) values (now() - interval '20 days', 'kontrola', 'kontrola', 'hotovo', '{}'), (now() - interval '20 days', 'kontrola', 'kontrola', 'hotovo', '{spravce/panel/system/stara.jpg}')");
   await planV(`${den2} 11:07`);
   await hotovo();
-  over((await db.query("select count(*)::int n from public.robot_beh where spusteno < now() - interval '14 days'")).rows[0].n === 1,
+  // „Staré“ jako v úklidu: o 14 dní starší než plánovaná kontrola, ne než dnešek – jinak se po čase započítá i kontrola
+  // z pevného data výš (29. 11. 23:22, test Ekonomiky) a test od 14. 12. padal.
+  over((await db.query("select count(*)::int n from public.robot_beh where spusteno < ($1::timestamp at time zone 'Europe/Prague') - interval '14 days'",
+    [`${den2} 11:07`])).rows[0].n === 1,
     'plán: staré kontroly bez fotky se uklidí, s fotkou počká na úklid galerie');
   await db.exec("delete from public.robot_beh");
 
