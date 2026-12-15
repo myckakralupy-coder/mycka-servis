@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { pridejDny, prehledEnergii } from '../js/logika.js';
 import {
   spocitejVzorec, ctiPromenne, promennaNebo, hodinTmy, chladDne, vysavaceKc, zimniDny, zakladyObdobi, spocitejSpotrebu, srovnaniSpotreby, srovnaniTrhu, cenaKDni, nalezyEnergii,
-  hledejTopeni, dopocitejHodnotu, vykonTopeni, bilanceTeple, chybeloTepla, hledejMrazoveTeplo, ztrataTrubky, vodaNaDen, boudaZmereno, dalsiMesic, VYCHOZI_SPOTREBA, ZAKLADY, JEDNOTKY, SKUPINY_SPOTREBY, ZDROJE_HODNOT,
+  hledejTopeni, dopocitejHodnotu, vykonTopeni, bilanceTeple, chybeloTepla, hledejMrazoveTeplo, meridlaProtiModelu, ztrataTrubky, vodaNaDen, boudaZmereno, dalsiMesic, VYCHOZI_SPOTREBA, ZAKLADY, JEDNOTKY, SKUPINY_SPOTREBY, ZDROJE_HODNOT,
 } from '../js/spotreba.js';
 import { vyhodnotNaklady, nalezyCeniku } from '../js/naklady.js';
 
@@ -112,6 +112,11 @@ over('bez motohodin se nehádá', bilanceTeple(srovnaniSpotreby(prehledEnergii([
 const boudaOdecty = [{ datum: '2099-03-30', stav: 1000 }, { datum: '2099-04-02', stav: 1030 }, { datum: '2099-05-01', stav: 1600 }];
 over('elektroměr v boudě za měsíc (mezi odečty rovnoměrně)', [Math.round(boudaZmereno(boudaOdecty, '2099-04-01', '2099-05-01')), boudaZmereno(boudaOdecty, '2099-05-01', '2099-06-01')], [580, null]);
 const sBoudou = srovnaniSpotreby(prehled, { radky: VYCHOZI_SPOTREBA, odecty, trh, bouda: boudaOdecty }).find((m) => m.obdobi === '2099-04-01');
+const denModel = (od, do_, fn) => fn(srovnaniSpotreby([{ obdobi: od, do_, ceny: {} }], { radky: VYCHOZI_SPOTREBA, odecty, trh })[0]);
+const vodaJara = denModel('2099-04-10', '2099-06-10', (s) => s.model.voda);
+const merky = meridlaProtiModelu({ vodomer: [{ datum: '2099-03-01', stav: 100 }, { datum: '2099-04-10', stav: 400 }, { datum: '2099-06-08', stav: 400 + vodaJara }, { datum: '2099-06-10', stav: 400 + vodaJara * 1.1 }], bouda: boudaOdecty }, { radky: VYCHOZI_SPOTREBA, odecty, trh, trzby: { '2099-04': 1 } });
+over('vodoměr proti modelu: úseky aspoň 14 dní od nejnovějšího, tržba měsíce ho neplete', merky.voda.map((x) => [x.od, x.do_, x.dni, Math.round(x.podil * 100)]).slice(0, 1), [['2099-04-10', '2099-06-10', 61, 10]]);
+over('elektroměr v boudě proti modelu', merky.bouda.map((x) => [x.od, x.do_, Math.round(x.mereno), x.model > 300]), [['2099-04-02', '2099-05-01', 570, true]]);
 over('změřená bouda nahradí odhad', Math.round(sBoudou.model.polozky.filter((p) => p.skupina === 'bouda' && p.medium === 'elektrina').reduce((a, p) => a + p.mnozstvi, 0)), 580);
 const nav = { dny: Array.from({ length: 30 }, (_, i) => ({ den: `2099-04-${String(i + 1).padStart(2, '0')}`, aut: i === 9 ? 300 : 100, cely: true })) };
 const v = vodaNaDen(sBoudou, VYCHOZI_SPOTREBA, nav);

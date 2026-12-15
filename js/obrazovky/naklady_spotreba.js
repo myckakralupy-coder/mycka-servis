@@ -114,6 +114,9 @@ function kartaTepleVody(ctx, n) {
   const kc = b.kc ? ` (asi ${formatKc(b.kc)} bez DPH)` : '';
   const chybelo = chybeloTepla(m, n.v.spotreba);
   const mraz = hledejMrazoveTeplo(n.v.spotreba);
+  // Vlastní vodoměr je přesnější než faktury: trvalý únik by tu byl vidět vždycky
+  const v = n.v.meridla.voda[0];
+  const vodomerText = v?.podil == null ? null : `💧 Vodoměr ${formatDatum(v.od)} až ${formatDatum(v.do_, true)}: ${cz(v.mereno, 0)} m³, podle provozu ${cz(v.model, 0)} m³ (${procent(v.podil)}). ${v.podil > 0.2 ? 'To je moc, udělej test úniku.' : v.podil > 0.1 ? 'Je to trochu víc, sleduj to dál.' : 'Na trvalý únik to nevypadá.'}`;
   const podlaha = n.p.radky.find((r) => r.klic === 'podlaha');
   const vodaText = b.voda > 1 ? `je navíc jen ${cz(b.voda, 0)} m³` : 'navíc není';
   const text = b.zaver === 'teplo' ? `Navíc je ${cz(b.teplo, 1)} GJ tepla${kc}. Kdyby odteklo jako teplá voda, bylo by to ${cz(b.jakoVoda, 0)} m³, ale vody ${vodaText}. Teplo tedy mizí jinudy: podlahovka, trubka z kotelny nebo výměník.${chybelo ? ` O měsíc dřív ale ${cz(chybelo, 1)} GJ chybělo, část může být jen posunutý odečet.` : ''}`
@@ -123,6 +126,7 @@ function kartaTepleVody(ctx, n) {
   return h('section', { class: 'karta' },
     h('h2', null, '🔥💧 Utíká teplá voda?'),
     h('p', { class: 'popis' }, h('b', null, `${nazevMesice(m.obdobi)}: `), text),
+    vodomerText ? h('p', { class: 'popis' }, vodomerText) : null,
     mraz && b.zaver === 'teplo' ? h('div', null,
       h('p', { class: 'popis' }, '❄️ Teplo navíc se drží mrazu: jako by něco bralo ', h('b', null, `${cz(mraz.kw, 0)} kW`), `, kdykoli je venku pod ${cz(mraz.prah, 0)} °C. Tolik hodin bylo v posledním měsíci ${cz(mraz.hodin, 0)}, hlavně v noci. Takhle se chová podlahovka, která se zapíná sama.`),
       podlaha ? h('button', { class: 'tl svetle', type: 'button', onclick: async () => {
@@ -181,12 +185,14 @@ function kartaBoudy(ctx, n) {
     if ((pred && v < pred.stav) || (po && v > po.stav)) { toast('Stav nesedí s ostatními odečty, zkontroluj číslo.', 'chyba'); return; }
     try { await ctx.data.ulozBoudu({ datum: datum.value || ctx.dnes, stav: v }); toast('Zapsáno ⚡'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
   };
+  const b = n.v.meridla.bouda[0];
   return h('section', { class: 'karta' },
     h('h2', null, '🏠 Elektroměr v boudě'),
     h('p', { class: 'popis' }, 'Topení v boudě a nabíjení auta. Když ho zapíšeš vždycky kolem prvního v měsíci, odečte se od faktury a uvidíš, co bere samotná myčka.'),
+    b?.model ? h('p', { class: 'popis' }, 'Bouda s autem bere ', h('b', null, `${cz(b.zaDen, 1)} kWh denně`), `, model počítá ${cz(b.model / b.dni, 1)}. ${Math.abs(b.podil) < 0.25 ? 'To sedí, elektřina navíc tedy není tady.' : b.podil > 0 ? 'To je víc, podívej se na topení a nabíjení.' : 'To je míň, uprav topení nebo nabíjení v Proměnných.'}`) : null,
     h('div', { class: 'dve-pole' }, pole('Stav (kWh)', stav), pole('Den', datum)),
     h('button', { class: 'tl plne', type: 'button', onclick: ulozit }, '⚡ Zapsat stav'),
-    rada.length ? h('ul', { class: 'pohyby' }, [...rada].reverse().slice(0, 8).map((o) => h('li', null, h('span', null, `${formatDatum(o.datum, true)} · ${cz(o.stav, 1)} kWh`), h('b', null, o.spotreba != null ? `+${cz(o.spotreba, 0)} kWh, ${cz((o.spotreba / o.dni / 24) * 1000, 0)} W průměrně` : 'první odečet')))) : null);
+    rada.length ? h('ul', { class: 'pohyby' }, [...rada].reverse().slice(0, 8).map((o) => h('li', null, h('span', null, `${formatDatum(o.datum, true)} · ${cz(o.stav, 1)} kWh`), h('b', null, o.spotreba != null ? `+${cz(o.spotreba, 0)} kWh, ${cz(o.zaDen, 1)} kWh denně` : 'první odečet')))) : null);
 }
 
 /** 🧪 Změř průtok: kolik litrů proteklo vodoměrem za minuty jednoho programu → rovnou do proměnné. */

@@ -303,6 +303,30 @@ export function srovnaniSpotreby(mesice, { radky = [], odecty = [], vstupy = {},
   }
 }
 
+/**
+ * Vlastní měřidla proti modelu (Michal 15. 12.: opsal vodoměr i elektroměr v boudě): úseky mezi odečty aspoň minDni dlouhé,
+ * od nejnovějšího. Vrátí { voda, bouda } = [{ od, do_, dni, mereno, model, podil, zaDen }] (m³ a kWh).
+ */
+export function meridlaProtiModelu({ vodomer = [], bouda = [] }, podklady, minDni = 14) {
+  const useky = (odecty, kolik) => {
+    const rada = radaVodomeru(odecty);
+    const v = [];
+    for (let b = rada.length - 1; b > 0 && v.length < 6;) {
+      let a = b - 1;
+      while (a >= 0 && rozdilDni(rada[a].datum, rada[b].datum) < minDni) a -= 1;
+      if (a < 0) break;
+      const [od, do_, dni, mereno] = [rada[a].datum, rada[b].datum, rozdilDni(rada[a].datum, rada[b].datum), rada[b].stav - rada[a].stav];
+      const [s] = srovnaniSpotreby([{ obdobi: od, do_, ceny: {} }], { ...podklady, trzby: {}, vstupy: {}, bouda: [] });   // jen z odečtů motohodin, tržba je po měsících
+      const model = kolik(s);
+      if (mereno >= 0) v.push({ od, do_, dni, mereno, model, podil: model ? mereno / model - 1 : null, zaDen: mereno / dni });
+      b = a;
+    }
+    return v;
+  };
+  return { voda: useky(vodomer, (s) => (s.mth == null ? null : s.model.voda)),
+    bouda: useky(bouda, (s) => s.model.polozky.filter((p) => p.skupina === 'bouda' && p.medium === 'elektrina').reduce((a, p) => a + p.mnozstvi, 0)) };
+}
+
 /** Kolikrát delší období faktura pokrývá než kalendářní měsíc: podle vody na mytí, odečty nebývají přesně k prvnímu. */
 export const delkaFaktury = (m) => (m.media.voda.podil == null ? 1 : Math.min(1.6, Math.max(0.7, 1 + m.media.voda.podil)));
 const soucin = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);

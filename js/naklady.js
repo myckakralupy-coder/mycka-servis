@@ -2,7 +2,7 @@
 // a podezřelosti (zaplaceno dvakrát, po splatnosti, skok ceny, chybějící faktura…). Čisté výpočty bez obrazovky – stejný
 // kód používá appka (Více → Náklady), denní funkce trh i testy.
 import { pridejDny, rozdilDni, median, nazevMesice, formatKc, formatDatum, cteniCisla, prehledEnergii, trzbaPodlePocitadel } from './logika.js';
-import { seradNalezy, dalsiMesic, srovnaniSpotreby, srovnaniTrhu, nalezyEnergii, trhMesice, promennaNebo } from './spotreba.js';
+import { seradNalezy, dalsiMesic, srovnaniSpotreby, meridlaProtiModelu, srovnaniTrhu, nalezyEnergii, trhMesice, promennaNebo } from './spotreba.js';
 
 export const KATEGORIE = [
   { id: 'energie', nazev: 'Energie', ikona: '⚡' },
@@ -269,5 +269,6 @@ export function vyhodnotNaklady({ vyuctovani = [], odecty = [], vodomer = [], bo
     const kc = { elektrina: s.model.elektrina * ceny_.elektrina, teplo: s.model.teplo * ceny_.teplo, voda: s.model.voda * ceny_.voda };
     odhady.push({ ...s, bezi, spot: t.spot, ceny: ceny_, kc, celkem: kc.elektrina + kc.teplo + kc.voda, celyMesic: bezi ? ((kc.elektrina + kc.teplo + kc.voda) / s.zaklady.dni) * rozdilDni(m, dalsiMesic(m)) : null });
   }
-  return { mesice, spotreba, trh: srovnani, rozbor, nalezy, naklady: nakladyPoMesicich({ faktury: rozbor.faktury, bezFaktury: rozbor.bezFaktury, hotovost }), odhady, trzby, trhDny: trh };
+  const meridla = meridlaProtiModelu({ vodomer, bouda }, podklady);
+  return { mesice, spotreba, meridla, trh: srovnani, rozbor, nalezy, naklady: nakladyPoMesicich({ faktury: rozbor.faktury, bezFaktury: rozbor.bezFaktury, hotovost }), odhady, trzby, trhDny: trh };
 }

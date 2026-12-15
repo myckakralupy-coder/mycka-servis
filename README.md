@@ -410,7 +410,8 @@ Více → Náklady, jen správce. Všechno počítá appka a dvě funkce bez AI,
   mizí teplá voda, studená, jen teplo, nebo je delší odečtové období. Všechna voda jde přes vodoměr, teplá se ohřeje
   v kotelně a vrací se 100 m trubkou v zemi. Teplo, které se drží mrazu, najde `hledejMrazoveTeplo` (kolik kW pod 0 °C).
   Test úniku (Voda a energie) má kroky s ťuknutím a po druhém kroku se zavřenou odbočkou do kotelny řekne, jestli utíká
-  teplá (`zaverTestu`). Ztrátu trubky jde změřit ze dvou teplot (`ztrataTrubky`).
+  teplá (`zaverTestu`). Ztrátu trubky jde změřit ze dvou teplot (`ztrataTrubky`). Vlastní vodoměr a elektroměr v boudě se mezi
+  odečty porovnávají s modelem (`meridlaProtiModelu`), starší odečty jsou převzaté z Notionu („Odečty měřidel“).
 - **📉 Trh** – co platíme proti burze, fixaci, distribuci, teplu z parovodu a vodě z řeky (`trh_cena` jde upravit).
 - **🎛️ Proměnné** – čísla modelu (`spotreba`): měnit, vypnout, přidat vlastní proměnnou nebo spotřebič. Místo čísla jde
   napsat vzorec z jiných proměnných (`prutok * vyuziti / 100`). Zdroj štítek / odhad / ceník / změřeno / doplň. Hodnotu
