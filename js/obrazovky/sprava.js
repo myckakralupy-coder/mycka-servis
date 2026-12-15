@@ -10,6 +10,7 @@ import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js'
 import { zkontrolujHlaseni } from './hlaseni.js';
 import { zapomenHlaskyPosypu } from './posyp.js';
 import { obrazovkaAiObsah } from './ai.js';
+import { kartaPripojovani } from './pripojovani.js';
 
 export async function obrazovkaSprava(ctx, zalozka = 'lide') {
   if (!ctx.spravce) { ctx.prejdi('/'); return h('div'); }
@@ -1008,6 +1009,7 @@ function nastaveni(ctx) {
 
   return h('div', null,
     kartaOdectu(ctx, ulozit),
+    kartaPripojovani(ctx),
     kartaZalohy(ctx),
     kartaWebu(ctx),
     kartaBota(ctx),

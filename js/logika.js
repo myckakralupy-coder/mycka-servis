@@ -1227,6 +1227,33 @@ export function dataKontrol(interval, data = []) {
 }
 const hodinyVPrazeKontrola = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
+// ---------- Připojování k panelu (Michal 15. 12.: „Potřebuji mít vypínací a zapínací všechny připojování k panelu u sebe“) ----------
+// Všechno, co se z appky samo nebo na tlačítko připojuje k panelu myčky. klic = nastavení, vychozi = když v databázi není
+// (stejně v db/055, ve funkci panel-bot a u robota, který se před každým připojením zeptá).
+export const PRIPOJENI_PANELU = [
+  { klic: 'robot_kontrola', vychozi: false, ikona: '🚨', nazev: 'Kontrola chyb' },
+  { klic: 'robot_motohodiny', vychozi: true, ikona: '⏱️', nazev: 'Motohodiny večer' },
+  { klic: 'robot_ekonomika', vychozi: true, ikona: '💰', nazev: 'Tržby na konci měsíce' },
+  { klic: 'robot_rucne', vychozi: true, ikona: '👆', nazev: 'Na tlačítko' },
+];
+/** Co je teď zapnuté: { robot_kontrola: true/false, … }. */
+export function stavPripojeni(nastaveni) {
+  return Object.fromEntries(PRIPOJENI_PANELU.map((p) => [p.klic, nastaveni?.[p.klic] == null ? p.vychozi : nastaveni[p.klic] === true]));
+}
+/** Smí se robot připojit, když ho někdo spustí tlačítkem (nebo AI)? */
+export const smiNaTlacitko = (nastaveni) => stavPripojeni(nastaveni).robot_rucne;
+/**
+ * Vypnout nebo zapnout všechno najednou: co se má uložit do nastavení. Při vypnutí se zapamatuje, co bylo zapnuté
+ * (robot_predtim), a zapnutí vrátí přesně to; když není co vracet, zapne se všechno kromě pravidelné kontroly (bere nejvíc dat).
+ */
+export function zmenaVsechPripojeni(nastaveni, zapnout) {
+  const ted = stavPripojeni(nastaveni);
+  if (!zapnout) return { ...(Object.values(ted).some(Boolean) ? { robot_predtim: ted } : {}), ...Object.fromEntries(PRIPOJENI_PANELU.map((p) => [p.klic, false])) };
+  const predtim = nastaveni?.robot_predtim;
+  const vratit = predtim && PRIPOJENI_PANELU.some((p) => predtim[p.klic] === true) ? predtim : Object.fromEntries(PRIPOJENI_PANELU.map((p) => [p.klic, p.vychozi]));
+  return Object.fromEntries(PRIPOJENI_PANELU.map((p) => [p.klic, vratit[p.klic] === true]));
+}
+
 // ---------- Noční klid (Michal 30. 11.: hlášky nesmí v noci vyskakovat nahlas) ----------
 const hodinyVPraze = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** Je teď noční klid? klid = { od: '20:00', do: '07:00' } (přes půlnoc i v rámci dne); stejné od a do = klid vypnutý. */

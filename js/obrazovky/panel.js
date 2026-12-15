@@ -13,7 +13,8 @@
 //   💰 ekonomika  – tržby z Ekonomiky, to je v Tržbách → Počítadla.
 // Najednou běží jen jeden příkaz; stav se tu obnovuje, dokud robot pracuje.
 import { h, toast, nahrad, potvrd } from '../ui.js';
-import { formatDatum, formatCas, dnesISO, pridejDny, INTERVALY_KONTROLY, textIntervalu, dalsiKontrola, dataKontrol } from '../logika.js';
+import { formatDatum, formatCas, dnesISO, pridejDny, INTERVALY_KONTROLY, textIntervalu, dalsiKontrola, dataKontrol, smiNaTlacitko, stavPripojeni } from '../logika.js';
+import { kartaPripojovani } from './pripojovani.js';
 import { nahledFotek } from './spolecne.js';
 
 export const PRIKAZY_ROBOTA = {
@@ -70,6 +71,7 @@ export function obrazovkaPanelu(ctx) {
     prepinac.disabled = true;
     try {
       await ctx.data.kontrolaPanelu(zapnuto);
+      ctx.zaklad.nastaveni.robot_kontrola = zapnuto;
       toast(zapnuto ? `Robot bude panel kontrolovat ${textIntervalu(interval)}, když nikdo nebude v práci.` : 'Kontrola chyb panelu je vypnutá.');
     } catch (e) {
       prepinac.checked = !zapnuto;
@@ -83,6 +85,7 @@ export function obrazovkaPanelu(ctx) {
     volba.disabled = true;
     try {
       await ctx.data.intervalKontroly(minut);
+      ctx.zaklad.nastaveni.robot_kontrola_interval = minut;
       interval = minut;
       toast(`Robot bude panel kontrolovat ${textIntervalu(minut)}, když nikdo nebude v práci.`);
     } catch (e) {
@@ -124,6 +127,7 @@ export function obrazovkaPanelu(ctx) {
     prepinac.disabled = true;
     try {
       await ctx.data.motohodinyVecer(zapnuto);
+      ctx.zaklad.nastaveni.robot_motohodiny = zapnuto;
       toast(zapnuto ? 'Robot bude motohodiny číst každý večer ve 21:00.' : 'Večerní čtení motohodin je vypnuté.');
     } catch (e) {
       prepinac.checked = !zapnuto;
@@ -131,6 +135,7 @@ export function obrazovkaPanelu(ctx) {
     } finally {
       prepinac.disabled = false;
     }
+    nacti();
   };
 
   const ulozLimit = async (vstup) => {
@@ -151,10 +156,11 @@ export function obrazovkaPanelu(ctx) {
     const k = s?.kontrola || {};
     // plánovaná kontrola mezi posledními příkazy není – běží-li, tlačítka čekají taky
     const aktivni = behy.find(bezi) || (bezi(k.posledni) ? k.posledni : null);
+    const naTlacitko = smiNaTlacitko(ctx.zaklad.nastaveni);   // 🔌 Připojování k panelu → Na tlačítko
     const tlacitko = (prikaz, text) => h('button', {
-      class: 'tl zelene plne', type: 'button', disabled: Boolean(aktivni) || !s?.token || Boolean(s?.ukazka),
+      class: 'tl zelene plne', type: 'button', disabled: Boolean(aktivni) || !s?.token || Boolean(s?.ukazka) || !naTlacitko,
       onclick: () => spustit(prikaz),
-    }, aktivni && prikazBehu(aktivni) === prikaz ? `${PRIKAZY_ROBOTA[prikaz].ikona} Robot pracuje…` : text);
+    }, aktivni && prikazBehu(aktivni) === prikaz ? `${PRIKAZY_ROBOTA[prikaz].ikona} Robot pracuje…` : naTlacitko ? text : '📴 Na tlačítko je vypnuto');
     const varovani = s?.ukazka ? h('div', { class: 'pruh info' }, 'ℹ️', h('div', null, 'V ukázce robot k panelu nejde.'))
       : !s?.token ? h('div', { class: 'pruh varovani' }, '⚠️', h('div', null, 'Robot ještě nemá GitHub token – vlož ho ve ',
         h('a', { href: '#/sprava/nastaveni' }, 'Správě → Nastavení → 🤖 Bot tržeb'), '.')) : null;
@@ -272,7 +278,7 @@ export function obrazovkaPanelu(ctx) {
     // 💰 Ekonomika patří do Tržeb
     const kartaEko = ctx.smi('trzby') ? h('a', { class: 'karta karta-odkaz panel-ekonomika', href: '#/trzby/pocitadla' },
       h('div', { class: 'radek' }, h('div', { class: 'hlavni' }, h('h2', null, '💰 Tržby z Ekonomiky'),
-        h('p', { class: 'popis' }, 'Hotovost a karty z panelu fotí robot v Tržbách → Počítadla (sám vždy poslední den v měsíci ve 23:30).')),
+        h('p', { class: 'popis' }, `Hotovost a karty z panelu fotí robot v Tržbách → Počítadla ${stavPripojeni(ctx.zaklad.nastaveni).robot_ekonomika ? '(sám vždy poslední den v měsíci ve 23:30)' : '(čtení na konci měsíce je teď vypnuté)'}.`)),
       h('span', { class: 'tl svetle' }, 'Počítadla →'))) : null;
 
     // 🤖 Poslední příkazy
@@ -304,7 +310,8 @@ export function obrazovkaPanelu(ctx) {
         h('button', { class: 'tl svetle', type: 'button', disabled: Boolean(s?.ukazka), onclick: () => vyzkouset('mne') }, '⚠️ Vyzkoušet (jen mně)'),
         nevidene.length ? h('button', { class: 'tl svetle', type: 'button', onclick: vzitNaVedomi }, `✓ Beru na vědomí (${nevidene.length})`) : null));
 
-    nahrad(misto, varovani, offline ? kartaModemu : null, kartaSnimku, kartaKontroly, offline ? null : kartaModemu, galerie, kartaHlidace, kartaMth, kartaEko, kartaBehu);
+    const vypinace = kartaPripojovani(ctx, { poZmene: () => nacti(), data: [m?.data, m?.minuly] });
+    nahrad(misto, varovani, vypinace, offline ? kartaModemu : null, kartaSnimku, kartaKontroly, offline ? null : kartaModemu, galerie, kartaHlidace, kartaMth, kartaEko, kartaBehu);
     return aktivni;
   };
 

@@ -1279,6 +1279,24 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('prahy vody', [VODA.navicM3, VODA.testLh, VODA.bezOdectuDni], [3, 10, 2]);
 }
 
+// ---------- Připojování k panelu: vypínače (Michal 15. 12.) ----------
+{
+  const { PRIPOJENI_PANELU, stavPripojeni, zmenaVsechPripojeni, smiNaTlacitko } = await import('../js/logika.js');
+  const { readFileSync } = await import('node:fs');
+  over('připojování: výchozí stav', stavPripojeni({}), { robot_kontrola: false, robot_motohodiny: true, robot_ekonomika: true, robot_rucne: true });
+  over('připojování: podle nastavení', [stavPripojeni({ robot_kontrola: true, robot_motohodiny: false }), smiNaTlacitko({ robot_rucne: false }), smiNaTlacitko(undefined)],
+    [{ robot_kontrola: true, robot_motohodiny: false, robot_ekonomika: true, robot_rucne: true }, false, true]);
+  const pred = { robot_kontrola: false, robot_motohodiny: true, robot_ekonomika: false };
+  const vyp = zmenaVsechPripojeni(pred, false);
+  over('připojování: vypnout všechno si pamatuje, co bylo zapnuté', vyp, { robot_predtim: { robot_kontrola: false, robot_motohodiny: true, robot_ekonomika: false, robot_rucne: true }, robot_kontrola: false, robot_motohodiny: false, robot_ekonomika: false, robot_rucne: false });
+  over('připojování: druhé vypnutí paměť nepřepíše', 'robot_predtim' in zmenaVsechPripojeni({ ...pred, ...vyp }, false), false);
+  over('připojování: zapnout vrátí, co bylo', zmenaVsechPripojeni({ ...pred, ...vyp }, true), { robot_kontrola: false, robot_motohodiny: true, robot_ekonomika: false, robot_rucne: true });
+  over('připojování: bez paměti zapne všechno kromě pravidelné kontroly', zmenaVsechPripojeni({ robot_kontrola: false, robot_motohodiny: false, robot_ekonomika: false, robot_rucne: false }, true), { robot_kontrola: false, robot_motohodiny: true, robot_ekonomika: true, robot_rucne: true });
+  // Funkce panel-bot (ptá se jí robot) má stejná nastavení i výchozí hodnoty
+  const ts = readFileSync(new URL('../supabase/functions/panel-bot/index.ts', import.meta.url), 'utf8');
+  over('připojování: panel-bot zná stejné vypínače', [...ts.matchAll(/^  \w+: \['(robot_\w+)', (true|false), /gm)].map((m) => [m[1], m[2] === 'true']).sort(), PRIPOJENI_PANELU.map((p) => [p.klic, p.vychozi]).sort());
+}
+
 // ---------- Denní odečty v rutině (Michal 15. 12.) ----------
 {
   const { maOdecet, odectyTymu, pravidlaOdectu, SEKCE } = await import('../js/logika.js');

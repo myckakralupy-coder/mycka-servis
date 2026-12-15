@@ -521,6 +521,17 @@ over('ve výpisu nejsou žádné texty z panelu, jen názvy kroků', r.log.every
   over('zpráva bez času', zpravaOffline(null).startsWith('Modem na myčce je bez internetu (M2Web'), true);
 }
 
+// ---------- Vypínače připojování k panelu (Michal 15. 12.): robot se zeptá před každým připojením ----------
+{
+  const { procNesmi } = await import('../scripts/panel_robot.mjs');
+  const dotazy = [];
+  over('vypínače: zapnuté → smí', [await procNesmi('denne', async (t) => { dotazy.push(t); return { smi: true }; }), dotazy], [null, [{ akce: 'smi', duvod: 'denne' }]]);
+  over('vypínače: vypnuté → důvod do appky', await procNesmi('konec_mesice', async () => ({ smi: false, zprava: 'Nepřipojeno k panelu. Čtení tržeb na konci měsíce je vypnuté.' })), 'Nepřipojeno k panelu. Čtení tržeb na konci měsíce je vypnuté.');
+  over('vypínače: bez důvodu je to tlačítko, divná odpověď = nesmí', [await procNesmi(null, async (t) => ({ smi: t.duvod === 'rucne' })), await procNesmi('rucne', async () => ({}))], [null, 'Nepřipojeno k panelu. Připojování je v appce vypnuté.']);
+  const e = await procNesmi('rucne', async () => { throw new Error('HTTP 500'); }).then(() => null, (x) => x);
+  over('vypínače: server neodpoví → nepřipojí se', [Boolean(e), e?.message.includes('HTTP 500') && e.message.includes('nepřipojil')], [true, true]);
+}
+
 console.log(`Testy robota tržeb: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }
 

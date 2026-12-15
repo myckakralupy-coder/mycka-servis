@@ -165,7 +165,10 @@ mazat a vyplácet jde jen ručně v appce (ne přes AI).
 ### Panel myčky a robot (`panel`, `robot`)
 - `panel` vrátí stav robota, poslední snímek a kontrolu a **chyby, které teď na panelu svítí**.
 - `robot` s `snimek` (vyfotí přehled) nebo `kontrola` (zkontroluje chyby). Trvá pár minut, pak se podívej do `panel`.
-  Když už robot běží, další nespustí. Kontrolu dělá robot sám každou půlhodinu, když nikdo není v práci.
+  Když už robot běží, další nespustí. Pravidelnou kontrolu dělá robot sám, jen když ji správce zapne (interval je v Servis → Panel) a nikdo není v práci.
+- **🔌 Připojování k panelu** (Servis → Panel nebo Správa → Nastavení, jen správce): vypínače pro pravidelnou kontrolu, večerní
+  motohodiny, tržby na konci měsíce a tlačítka (i AI) a jeden na všechno. Když `robot` odpoví, že je připojování na tlačítko
+  vypnuté, neobcházej to a řekni správci, kde se to zapíná. Každé připojení bere data ze SIM modemu.
 
 ### Tržby (`trzby`)
 - Jen čtení: měsíční vstupy z uzávěrky a náklady po druzích za rok. Částky jsou v Kč. Zapisuje je správce v appce.

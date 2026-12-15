@@ -44,7 +44,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'smazNakup', 'ulozSmenu', 'smazSmenu', 'ulozAkci', 'smazAkci', 'ulozTrzbu', 'oznacGoogle', 'ulozNaklad', 'smazNaklad', 'ulozOdvoz',
   'smazOdvoz', 'ulozOdecty', 'ulozZaznam', 'pridejNakup', 'ulozUkol', 'zmenUkol', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny',
   'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
-  'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'nastavPropojeniWebu',
+  'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'ulozNastaveniVic', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno',
   'odlozitUkon', 'zrusitOdklad',
@@ -1140,6 +1140,8 @@ function supabaseData({ url, klic }) {
   d.ulozSazbu = (osoba_id, { sazba_kc_h, vyplata = 'tyden' }) =>
     sb.insert('osoba_sazba', { osoba_id, sazba_kc_h, vyplata }, { upsert: true, naKonfliktu: 'osoba_id' });
   d.ulozNastaveni = (klic, hodnota) => sb.insert('nastaveni', { klic, hodnota }, { upsert: true, naKonfliktu: 'klic' });
+  // Víc nastavení jedním zápisem (vypínače připojování k panelu): { klic: hodnota, … } – uloží se všechna, nebo žádné
+  d.ulozNastaveniVic = (zmeny) => sb.insert('nastaveni', Object.entries(zmeny).map(([klic, hodnota]) => ({ klic, hodnota })), { upsert: true, naKonfliktu: 'klic' });
   // Propojení s webem: klíč se uloží do trezoru v databázi (Vault), appka ho zpátky nikdy nedostane.
   d.nastavPropojeniWebu = (hlavicka) => sb.rpc('nastav_propojeni_webu', { hlavicka });
   d.stavPropojeniWebu = () => sb.rpc('stav_propojeni_webu', {});
@@ -2005,6 +2007,7 @@ function ukazkaData(config) {
     ulozit();
   };
   d.ulozNastaveni = async (klic, hodnota) => { st.nastaveni[klic] = hodnota; ulozit(); };
+  d.ulozNastaveniVic = async (zmeny) => { jenSpravce(); Object.assign(st.nastaveni, zmeny); ulozit(); };
   d.nastavPropojeniWebu = async () => ({ poslano: 0, ukazka: true });
   d.stavPropojeniWebu = async () => ({ nastaveno: false, ukazka: true, odpovedi: [] });
   // Bot tržeb: v ukázce se klíč nevytváří a bot nic neposílá.

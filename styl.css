@@ -2068,6 +2068,13 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 @media (min-width: 700px) { .dlazdice-cisla { grid-template-columns: repeat(4, 1fr); } }
 
 /* 📷 Foto měřidla: fotka s rámečkem přes číslice (Michal 15. 12.) */
+/* 🔌 Připojování k panelu: vypínače */
+.pripojovani .prepinac { padding: 8px 0; border-top: 1px solid var(--cara); }
+.pripojovani .prepinac small { display: block; font-size: .84rem; color: var(--text2); overflow-wrap: anywhere; }
+.pripojovani-vse { margin: 10px 0 6px; padding: 4px 14px; border-radius: 14px; background: var(--zelena-bg); }
+.pripojovani-vse.vypnuto { background: var(--cervena-bg); }
+.pripojovani-vse .prepinac { border-top: 0; }
+.pripojovani .napoveda { margin-top: 8px; }
 /* Odečty měřidel v Denní rutině */
 .polozka.polozka-odecet { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 0; }
 .polozka.polozka-odecet .text { flex: none; }

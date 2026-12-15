@@ -272,6 +272,13 @@ všechno jde jako dřív samostatným během. Interval kontroly jde nově i na 5
 = false`. Instalace prohlížeče a čtení se pamatuje mezi běhy (`actions/cache`), systémové knihovny se stahují jen když
 chybí – samostatný běh tak trvá místo ~4 minut asi minutu.
 
+**🔌 Připojování k panelu** (`db/055`, Michal 15. 12.: „Potřebuji mít vypínací a zapínací všechny připojování k panelu u
+sebe.“): karta s vypínači nahoře v Servis → Panel a ve Správa → Nastavení – pravidelná kontrola chyb (`robot_kontrola`), večerní
+motohodiny (`robot_motohodiny`), tržby na konci měsíce (`robot_ekonomika`), tlačítka a AI (`robot_rucne`) a jeden na všechno
+najednou (co bylo zapnuté, se pamatuje v `robot_predtim`). Robot se před každým připojením zeptá funkce `panel-bot` (akce `smi`)
+a bez svolení se nepřipojí; databáze vypnutý běh na GitHubu ani nespustí (`robot_smi`). Seznam je `PRIPOJENI_PANELU`
+v `js/logika.js`, karta `js/obrazovky/pripojovani.js`. Lidi v M2Web a eCatcheru appka nevypne.
+
 **📶 Modem a jeho data** (`db/053`, Michal 15. 12.: „Zjisti co může být za problém že se modem vždy po několika
 přihlášeních deaktivuje.“): modem Ewon v panelu jede přes LTE a SIM s daty na měsíc. Sám bere asi 100 MB měsíčně, ale
 otevřená obrazovka panelu bere data pořád. Robot ji 7.–8. 12. držel otevřenou 28 hodin a modem pak zůstal bez internetu

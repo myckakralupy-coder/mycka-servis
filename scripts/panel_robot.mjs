@@ -1445,7 +1445,27 @@ async function nahlasSpojeni(modem = null) {
     .catch((x) => console.log(`Spotřeba dat se do appky nezapsala (${x.message}).`));
 }
 
+/**
+ * Vypínače v appce (Michal 15. 12.: „Potřebuji mít vypínací a zapínací všechny připojování k panelu u sebe“): před každým
+ * připojením se robot zeptá schránky, jestli smí. Vrací null (smí), nebo proč ne. Bez odpovědi serveru se nepřipojí.
+ */
+export async function procNesmi(duvod, zeptejSe = zeptejSeSchranky) {
+  let d;
+  try { d = await zeptejSe({ akce: 'smi', duvod: duvod || 'rucne' }); } catch (e) {
+    throw new ChybaRobota(`Appka neodpověděla, jestli se smím k panelu připojit, tak jsem se nepřipojil (${e.message}).`);
+  }
+  return d?.smi === true ? null : String(d?.zprava || 'Nepřipojeno k panelu. Připojování je v appce vypnuté.');
+}
+async function zeptejSeSchranky(telo) {
+  const r = await fetch(ADRESA, { method: 'POST', headers: { Authorization: `Bearer ${klicBota()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(telo), signal: AbortSignal.timeout(20000) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || `HTTP ${r.status}`);
+  return d;
+}
+
 async function udelejPrikaz(u, prikaz, duvod, pripoj) {
+  const nesmi = await procNesmi(duvod);
+  if (nesmi) { console.log(nesmi); await hlas('hotovo', nesmi); return null; }   // vypnuté schválně, není to chyba
   try {
     const v = await spustPrikaz(u, prikaz, duvod, pripoj);
     await nahlasSpojeni();

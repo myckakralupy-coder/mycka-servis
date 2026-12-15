@@ -10,6 +10,7 @@
 //                                                       → { ok, id, stav: 'ceka' }
 // POST JSON { akce: 'test' }                            → { ok }   jen ověří klíč
 // POST JSON { akce: 'pocet' }                           → { ceka } kolik obrázků čeká na přečtení
+// POST JSON { akce: 'smi', duvod }                      → { smi, zprava? } smí se robot k panelu připojit? (vypínače v appce)
 // POST JSON { akce: 'ke_cteni' }                        → { polozky: [{ id, cas, obrazky: [dočasný odkaz] }] }
 // POST JSON { akce: 'vysledek', id, spojit?, hodnoty, reset?, nejiste?, zpravy?, jiste } → { ok, stav, odecet_id?, spojeno? }
 //   spojit = další položky, které skript četl spolu s touhle (bot poslal záložky CASH a CREDIT CARD zvlášť ve stejnou
@@ -93,6 +94,23 @@ function typObrazku(b: Uint8Array): [string, string] | null {
 const vPraze = (d: Date) => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 }).format(d).replace(' ', '-').replace(/:/g, '');
+
+// ---------- Vypínače připojování k panelu ----------
+// Michal 15. 12. 2026: „Potřebuji mít vypínací a zapínací všechny připojování k panelu u sebe.“ (Servis → Panel a Správa →
+// Nastavení → 🔌 Připojování k panelu). Robot se zeptá před každým připojením; důvod běhu → nastavení, výchozí hodnota
+// (stejně jako PRIPOJENI_PANELU v js/logika.js) a co mu odpovědět, když je to vypnuté.
+const VYPINACE: Record<string, [string, boolean, string]> = {
+  kontrola: ['robot_kontrola', false, 'Pravidelná kontrola panelu je vypnutá.'],
+  denne: ['robot_motohodiny', true, 'Večerní čtení motohodin je vypnuté.'],
+  konec_mesice: ['robot_ekonomika', true, 'Čtení tržeb na konci měsíce je vypnuté.'],
+  rucne: ['robot_rucne', true, 'Připojování na tlačítko je vypnuté.'],
+};
+async function smiSePripojit(duvod: unknown) {
+  const [klic, vychozi, zprava] = VYPINACE[String(duvod)] || VYPINACE.rucne;
+  const [r] = await rest(`nastaveni?select=hodnota&klic=eq.${klic}`);
+  const smi = r ? r.hodnota === true : vychozi;
+  return odpoved(smi ? { smi } : { smi, zprava: `Nepřipojeno k panelu. ${zprava} Zapneš to v Servis → Panel → Připojování k panelu.` });
+}
 
 // ---------- Robot panelu: snímek, motohodiny a co viděl při chybě ----------
 const SLOZKA_ROBOTA: Record<string, string> = {
@@ -322,6 +340,7 @@ Deno.serve(async (req) => {
     const telo = await req.json().catch(() => null);
     if (!telo || typeof telo !== 'object') return chyba('Čekám obrázek (multipart/form-data) nebo JSON s akcí.');
     if (telo.akce === 'test') return odpoved({ ok: true });
+    if (telo.akce === 'smi') return await smiSePripojit(telo.duvod);
     if (telo.akce === 'pocet') return odpoved({ ceka: (await rest('panel_bot?select=id&stav=eq.ceka')).length });
     if (telo.akce === 'ke_cteni') return await keCteni();
     if (telo.akce === 'vysledek') return await vysledek(telo);

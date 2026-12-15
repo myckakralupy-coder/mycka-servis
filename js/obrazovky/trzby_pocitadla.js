@@ -5,7 +5,7 @@ import { h, panel, potvrd, toast, nahrad } from '../ui.js';
 import { prectiPanelZFotky, ukonciCtecku } from '../cteni.js';
 import { hlavicka, obrazovka, pruhUkazky, fotkySNavodem, nahledFotek, nahrajFotkyBezpecne } from './spolecne.js';
 import {
-  PANEL_PLATBY, PANEL_OBDOBI, cteniPaneluZTextu, kontrolaPanelu, rozdilPanelu, panelZaMesic, dnesISO, formatDatum, formatCas, okamzikVPraze,
+  PANEL_PLATBY, PANEL_OBDOBI, cteniPaneluZTextu, kontrolaPanelu, rozdilPanelu, panelZaMesic, dnesISO, formatDatum, formatCas, okamzikVPraze, smiNaTlacitko,
 } from '../logika.js';
 import { kc, cislo, rokZAdresy, navigaceTrzeb, nazevMesice } from './trzby_spolecne.js';
 
@@ -141,8 +141,9 @@ function kartaRobota(ctx) {
       const b = ekonomika(s)[0];
       const aktivni = (s?.behy || []).find((x) => ['ceka', 'bezi'].includes(x.stav));
       const bezi = Boolean(aktivni) && (aktivni.prikaz || 'ekonomika') === 'ekonomika';
-      tlacitko.disabled = Boolean(aktivni) || !s?.token || Boolean(s?.ukazka);
-      tlacitko.textContent = bezi ? '🤖 Robot pracuje…' : aktivni ? '🤖 Robot dělá jiný příkaz…' : '🤖 Vyfotit panel a zapsat';
+      const vypnuto = !smiNaTlacitko(ctx.zaklad.nastaveni);   // Servis → Panel → 🔌 Připojování k panelu
+      tlacitko.disabled = Boolean(aktivni) || !s?.token || Boolean(s?.ukazka) || vypnuto;
+      tlacitko.textContent = bezi ? '🤖 Robot pracuje…' : aktivni ? '🤖 Robot dělá jiný příkaz…' : vypnuto ? '📴 Připojování na tlačítko je vypnuté (Servis → Panel)' : '🤖 Vyfotit panel a zapsat';
       if (aktivni) {
         if (bezi) sledovany = aktivni.id;
         casovac = setTimeout(nacti, 8000);
