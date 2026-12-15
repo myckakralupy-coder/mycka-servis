@@ -341,6 +341,18 @@ function supabaseData({ url, klic }) {
       return { ...p, odklady: odklady.length ? odklady : null, odlozeno_dni: soucet('o_dni'), odlozeno_mth: soucet('o_mth'), vFronte: true };
     });
   };
+  // Odečty jednoho měřidla (vodoměr, elektroměr v boudě): co čeká ve frontě, se ukáže hned
+  const meridloZFronty = (v, fr, ulozeni, smazani) => {
+    let vysl = [...v];
+    for (const p of fr) {
+      if (p.typ === ulozeni) {
+        const stary = vysl.find((o) => o.datum === p.args.datum);
+        vysl = [...vysl.filter((o) => o !== stary), { ...(stary || { id: `fronta-${p.id}` }), ...p.args, zapsal: ja(), zapsano: p.cas, vFronte: true }];
+      }
+      if (smazani && p.typ === smazani) vysl = vysl.filter((o) => o.id !== p.args.id);
+    }
+    return vysl.sort(sestupne('datum'));
+  };
   const PREKRYTI = {
     zaznamy: (v, fr) => [...zaznamyZFronty(fr).filter((z) => !v.some((x) => x.id === z.id)), ...v]
       .sort((a, b) => sestupne('datum')(a, b) || sestupne('zapsano')(a, b)),
@@ -434,17 +446,8 @@ function supabaseData({ url, klic }) {
       zapsal: ja(), zapsano: p.cas, vFronte: true })), ...v].sort(sestupne('zapsano')),
     zarizeni: (v, fr) => podleId(v, fr, 'ulozZarizeni', null, () => ({ aktivni: true })).filter((z) => z.aktivni !== false
       && !zFronty(fr, 'smazZarizeni').some((p) => p.args.id === z.id)),
-    vodomer: (v, fr) => {
-      let vysl = [...v];
-      for (const p of fr) {
-        if (p.typ === 'ulozVodomer') {
-          const stary = vysl.find((o) => o.datum === p.args.datum);
-          vysl = [...vysl.filter((o) => o !== stary), { ...(stary || { id: `fronta-${p.id}` }), ...p.args, zapsal: ja(), zapsano: p.cas, vFronte: true }];
-        }
-        if (p.typ === 'smazVodomer') vysl = vysl.filter((o) => o.id !== p.args.id);
-      }
-      return vysl.sort(sestupne('datum'));
-    },
+    vodomer: (v, fr) => meridloZFronty(v, fr, 'ulozVodomer', 'smazVodomer'),
+    bouda: (v, fr) => meridloZFronty(v, fr, 'ulozBoudu', null),
     posypy: (v, fr) => podleId(v, fr, 'zapisPosyp', 'zrusPosyp', () => ({ zapsal: ja() })).sort(sestupne('kdy')),
     // Test úniku vody (db/044): u vodoměru bývá slabý signál – rozběhnutý i hotový test se ukáže hned
     testyUniku: (v, fr) => podleId(v, fr, 'ulozTestUniku', 'smazTestUniku', () => ({ zapsal: ja(), ukoncil: null, boxy_staly: null, poznamka: null }))
@@ -523,6 +526,7 @@ function supabaseData({ url, klic }) {
     ulozZarizeni: (z) => sb.insert('zarizeni', z, { upsert: true, naKonfliktu: 'id' }),
     smazZarizeni: ({ id }) => sb.update('zarizeni', `id=eq.${id}`, { aktivni: false }),
     ulozVodomer: (o) => sb.insert('meridlo_odecet', o, { upsert: true, naKonfliktu: 'meridlo,datum' }),
+    ulozBoudu: (o) => sb.insert('meridlo_odecet', o, { upsert: true, naKonfliktu: 'meridlo,datum' }),
     ulozTestUniku: (t) => sb.insert('vodomer_test', t, { upsert: true, naKonfliktu: 'id' }),
     smazTestUniku: ({ id }) => sb.delete('vodomer_test', `id=eq.${id}`),
     smazVodomer: ({ id }) => sb.delete('meridlo_odecet', `id=eq.${id}`),
@@ -979,8 +983,9 @@ function supabaseData({ url, klic }) {
   d.ulozNalez = (klic, stav = 'vim', poznamka = null) => sb.insert('nalez', { klic, stav, poznamka }, { upsert: true, naKonfliktu: 'klic' });
   d.smazNalez = (klic) => sb.delete('nalez', `klic=eq.${encodeURIComponent(klic)}`);
   d.trhTed = () => sb.rpc('trh_ted', {});
-  // Elektroměr v boudě (topení a nabíjení auta) – stejná tabulka jako vodoměr
-  d.ulozBoudu = ({ datum, stav, poznamka = null, fotky = [] }) => sb.insert('meridlo_odecet', { meridlo: 'bouda', datum, stav: Number(stav), poznamka, ...(fotky.length ? { fotky } : {}) }, { upsert: true, naKonfliktu: 'meridlo,datum' });
+  // Elektroměr v boudě (topení a nabíjení auta) – stejná tabulka jako vodoměr; od 15. 12. ho odečítá celý tým v rutině
+  d.bouda = () => cti('bouda', () => sb.select('meridlo_odecet', 'select=id,datum,stav,poznamka,zapsal,zapsano,fotky&meridlo=eq.bouda&order=datum.desc&limit=400'));
+  d.ulozBoudu = ({ datum, stav, poznamka = null, fotky = [] }) => zapis('ulozBoudu', { meridlo: 'bouda', datum, stav: Number(stav), poznamka, ...(fotky.length ? { fotky } : {}) });
   d.smazBoudu = (id) => sb.delete('meridlo_odecet', `id=eq.${id}`);
   d.nakup = () => cti('nakup', () => sb.select('nakup',
     `select=*&or=(stav.neq.doruceno,doruceno.gte.${pridejDny(dnesISO(), -60)})&order=zalozeno.desc&limit=300`));
@@ -1273,7 +1278,7 @@ function supabaseData({ url, klic }) {
       d.zaznamy({ limit: LIMIT_KNIHY }), d.zaznamyOd(pridejDny(dnes, -62), dnes),
       d.rutina(dnes), d.rutinaDen(dnes), d.rutinaOd(pridejDny(dnes, -31), dnes), d.rutinaDny(pridejDny(dnes, -62), dnes),
       d.rutinaOdkliky(pridejDny(dnes, -NEDELANO_NEJVIC), pridejDny(dnes, -1)),
-      d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)), d.pohybyChemie(), d.zarizeni(), d.vodomer(),
+      d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)), d.pohybyChemie(), d.zarizeni(), d.vodomer(), d.bouda(),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
       ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
@@ -2414,8 +2419,8 @@ function ukazkaData(config) {
   d.vyuctovaniOdesilatel = async () => { jenSpravce(); return null; };
 
   // ---------- Náklady, faktury, model spotřeby a trh (db/049) – vymyšlená data, vzniknou až při otevření ----------
-  const naklady049 = async () => {
-    jenSpravce();
+  const naklady049 = async (tym = false) => {
+    if (!tym) jenSpravce();
     if (!st.ukazka049) { const { ukazkaNakladu } = await import('./ukazka_naklady.js'); const { nastaveniLidi, ...u } = ukazkaNakladu(st, dnesISO()); Object.assign(st, { ukazka049: true, ...u }); st.nastaveni.spravce_lide_naklady ||= nastaveniLidi; ulozit(); }
     return st.n049;
   };
@@ -2444,7 +2449,15 @@ function ukazkaData(config) {
   d.ulozNalez = (klic, stav = 'vim', poznamka = null) => vloz049('nalezy', ['klic'])({ klic, stav, poznamka, zmeneno: ted() });
   d.smazNalez = smaz049('nalezy', ['klic']);
   d.trhTed = async () => { jenSpravce(); chyba('V ukázce se trh nestahuje.'); };
-  d.ulozBoudu = (o) => vloz049('bouda', ['datum'])({ id: uuid(), poznamka: null, ...o, stav: Number(o.stav) });
+  // Elektroměr v boudě odečítá celý tým (odečty v rutině), zbytek nákladů je jen správce
+  d.bouda = async () => (['spravce', 'zamestnanec'].includes(d.ja?.role) ? structuredClone((await naklady049(true)).bouda).sort((a, b) => (a.datum < b.datum ? 1 : -1)) : []);
+  d.ulozBoudu = async ({ datum, stav, poznamka = null, fotky = [] }) => {
+    jeClen();
+    const n = await naklady049(true); const stary = n.bouda.find((o) => o.datum === datum);
+    const novy = { ...(stary || { id: uuid() }), datum, stav: Number(stav), poznamka, zapsal: kdo(), zapsano: ted(), ...(fotky.length ? { fotky } : {}) };
+    n.bouda = [...n.bouda.filter((o) => o !== stary), novy]; ulozit();
+    return [novy];
+  };
   d.smazBoudu = smaz049('bouda', ['id']);
   d.nakup = async () => {
     const hranice = pridejDny(dnesISO(), -60);

@@ -4,7 +4,7 @@ import { kartaZapnoutOznameni } from './upozorneni.js';
 import { kartaZapisniku } from './zapisnik.js';
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
-  polozkyDne, postupRutiny, stavyPlanu, kReseni, minutyUseku, dnesniUseky,
+  polozkyDne, postupRutiny, odectyTymu, maOdecet, stavyPlanu, kReseni, minutyUseku, dnesniUseky,
   formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, textOdkladu, prahyServisu,
 } from '../logika.js';
 import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, teckaNarocnosti, nahledFotek } from './spolecne.js';
@@ -72,7 +72,8 @@ export async function obrazovkaDnes(ctx) {
   if (!ctx.nahled) vykresliDochazku();   // nahlížející docházku nemá
 
   // Denní rutina
-  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: ctx.dnes, zimniProvoz: zima.zima });
+  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: ctx.dnes, zimniProvoz: zima.zima, odecty: odectyTymu(ctx.zaklad.osoby, ctx.zaklad.nastaveni, ctx.dnes) })
+    .filter((p) => maOdecet(p.polozka.id, ctx.ja, ctx.zaklad.nastaveni, ctx.dnes));
   const postup = postupRutiny(polozky, zapisy);
   const hotovaRutina = postup.hotovo === postup.celkem;
   const kartaRutiny = h('a', { class: 'karta karta-odkaz', href: '#/rutina' },

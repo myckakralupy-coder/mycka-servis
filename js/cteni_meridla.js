@@ -235,10 +235,10 @@ export function prectiDisplej(vyrez) {
 // ---------- Vodoměr: kde jsou kolečka ----------
 /**
  * Kde na fotce může být řada číslic: souvislé tvary podobné výšky vedle sebe v pravidelných rozestupech (tmavé na světlém i
- * naopak). Vrací nejvýš max výřezů { x, y, w, h, uhel } od nejlepšího. Který je ten pravý, řekne až čtení a minulý odečet.
+ * naopak). Vrací nejvýš max výřezů { x, y, w, h, uhel, n (kolik tvarů) } od nejlepšího. Který je ten pravý, řekne až čtení a minulý odečet.
  */
-export function najdiRadkyCislic(rgba, w, h, { max = 4, okoli = [[14, 0.35], [30, 0.7]] } = {}) {
-  const k = Math.max(1, Math.max(w, h) / 1000);
+export function najdiRadkyCislic(rgba, w, h, { max = 4, okoli = [[14, 0.35], [30, 0.7]], rozmer = 1000 } = {}) {
+  const k = Math.max(1, Math.max(w, h) / rozmer);
   const m = vyrezFotky(rgba, w, h, { x: 0, y: 0, w, h }, Math.round(h / k));
   if (!m) return [];
   const s = naSedou(m.rgba, m.w, m.h);
@@ -297,7 +297,7 @@ export function najdiRadkyCislic(rgba, w, h, { max = 4, okoli = [[14, 0.35], [30
         const sirka = (b.x1 - a.x0) / Math.cos(uhel) + 1.1 * vyska;
         const vy = 1.75 * vyska;
         const stred = (a.x0 + b.x1) / 2;
-        rady.push({ x: (stred - sirka / 2) * (w / W), y: (my + (stred - mx) * sklon - vy / 2) * (h / H), w: sirka * (w / W), h: vy * (h / H), uhel, body: Math.min(n, 8) * vyska ** 0.5 });
+        rady.push({ x: (stred - sirka / 2) * (w / W), y: (my + (stred - mx) * sklon - vy / 2) * (h / H), w: sirka * (w / W), h: vy * (h / H), uhel, n, body: Math.min(n, 8) * vyska ** 0.5 });
       }
     }
   }
@@ -473,4 +473,77 @@ export async function ctiFotku(puvodni, druh, k, { jenTak = false, navic = null,
   if (!nej?.sedi && navic) { const v = await ctiRamecek(puvodni, druh, navic, k, { odRuky: true, kolecka }); if (v && lepsi(v, nej)) nej = { ...v, krat: 0 }; }
   const krat = (nej?.krat || 0) % 4;
   return { foto: otocFotku(puvodni, krat), krat, nej };
+}
+
+// ---------- Motohodiny: obrazovka panelu se seznamem čísel ----------
+/**
+ * Číslo boxu schované v přečtených číslicích: rozsah { od, do } je úzký (minulý odečet a nejvýš 24 hodin za den), takže stačí
+ * najít část textu, která do něj padne (na krajích bývá přečtené „h“ nebo rámeček). Vrací { stav, p } nebo null.
+ */
+export function cisloVRozsahu(cteni, { od, do: do_ }) {
+  for (let n = String(do_).length; n >= String(od).length; n -= 1) {
+    for (let i = 0; i + n <= cteni.text.length; i += 1) {
+      const x = Number(cteni.text.slice(i, i + n));
+      if (x >= od && x <= do_) return { stav: x, p: Math.min(...cteni.cislice.slice(i, i + n).map((c) => c.p)) };
+    }
+  }
+  return null;
+}
+
+/**
+ * Nejlepší sloupec čísel: boxy jdou na obrazovce pod sebou ve stejných rozestupech, takže datum ani jiné číslo, které do
+ * rozsahu padne náhodou, do sloupce nezapadne. nalezy = [{ i (pořadí boxu), x, y, h, p, stav }]. Vrací { radky, misto(i) } nebo null.
+ */
+function sloupecCisel(nalezy, pocet) {
+  let nej = null;
+  for (const a of nalezy) {
+    for (const b of nalezy) {
+      const n = b.i - a.i; const [dx, dy] = [(b.x - a.x) / n, (b.y - a.y) / n];
+      if (n < 1 || dy < 0.9 * a.h || Math.abs(dx) > 0.35 * dy || Math.abs(b.h - a.h) > 0.45 * a.h) continue;
+      const misto = (i) => ({ x: a.x + dx * (i - a.i), y: a.y + dy * (i - a.i) }); const radky = [];
+      for (let i = 0; i < pocet; i += 1) {
+        const m = misto(i);
+        const c = nalezy.filter((q) => q.i === i && Math.abs(q.y - m.y) < 0.22 * dy && Math.abs(q.x - m.x) < Math.max(1.6 * q.h, 0.3 * dy)).sort((q, r) => r.p - q.p)[0];
+        if (c) radky.push(c);
+      }
+      const body = radky.length + radky.reduce((s, q) => s + q.p, 0) / 10;
+      if (!nej || body > nej.body) nej = { body, radky, misto };
+    }
+  }
+  return nej;
+}
+
+/**
+ * Fotka obrazovky s motohodinami: přečte čísla a přiřadí je boxům podle rozsahů [{ box, od, do }] (v pořadí, jak jdou na
+ * obrazovce pod sebou). Co se nenašlo, zkusí přečíst tam, kde má podle ostatních být. Vrací { krat, foto, cisla: { box1:
+ * { stav, jiste } } }; zruseno() → null.
+ */
+export async function ctiMotohodiny(puvodni, { rozsahy, kolecka, zruseno = () => false }) {
+  const { prectiKolecka, VYSKY_RADKU } = kolecka; let nej = null;
+  const precti = (f, r, vysky) => prectiKolecka(vyrezFotky(f.rgba, f.w, f.h, { ...r, x: r.x - 0.5 * r.h, w: r.w + r.h }, 60), vysky, { stred: true });
+  for (const krat of [0, 1, 3, 2]) {
+    const f = otocFotku(puvodni, krat); const nalezy = []; const stred = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    for (const r of najdiRadkyCislic(f.rgba, f.w, f.h, { max: 30, rozmer: 1600, okoli: [[10, 0.35], [20, 0.6]] }).filter((q) => q.n <= 8)) {
+      await oddych();
+      if (zruseno()) return null;
+      const c = precti(f, r, [0.5, 0.6]);
+      if (c) rozsahy.forEach((q, i) => { const x = cisloVRozsahu(c, q); if (x) nalezy.push({ ...x, ...stred(r), i, w: r.w, h: r.h, uhel: r.uhel }); });
+    }
+    const s = sloupecCisel(nalezy, rozsahy.length); const cisla = {};
+    if (s && s.radky.length >= 2) {
+      for (const q of s.radky) cisla[rozsahy[q.i].box] = { stav: q.stav, jiste: q.p >= 0.8 };
+      const vzor = [...s.radky].sort((a, b) => a.w - b.w)[s.radky.length >> 1];
+      for (let i = 0; i < rozsahy.length; i += 1) {
+        if (rozsahy[i].box in cisla) continue;
+        const m = s.misto(i); const c = precti(f, { x: m.x - vzor.w / 2, y: m.y - vzor.h / 2, w: vzor.w, h: vzor.h, uhel: vzor.uhel }, VYSKY_RADKU); const x = c && cisloVRozsahu(c, rozsahy[i]);
+        if (x) cisla[rozsahy[i].box] = { stav: x.stav, jiste: x.p >= 0.8 };
+        await oddych();
+        if (zruseno()) return null;
+      }
+    }
+    const n = Object.keys(cisla).length;
+    if (!nej || n > Object.keys(nej.cisla).length) nej = { krat, foto: f, cisla };
+    if (n >= Math.min(3, rozsahy.length)) break;   // fotka je takhle správně
+  }
+  return nej;
 }

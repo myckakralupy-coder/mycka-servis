@@ -637,6 +637,8 @@ over('splatnost: 21 dní po konci měsíce', splatnostFlotily('2026-10', 21), '2
   over('v práci bez správce', [...vPraci].map(([den, lide]) => [den, [...lide]]), [['2026-12-09', ['c']]]);
   const opts = { sekce: new Map(RUTINA_T.map((p) => [p.id, p.sekce])), vPraci };
   over('úklid vynechal ten, kdo ten den uklízel', kdoVynechal(rutina.dny[0], 'spary|mycka', opts), ['a']);
+  over('kdo má položku vypnutou, ji nevynechal', [kdoVynechal(rutina.dny[0], 'spary|mycka', { ...opts, nema: (p, o) => p === 'spary' && o === 'a' }).includes('a'),
+    kdoVynechal(rutina.dny[1], 'spary|mycka', { ...opts, nema: (p, o, d) => o === 'c' && d === rutina.dny[1].den })], [false, []]);
   over('tlak vynechal ten, kdo dělal boxy', kdoVynechal(rutina.dny[0], 'tlak_pena|box1', opts), ['b']);
   over('nikdo rutinu neotevřel → kdo byl v práci', kdoVynechal(rutina.dny[1], 'spary|mycka', opts), ['c']);
   over('panel (sám v části) bez docházky → kdo dělal cokoli', kdoVynechal(rutina.dny[0], 'panel|mycka', opts), ['a', 'b']);
@@ -1275,6 +1277,29 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   const nav = { dny: [{ den: '2026-11-01', cely: true, aut: 80 }, { den: '2026-11-02', cely: true, aut: 60 }, { den: '2026-11-03', cely: false, aut: 10 }] };
   over('auta z kamer za celé dny', [autZaDny(nav, '2026-11-01', '2026-11-03'), autZaDny(nav, '2026-11-01', '2026-11-04'), autZaDny(null, '2026-11-01', '2026-11-02')], [140, null, null]);
   over('prahy vody', [VODA.navicM3, VODA.testLh, VODA.bezOdectuDni], [3, 10, 2]);
+}
+
+// ---------- Denní odečty v rutině (Michal 15. 12.) ----------
+{
+  const { maOdecet, odectyTymu, pravidlaOdectu, SEKCE } = await import('../js/logika.js');
+  const { dnesniOdecet } = await import('../js/obrazovky/odecty.js');
+  const osoby = [{ id: 'm', role: 'spravce' }, { id: 'j', role: 'zamestnanec' }, { id: 'r', role: 'zamestnanec' }, { id: 'b', role: 'brigada' }, { id: 'x', role: 'zamestnanec', aktivni: false }];
+  const n = { rutina_odecty: { bez: ['r'], vypnute: ['mth'], od: '2026-12-16' } };
+  over('odečty: kdo je má', osoby.map((o) => maOdecet('odecet_voda', o, n, '2026-12-16')), [true, true, false, false, false]);
+  over('odečty: vypnutý odečet nemá nikdo, před začátkem taky ne, jiné položky mají všichni',
+    [maOdecet('odecet_mth', osoby[1], n, '2026-12-16'), maOdecet('odecet_voda', osoby[1], n, '2026-12-15'), maOdecet('kose', osoby[3], n, '2026-12-15'), maOdecet('odecet_voda', null, n, '2026-12-16')], [false, false, true, false]);
+  over('odečty: bez nastavení je mají všichni hned', [maOdecet('odecet_mth', osoby[2], {}, '2020-01-01'), pravidlaOdectu(undefined)], [true, { bez: [], vypnute: [], od: null }]);
+  const den = (nastaveni, d = '2026-12-16') => polozkyDne({ polozky: RUTINA, dnes: d, zimniProvoz: false, odecty: odectyTymu(osoby, nastaveni, d) }).map((p) => p.klic);
+  over('odečty jsou v rutině první, v tomhle pořadí', [den({}).slice(0, 4), SEKCE[0].id], [['odecet_elektro|mycka', 'odecet_voda|mycka', 'odecet_mth|mycka', 'qr|mycka'], 'odecty']);
+  over('odečty: seznam dne podle nastavení', [den(n).slice(0, 3), den(n, '2026-12-15')[0], den({ rutina_odecty: { bez: ['m', 'j', 'r'] } })[0]], [['odecet_elektro|mycka', 'odecet_voda|mycka', 'qr|mycka'], 'qr|mycka', 'qr|mycka']);
+  over('odečty: bez pravidel (starší dny) v seznamu nejsou', polozkyDne({ polozky: RUTINA, dnes: '2026-12-16', zimniProvoz: false })[0].klic, 'qr|mycka');
+  const mth = (d, x, zdroj) => [1, 2, 3, 4, 5].map((b) => ({ misto_id: `box${b}`, datum: d, mth: x + b, zdroj }));
+  const o = { bouda: [{ datum: '2026-12-15', stav: 5120.4 }, { datum: '2026-12-16', stav: 5152.2, zapsal: 'j' }], voda: [{ datum: '2026-12-15', stav: 4310 }], mth: [...mth('2026-12-15', 2000), ...mth('2026-12-16', 2003, 'robot')] };
+  const bezMezer = (x) => JSON.parse(JSON.stringify(x).replace(/[  ]/g, ' '));
+  over('dnešní odečet elektroměru i s přírůstkem', bezMezer(dnesniOdecet('bouda', o, '2026-12-16')), { text: '5 152,2 kWh', navic: '+31,8', zapsal: 'j', robot: false, cely: true });
+  over('vodoměr dnes ještě ne', dnesniOdecet('voda', o, '2026-12-16'), null);
+  over('motohodiny od robota', bezMezer(dnesniOdecet('mth', o, '2026-12-16')), { text: '2 004 · 2 005 · 2 006 · 2 007 · 2 008', navic: '+15 h', zapsal: null, robot: true, cely: true });
+  over('motohodiny jen části boxů nestačí', (({ text, cely }) => [text, cely])(dnesniOdecet('mth', { ...o, mth: o.mth.slice(0, 8) }, '2026-12-16')), ['zatím 3 z 5 boxů', false]);
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

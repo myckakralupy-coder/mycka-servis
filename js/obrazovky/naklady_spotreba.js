@@ -6,6 +6,7 @@ import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOT
 import { sloupce, cary, legenda, zkratka, BARVY, SEDA } from '../grafy.js';
 import { kartaNalezu } from './naklady.js';
 import { fotoMeridla } from './foto_meridla.js';
+import { odskrtniOdecet } from './odecty.js';
 import { nahledFotek } from './spolecne.js';
 
 const cz = (x, des = 2) => (x == null || !Number.isFinite(x) ? '–' : new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: des }).format(x));
@@ -185,7 +186,7 @@ function kartaBoudy(ctx, n) {
     const pred = rada.filter((o) => o.datum < datum.value).pop();
     const po = rada.find((o) => o.datum > datum.value);
     if ((pred && v < pred.stav) || (po && v > po.stav)) { toast('Stav nesedí s ostatními odečty, zkontroluj číslo.', 'chyba'); return; }
-    try { await ctx.data.ulozBoudu({ datum: datum.value || ctx.dnes, stav: v, fotky: await foto.nahraj() }); toast('Zapsáno ⚡'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
+    try { await ctx.data.ulozBoudu({ datum: datum.value || ctx.dnes, stav: v, fotky: await foto.nahraj() }); await odskrtniOdecet(ctx, 'bouda', datum.value || ctx.dnes); toast('Zapsáno ⚡'); ctx.obnov(); } catch (e) { ctx.chyba(e); }
   };
   const foto = fotoMeridla(ctx, { druh: 'bouda', vstup: stav, rada, den: () => datum.value || ctx.dnes, poDatu: (d) => { datum.value = d; } });
   const b = n.v.meridla.bouda[0];

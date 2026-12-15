@@ -392,6 +392,16 @@ se nezapíše a jde posunout rámeček. Displej elektroměru čte `prectiSegment
 (`js/cteni_kolecek.js`, váhy `js/cislice_sit.js` 27 kB, naučená `scripts/sit_cislic.py` jen na kreslených číslicích),
 hledání řady a kontrola `js/cteni_meridla.js`, obrazovka `js/obrazovky/foto_meridla.js`, testy `test/test_meridla.mjs`.
 
+**📟 Odečty v Denní rutině** (Michal 15. 12.: „Dodělej do rutin každý den zápis nebo focení elektroměru a vodoměru a
+motohodin. Dej mi to do nastavení, komu to vypnout a komu ne. Dej to na první místo.“): první část rutiny jsou tři odečty –
+elektroměr v boudě, vodoměr v šachtě a motohodiny boxů. Místo ✓ mají tlačítka Vyfotit a Zapsat a odškrtnou se zápisem čísla
+(i bez signálu); když číslo ten den zapsal někdo jinde v appce nebo ho přečetl robot, odškrtnou se taky. U motohodin stačí
+vyfotit obrazovku OPH: čísla se k boxům přiřadí podle minulého odečtu (za den nejvýš 24 hodin) a pořadí pod sebou
+(`ctiMotohodiny`). **Správa → Nastavení → 📟 Odečty v Denní rutině** (první karta): přepínač u každého člověka a u každého
+odečtu, uložené v `nastaveni.rutina_odecty` (`bez`, `vypnute`, `od`). Komu jsou vypnuté, ten je v rutině nevidí a nepočítají
+se mu jako vynechané (`maOdecet` v `js/logika.js`); seznam dne (`rutina_den`) je pro celý tým stejný. Brigádník a nahlížející
+odečty nemají. Zápis `js/obrazovky/odecty.js`, položky v databázi `db/054_rutina_odecty.sql`.
+
 **💧 Hlídání vody** (Voda a energie → Vodoměr; Michal 12. 12.: „Někde se nám ztrácí voda, potřebuji to monitorovat
 co nejlépe a vidět nejasnosti.“): stav vodoměru se zapisuje **každý den ráno** – na úvodu (Dnes) je výzva, dokud ho
 dnes nikdo nezapíše (i litry za čárkou); zatím jen správci (Michal 12. 12.: „vodoměr dej jen mně upozornění, zatím“),

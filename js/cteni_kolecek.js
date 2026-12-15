@@ -134,6 +134,7 @@ export function prectiKolecka(vyrez, vysky = VYSKY, { stred = false } = {}) {
   let nej = null;
   for (const k of kandidati.sort((a, b) => b.soucet - a.soucet).slice(0, 3)) {
     const v = dopresni(k, s, vyrez.w, vyrez.h); if (v && (!nej || v.skore > nej.skore)) nej = v;
+    if (nej && nej.cislice.every((c) => c.p > 0.85)) break;   // jistější to být nemůže
   }
   return nej;
 }
@@ -150,8 +151,8 @@ function dopresni(k, s, w, h) {
     const m = obraz(f); const z = m.w / w;
     const dal = mista.map(({ x, y }) => {
       let [sx, sy, sv] = [0, 0, 0];
-      for (let dy = -4; dy <= 4; dy += 2) for (let dx = -3; dx <= 3; dx += 1.5) { poznejOkno(m.s, m.w, m.h, x * z + dx, y * z + dy, P); const v = (1 - P[10]) ** 2; sx += v * dx; sy += v * dy; sv += v; }
-      return sv > 0.5 ? { x: x + sx / sv / z, y: y + sy / sv / z, v: sv } : { x, y, v: 0.1 };
+      for (let dy = -3.5; dy <= 3.5; dy += 3.5) for (let dx = -2.5; dx <= 2.5; dx += 2.5) { poznejOkno(m.s, m.w, m.h, x * z + dx, y * z + dy, P); const v = (1 - P[10]) ** 2; sx += v * dx; sy += v * dy; sv += v; }
+      return sv > 0.3 ? { x: x + sx / sv / z, y: y + sy / sv / z, v: sv } : { x, y, v: 0.05 };
     });
     const suma = dal.reduce((a, d) => a + d.v, 0); const mi = dal.reduce((a, d, i) => a + i * d.v, 0) / suma;
     const primka = (c) => {
@@ -165,7 +166,7 @@ function dopresni(k, s, w, h) {
   let nejlepsi = -1;
   for (const q of [0.82, 0.88, 0.94, 1, 1.07, 1.14, 1.22]) {   // výška číslic přesněji, než jdou kroky mřížky
     const m = obraz(k.f * q); const z = m.w / w; let soucet = 0;
-    for (const { x, y } of mista) for (const [dx, dy] of [[0, 0], [1.5, 0], [-1.5, 0], [0, 2], [0, -2]]) { poznejOkno(m.s, m.w, m.h, x * z + dx, y * z + dy, P); let a = 0; for (let c = 0; c < 10; c += 1) if (P[c] > a) a = P[c]; soucet += a; }
+    for (const { x, y } of mista) for (const [dx, dy] of [[0, 0], [1.5, 2], [-1.5, -2]]) { poznejOkno(m.s, m.w, m.h, x * z + dx, y * z + dy, P); let a = 0; for (let c = 0; c < 10; c += 1) if (P[c] > a) a = P[c]; soucet += a; }
     if (soucet > nejlepsi) { nejlepsi = soucet; f = k.f * q; }
   }
   srovnej();

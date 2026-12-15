@@ -3,6 +3,7 @@ import { h, panel, toast, vyber, potvrd, nahrad } from '../ui.js';
 import {
   formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum, OBLASTI, PLATNOSTI, PLATNOSTI_BRIGADY, platnostDo, skoncilPristup, datumPristupu,
   dnesISO, bezHesla, prodlouzit, PRODLOUZENI, volbaProDen, konecPristupu, okamzikVPraze, jeNocniKlid,
+  pravidlaOdectu,
 } from '../logika.js';
 import { sazbaDoHistorie } from '../lide.js';
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
@@ -902,6 +903,43 @@ function predstih({ hodnota, predvolby, jednotka, max, podleDni = false, ulozit 
     h('div', { class: 'radek-vstup', style: { marginTop: '8px' } }, h('span', { class: 'jednotka' }, 'nebo'), vstup, h('span', { class: 'jednotka' }, jednotka)));
 }
 
+/**
+ * 📟 Odečty v Denní rutině (Michal 15. 12.: „dej mi to do nastavení, komu to vypnout a komu ne. Dej to na první místo“):
+ * přepínač u každého člověka a u každého odečtu. Ukládá se nastavení rutina_odecty { bez, vypnute, od }.
+ */
+function kartaOdectu(ctx, ulozit) {
+  const p = pravidlaOdectu(ctx.zaklad.nastaveni);
+  const lide = ctx.zaklad.osoby.filter((o) => o.aktivni !== false && ['zamestnanec', 'spravce'].includes(o.role))
+    .sort((a, b) => (a.role === 'spravce') - (b.role === 'spravce') || a.jmeno.localeCompare(b.jmeno, 'cs'));
+  const bez = new Set(p.bez); const vypnute = new Set(p.vypnute);
+  const stav = h('p', { class: 'popis' });
+  const ukaz = () => {
+    const kdo = lide.filter((o) => !bez.has(o.id)); const co = ODECTY.filter(([k]) => !vypnute.has(k));
+    stav.textContent = !kdo.length || !co.length ? 'Teď odečty v rutině nikdo nemá.' : `Každý den je mají: ${kdo.map((o) => o.jmeno).join(', ')}.${p.od && p.od > ctx.dnes ? ` Začíná se ${formatDatum(p.od, true)}.` : ''}`;
+  };
+  const prepinac = (mnozina, id, obsah, popis) => {
+    const i = h('input', { type: 'checkbox', role: 'switch', checked: !mnozina.has(id), 'aria-label': popis });
+    i.addEventListener('change', () => {
+      if (i.checked) mnozina.delete(id); else mnozina.add(id);
+      ukaz();
+      ulozit('rutina_odecty', { bez: [...bez], vypnute: [...vypnute], ...(p.od ? { od: p.od } : {}) });
+    });
+    return h('label', { class: 'prepinac' }, h('span', null, obsah), i);
+  };
+  ukaz();
+  return h('section', { class: 'karta odecty-nastaveni' },
+    h('h2', null, '📟 Odečty v Denní rutině'),
+    h('p', { class: 'popis' }, 'Každý den zapsat nebo vyfotit elektroměr, vodoměr a motohodiny. V rutině jsou na prvním místě a odškrtnou se zápisem čísla.'),
+    stav,
+    h('div', { class: 'label' }, 'Komu se ukazují'),
+    lide.map((o) => prepinac(bez, o.id, o.role === 'spravce' ? [o.jmeno, h('span', { class: 'tlumene' }, ' (správce)')] : o.jmeno, `Odečty v rutině: ${o.jmeno}`)),
+    h('div', { class: 'oddelovac' }),
+    h('div', { class: 'label' }, 'Co se odečítá'),
+    ODECTY.map(([k, nazev]) => prepinac(vypnute, k, nazev, `Odečítat každý den: ${nazev}`)),
+    h('p', { class: 'napoveda' }, 'Kdo to má vypnuté, odečty v rutině nevidí a nepočítají se mu jako vynechané. Motohodiny jde vypnout, až je zase bude každý večer číst robot.'));
+}
+const ODECTY = [['bouda', '⚡ Elektroměr v boudě'], ['voda', '💧 Vodoměr v šachtě'], ['mth', '⏱️ Motohodiny boxů']];
+
 function nastaveni(ctx) {
   const n = ctx.zaklad.nastaveni;
   const { obed_placeny: _bezObeda, ...v } = { tyden_konci: 5, zaokrouhleni_min: 0, potvrzeno: false, ...(n.vyplata || {}) };
@@ -969,6 +1007,7 @@ function nastaveni(ctx) {
   });
 
   return h('div', null,
+    kartaOdectu(ctx, ulozit),
     kartaZalohy(ctx),
     kartaWebu(ctx),
     kartaBota(ctx),

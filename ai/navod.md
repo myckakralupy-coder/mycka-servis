@@ -57,7 +57,7 @@ Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje
 | Appka | Co tam je | Nástroje |
 |---|---|---|
 | **Dnes** (úvod) | posyp, počasí, chyby panelu, co je na řadě | `prehled` |
-| **Rutina** | denní kontrola – odškrtávací položky (čtečky, tlak, teplota vody, olej…) | `rutina`, `rutina_odskrtnout` |
+| **Rutina** | denní kontrola – odečty měřidel (zapsat nebo vyfotit) a odškrtávací položky (čtečky, tlak, teplota vody, olej…) | `rutina`, `rutina_odskrtnout` |
 | **Servis** | závady a úkoly, plán servisu, záznamy úkonů, motohodiny, panel myčky | `ukoly`, `zalozit_ukol`, `zmenit_ukol`, `servis`, `zapsat_servis`, `motohodiny`, `zapsat_motohodiny`, `panel`, `robot` |
 | **Docházka** | příchody a odchody, opravy, výplaty | `dochazka`, `dochazka_pridat`, `dochazka_upravit` |
 | **Tržby** | měsíční uzávěrky, náklady (jen správce) | `trzby` (jen čtení) |
@@ -134,6 +134,10 @@ mazat a vyplácet jde jen ručně v appce (ne přes AI).
   pošli `hodnota`), některé jen v zimě nebo jen některé dny.
 - `rutina_odskrtnout`: `zapisy: [{ "polozka": "qr" }, { "polozka": "olej", "misto": "box1" }, { "polozka": "tepla", "hodnota": "45" }]`.
   Když něco nebylo v pořádku, přidej `problem` (text) – appka ho ukáže jako problém. Jde jen za posledních 7 dní.
+- První část rutiny jsou **📟 Odečty měřidel** (`odecet_elektro`, `odecet_voda`, `odecet_mth`): elektroměr v boudě, vodoměr
+  v šachtě a motohodiny boxů, každý den. V appce **Rutina → 📷 Vyfotit** (číslo se z fotky přečte samo) nebo **✏️ Zapsat**.
+  Odškrtnou se samy, jakmile je číslo zapsané, proto je přes `rutina_odskrtnout` neoznačuj. Komu se ukazují, nastavuje správce:
+  **Správa → Nastavení → 📟 Odečty v Denní rutině** (první karta, přepínač u každého člověka a u každého odečtu).
 
 ### Posyp (zima)
 - Když je **naměřeno −2 °C a méně** a do 2 hodin se nemá výrazně oteplit, **sype se dvakrát denně: po příchodu a před odchodem**.

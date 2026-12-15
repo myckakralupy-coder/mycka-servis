@@ -21,6 +21,9 @@ export const NASTAVENI = {
   zimni_rutina: 'auto',
   // Výzva k dennímu odečtu vodoměru na úvodu (db/044): 'spravce' = jen správci (Michal 12. 12.: „zatím jen mně“), 'tym' = celému týmu.
   vodomer_vyzva: 'spravce',
+  // Denní odečty v rutině (Michal 15. 12.): bez = id lidí, kterým se neukazují, vypnute = odečty, které nikdo nedělá
+  // (bouda, voda, mth), od = první den (jinak hned).
+  rutina_odecty: { bez: [], vypnute: [] },
   // Od kdy se v rutině počítá, kdo co vynechal (Michal 12. 12.: „Ať vidí všichni všechno a počítej to od pondělí“).
   // Hříšníky vidí celý tým; do toho dne je v rutině jen upozornění, že se to bude počítat.
   hrisnik_od: '2026-12-14',
@@ -105,6 +108,11 @@ const r = (id, sekce, nazev, poradi, o = {}) => ({
 });
 
 export const RUTINA = [
+  // Odečty měřidel (Michal 15. 12.: „dodělej do rutin každý den zápis nebo focení elektroměru a vodoměru a motohodin… Dej to
+  // na první místo“). Odškrtnou se zápisem čísla (js/obrazovky/odecty.js); v běžící databázi db/054.
+  r('odecet_elektro', 'odecty', 'Elektroměr v boudě', 1, { napoveda: 'Vyfoť displej a appka číslo přečte, nebo ho zapiš.' }),
+  r('odecet_voda', 'odecty', 'Vodoměr v šachtě', 2, { napoveda: 'Vyfoť kolečka a appka číslo přečte, nebo ho zapiš i s červenými litry.' }),
+  r('odecet_mth', 'odecty', 'Motohodiny boxů', 3, { napoveda: 'Na panelu SERVICE → OPH. Vyfoť obrazovku, nebo čísla opiš.' }),
   r('qr', 'ctecky', 'QR čtečka + pětikoruna', 10, {
     napoveda: 'Všech 5 boxů a 4 vysavače. Načíst QR → bez chyby a ukáže částky = OK → šipka vlevo dole → zrušit načtení. Pak prohodit pětikorunu.',
     moznosti: ['Box 1', 'Box 2', 'Box 3', 'Box 4', 'Box 5', 'Vysavač 1', 'Vysavač 2', 'Vysavač 3', 'Vysavač 4'],

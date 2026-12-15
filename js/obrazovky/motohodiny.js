@@ -5,6 +5,7 @@ import {
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky, stitekStavu, fotkySNavodem, nahledFotek, nahrajFotkyBezpecne } from './spolecne.js';
 import { nactiStavy } from './dnes.js';
+import { odskrtniOdecet } from './odecty.js';
 
 export async function obrazovkaMotohodiny(ctx) {
   const odecty = await ctx.data.odecty({ od: pridejDny(ctx.dnes, -120) });
@@ -71,6 +72,7 @@ export async function obrazovkaMotohodiny(ctx) {
         // Fotky patří ke všem boxům odečtu; bez fotek se pole neposílá, aby se nepřepsaly dřív uložené.
         if (nove.length) for (const r of radky) r.fotky = [...fotkyDne, ...nove];
         const v = await ctx.data.ulozOdecty(radky);
+        if (radky.length === BOXY.length) await odskrtniOdecet(ctx, 'mth', datum);
         toast(v?.vFronte ? 'Uloženo v telefonu, odešle se, až bude signál.' : 'Motohodiny uložené ✓');
         if (!v?.vFronte) vysledek.replaceChildren(await souhrn(ctx));
         else ulozit.disabled = false;

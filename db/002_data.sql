@@ -38,6 +38,9 @@ insert into public.plan (id, nazev, typ, interval_hodnota, soucet_boxu, mista, p
 on conflict (id) do nothing;
 
 insert into public.rutina_polozka (id, sekce, nazev, poradi, napoveda, napoveda_mista, pro_kazdy_box, dny, jen_zima, moznosti, jednotka, aktivni) values
+  ('odecet_elektro', 'odecty', 'Elektroměr v boudě', 1, 'Vyfoť displej a appka číslo přečte, nebo ho zapiš.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
+  ('odecet_voda', 'odecty', 'Vodoměr v šachtě', 2, 'Vyfoť kolečka a appka číslo přečte, nebo ho zapiš i s červenými litry.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
+  ('odecet_mth', 'odecty', 'Motohodiny boxů', 3, 'Na panelu SERVICE → OPH. Vyfoť obrazovku, nebo čísla opiš.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, null, null, true),
   ('qr', 'ctecky', 'QR čtečka + pětikoruna', 10, 'Všech 5 boxů a 4 vysavače. Načíst QR → bez chyby a ukáže částky = OK → šipka vlevo dole → zrušit načtení. Pak prohodit pětikorunu.', '{}'::jsonb, false, array[1, 2, 3, 4, 5, 6, 7]::int[], false, array['Box 1', 'Box 2', 'Box 3', 'Box 4', 'Box 5', 'Vysavač 1', 'Vysavač 2', 'Vysavač 3', 'Vysavač 4']::text[], null, true),
   ('funkce', 'boxy', 'Funkce pistolí', 20, 'Červená pistole, pěna, RIM', '{}'::jsonb, true, array[1, 2, 3, 4, 5, 6, 7]::int[], false, array['Červená pistole', 'Pěna', 'RIM']::text[], null, true),
   ('tlak', 'boxy', 'Tlak pěna / oplach', 21, 'Pěna 130–140 bar, oplach 117–130 bar', '{"box4":"Pěna 130–135 bar, oplach 125–130 bar ⚠️ Box 4 má užší rozsah"}'::jsonb, true, array[1, 2, 4, 5]::int[], false, array['Pěna', 'Oplach']::text[], 'bar', false),
@@ -68,6 +71,7 @@ on conflict (id) do nothing;
 insert into public.nastaveni (klic, hodnota) values
   ('zimni_rutina', '"auto"'::jsonb),
   ('vodomer_vyzva', '"spravce"'::jsonb),
+  ('rutina_odecty', '{"bez":[],"vypnute":[]}'::jsonb),
   ('hrisnik_od', '"2026-12-14"'::jsonb),
   ('blizi_se_dni', '7'::jsonb),
   ('dny_odectu', '[1,4]'::jsonb),

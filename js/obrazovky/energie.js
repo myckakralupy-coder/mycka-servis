@@ -10,6 +10,7 @@
 import { h, panel, potvrd, toast, prazdne, nahrad, vyber } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky, nahledFotek } from './spolecne.js';
 import { fotoMeridla } from './foto_meridla.js';
+import { odskrtniOdecet } from './odecty.js';
 import { zimaPodlePocasi } from '../zima.js';
 import {
   radaVodomeru, kontrolaVodomeru, neobvyklyVodomer, vodaPoMesicich, rozborVyuctovani, nazevMesice, formatKc, formatDatum, formatCas,
@@ -90,6 +91,7 @@ export function formularVodomeru(ctx, odecty, { kompaktni = false } = {}) {
     try {
       const fotky = await foto.nahraj();
       const v = await ctx.data.ulozVodomer({ datum: den, stav: hodnota, poznamka: kompaktni ? null : poznamka.value.trim() || null, fotky });
+      await odskrtniOdecet(ctx, 'voda', den);
       toast(v?.vFronte ? 'Zapsáno – odešle se, až bude signál.' : 'Stav vodoměru zapsán 💧');
       ctx.obnov();
     } catch (e) { tl.disabled = false; ctx.chyba(e); }

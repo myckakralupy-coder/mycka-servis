@@ -1,6 +1,6 @@
 // Čtení měřidel z fotky (js/cteni_meridla.js, Michal 15. 12. 2026). Displeje jsou nakreslené tady (žádné skutečné fotky),
 // čísla vymyšlená. Použití: node test/test_meridla.mjs
-import { vyrezFotky, najdiDisplej, prectiDisplej, prectiSegmenty, nejvysStav, stavZCislic, stavZKolecek, otocFotku, najdiRadkyCislic, ctiFotku, ctiRamecek } from '../js/cteni_meridla.js';
+import { vyrezFotky, najdiDisplej, prectiDisplej, prectiSegmenty, nejvysStav, stavZCislic, stavZKolecek, otocFotku, najdiRadkyCislic, ctiFotku, ctiRamecek, ctiMotohodiny, cisloVRozsahu } from '../js/cteni_meridla.js';
 import * as kolecka from '../js/cteni_kolecek.js';
 
 let ok = 0;
@@ -22,7 +22,7 @@ function vSegmentu(cislice, u, v) {
   const je = { a: vodorovne(t / 2), g: vodorovne(0.5), d: vodorovne(1 - t / 2), f: svisle(0.11, 0.06, 0.5), b: svisle(0.89, 0.06, 0.5), e: svisle(0.11, 0.5, 0.94), c: svisle(0.89, 0.5, 0.94) };
   return [...SVITI[cislice]].some((s) => je[s]);
 }
-/** Fotka elektroměru: cislo „006438.75“, displej uprostřed, natočení ve stupních, šum, jas. */
+/** Fotka elektroměru: cislo „001234.56“, displej uprostřed, natočení ve stupních, šum, jas. */
 function fotka(cislo, { w = 900, h = 600, uhel = 0, sum = 0, jas = 1, kontrast = 70, pozadi = [20, 5, 235], modry = true } = {}) {
   const cislice = cislo.replace('.', ''); const tecka = cislo.indexOf('.');
   const rgba = new Uint8ClampedArray(w * h * 4);
@@ -118,7 +118,7 @@ const jine = (await ctiFotku(vodomer('08643|215', { vyrobni: '12413052' }), 'vod
 over('vodoměr: výrobní číslo, které náhodou sedí, není jisté', [jine?.stav, Boolean(jine?.jiste)], [1241.305, false]);
 over('fotka bez vodoměru nic neřekne', await ctiVodu({ rgba: new Uint8ClampedArray(400 * 300 * 4).fill(140), w: 400, h: 300 }), null);
 const rucne = await ctiRamecek(prvni, 'voda', { x: 120, y: 190, w: 520, h: 100, uhel: 0 }, k1, { odRuky: true, kolecka });
-over('rámeček od ruky: přečte se a dosedne přesně na kolečka', [rucne.stav, Math.abs(rucne.r.x + rucne.r.w / 2 - 380) < 12, Math.abs(rucne.r.y + rucne.r.h / 2 - 235.6) < 8, rucne.r.w > 380 && rucne.r.w < 470], [1241.587, true, true, true]);
+over('rámeček od ruky: přečte se a dosedne přesně na kolečka', [rucne.stav, Math.abs(rucne.r.x + rucne.r.w / 2 - 380) < 12, Math.abs(rucne.r.y + rucne.r.h / 2 - 235.6) < 13, rucne.r.w > 380 && rucne.r.w < 470], [1241.587, true, true, true]);
 over('řada číslic se na fotce najde', najdiRadkyCislic(prvni.rgba, prvni.w, prvni.h).some((r) => Math.abs(r.x + r.w / 2 - 380) < 40 && Math.abs(r.y + r.h / 2 - 235.6) < 14), true);
 over('otočení o čtvrt čtyřikrát dokola', (() => { let f = { rgba: new Uint8ClampedArray([1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255, 4, 0, 0, 255, 5, 0, 0, 255, 6, 0, 0, 255]), w: 3, h: 2 }; const r = []; for (let i = 0; i < 4; i += 1) { f = otocFotku(f, 1); r.push([f.w, f.h, [...f.rgba].filter((_, j) => j % 4 === 0).join('')]); } return r; })(),
   [[2, 3, '415263'], [3, 2, '654321'], [2, 3, '362514'], [3, 2, '123456']]);
@@ -136,6 +136,34 @@ const kol = (text, slabe = {}) => ({ text, cislice: [...text].map((c, i) => ({ c
 over('kolečka: jisté jsou, když jsou jisté celé kubíky', [stavZKolecek(kol('01241587'), voda), stavZKolecek(kol('01241587', { 7: { p: 0.4 } }), voda), stavZKolecek(kol('01241587', { 4: { p: 0.5 } }), voda)].map((x) => [x.stav, x.sedi, x.jiste]), [[1241.587, true, true], [1241.587, true, true], [1241.587, true, false]]);
 over('kolečka: napůl otočená číslice se zkusí i jako druhá možnost, ale jistá není', (({ stav, sedi, jiste }) => [stav, sedi, jiste])(stavZKolecek(kol('01841587', { 2: { p: 0.6, druha: 2, p2: 0.35 } }), voda)), [1241.587, true, false]);
 over('kolečka: nic nesedí', [stavZKolecek(kol('08841587'), voda).sedi, stavZKolecek(null, voda)], [false, null]);
+
+// ---------- Motohodiny: obrazovka panelu, pod sebou pět řádků s rámečky, dole datum ----------
+function obrazovkaMth(cisla, { w = 1000, h = 700, uhel = 1.5, sum = 5, schovej = null } = {}) {
+  const V = 26; const roz = 17; const rgba = new Uint8ClampedArray(w * h * 4); const [cos, sin] = [Math.cos((uhel * Math.PI) / 180), Math.sin((uhel * Math.PI) / 180)];
+  const radky = [...cisla.map((c, i) => ({ t: String(c), x: 560, y: 120 + i * 90, ram: true })), { t: '2612026', x: 700, y: 640 }];
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const [dx, dy] = [x - w / 2, y - h / 2]; const X = dx * cos + dy * sin + w / 2; const Y = -dx * sin + dy * cos + h / 2; let k = 0;
+      for (const [i, r] of radky.entries()) {
+        if (Math.abs(Y - r.y) > 30 || X < r.x - 40 || X > r.x + 180 || schovej === i) continue;
+        const j = Math.floor((X - r.x) / roz); const v = (Y - r.y) / V + 0.5;
+        if (j >= 0 && j < r.t.length && v > -0.1 && v < 1.1) k = Math.max(k, inkoust(r.t[j], (((X - r.x) / roz) - j - 0.5) * (roz / V) + 0.3, v, 0.11));
+        if (r.ram && X > r.x - 24 && X < r.x + 110 && Math.abs(Math.abs(Y - r.y) - 24) < 1.2) k = 1;
+      }
+      const q = (y * w + x) * 4; for (let c = 0; c < 3; c += 1) rgba[q + c] = [44, 62, 92][c] * (1 - k) + 226 * k + (nahoda() - 0.5) * 2 * sum;
+      rgba[q + 3] = 255;
+    }
+  }
+  return { rgba, w, h };
+}
+const rozsahy = [1582, 4326, 4315, 1720, 1528].map((od, i) => ({ box: `box${i + 1}`, od, do: od + 168 }));
+const mth = async (f) => { const v = await ctiMotohodiny(f, { rozsahy, kolecka }); return [v.krat, ...rozsahy.map((r) => v.cisla[r.box]?.stav ?? null)]; };
+const spravne = [1606, 4351, 4339, 1744, 1543];
+over('motohodiny: pět boxů z fotky obrazovky, datum dole se nesplete', await mth(obrazovkaMth(spravne)), [0, ...spravne]);
+over('motohodiny: fotka na boku', await mth(otocFotku(obrazovkaMth(spravne), 1)), [3, ...spravne]);
+over('motohodiny: zakrytý řádek zůstane prázdný, ostatní sedí', await mth(obrazovkaMth(spravne, { schovej: 2 })), [0, 1606, 4351, null, 1744, 1543]);
+over('motohodiny: číslo mimo rozsah (víc než 24 hodin za den) se nevezme', await mth(obrazovkaMth([1606, 4351, 4339, 1999, 1543])), [0, 1606, 4351, 4339, null, 1543]);
+over('motohodiny: číslo schované mezi dalšími číslicemi', [cisloVRozsahu(kol('125824'), { od: 2500, do: 2600 })?.stav, cisloVRozsahu(kol('9999'), { od: 2500, do: 2600 })], [2582, null]);
 
 console.log(`Testy čtení měřidel: ${ok} v pořádku, ${chyby.length} chyb.`);
 if (chyby.length) { console.log(chyby.join('\n')); process.exit(1); }

@@ -3,11 +3,12 @@ import { h, ikona, panel, toast, vyber, fotky } from '../ui.js';
 import {
   polozkyDne, postupRutiny, SEKCE, formatCas, nazevDne, formatDatum, pridejDny, casOdklikuZ, zimaUzDnes,
   dnyRutiny, nedelaneDny, vPraciPoDnech, hrisniciPolozek, hrisniciRutiny, nejvetsiHrisnici, klicePoBoxech,
-  NEDELANO_NEJVIC, NEDELANO_VYKRICNIK, HRISNIK_DNI,
+  NEDELANO_NEJVIC, NEDELANO_VYKRICNIK, HRISNIK_DNI, ODECTY_RUTINY, maOdecet, odectyTymu,
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zimaDnes, zimaPodlePocasi, popisZimy } from '../zima.js';
 import { NASTAVENI } from '../vychozi.js';
+import { nactiOdecty, dnesniOdecet, zapsatOdecet } from './odecty.js';
 
 const MALA_SEKCE = 3; // sekce s nejvýš tolika položkami se nesbalují
 // Položky, které se odškrtávají v jednom řádku pro všechny boxy vedle sebe (Michal 2. 12.: hladina oleje a točící se
@@ -52,18 +53,21 @@ async function predchoziDny(ctx, den) {
     ]);
     const rutina = dnyRutiny({ dnes: den, polozky: ctx.zaklad.rutina, dny, zapisy, prvni });
     const vceraDen = rutina.dny[0]?.den === vcera ? rutina.dny[0] : null;
+    const { nastaveni, osoby } = ctx.zaklad;
+    const moje = (k) => maOdecet(k.split('|')[0], ctx.ja, nastaveni, vcera);   // odečty, které člověk v rutině nemá, se ho netýkají
     return {
       rutina,
       nikdo: Boolean(vceraDen?.nikdo),
-      vcerejsi: new Set(vceraDen && !vceraDen.nikdo ? [...vceraDen.seznam].filter((k) => !vceraDen.hotove.has(k)) : []),
+      vcerejsi: new Set(vceraDen && !vceraDen.nikdo ? [...vceraDen.seznam].filter((k) => !vceraDen.hotove.has(k) && moje(k)) : []),
       // Totéž, jak to včera v rutině bylo (na počet v pruhu): co se včera odškrtávalo za celou myčku, je jedna položka.
-      vcerejsiPolozky: vceraDen && !vceraDen.nikdo ? vceraDen.nestihnute : [],
+      vcerejsiPolozky: vceraDen && !vceraDen.nikdo ? vceraDen.nestihnute.filter(moje) : [],
       // Kdo co vynechal („největší hříšník“) vidí všichni, počítá se od hrisnik_od.
       hrisnici: {
         sekce: new Map(ctx.zaklad.rutina.map((p) => [p.id, p.sekce])),
         vPraci: vPraciPoDnech(vPraci, ctx.zaklad.osoby),
         bez: new Set(ctx.zaklad.osoby.filter((o) => o.role === 'spravce').map((o) => o.id)),
         od: hrisnikOd(ctx.zaklad.nastaveni),
+        nema: (polozka, osoba, d) => !maOdecet(polozka, osoby.find((o) => o.id === osoba), nastaveni, d),
       },
     };
   } catch (e) {
@@ -76,11 +80,15 @@ export async function obrazovkaRutina(ctx) {
   const den = ctx.dnes;
   zimaPodlePocasi(ctx); // počasí se začne stahovat hned, souběžně se zápisy
   const vcera = pridejDny(den, -1);
-  const [radkyZapisu, denZaznam, predchozi] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den), predchoziDny(ctx, den)]);
+  const mojeOdecty = Object.keys(ODECTY_RUTINY).some((id) => maOdecet(id, ctx.ja, ctx.zaklad.nastaveni, den)) && !ctx.nahled;
+  const [radkyZapisu, denZaznam, predchozi, odecty] = await Promise.all([ctx.data.rutina(den), ctx.data.rutinaDen(den), predchoziDny(ctx, den),
+    mojeOdecty ? nactiOdecty(ctx) : null]);
   const vcerejsi = predchozi.vcerejsi;
   // Zimní položky (topení, posyp) jen když má do 24 hodin mrznout; jednou ukázané zůstanou do konce dne.
   const zima = await zimaDnes(ctx, { denZaznam, zapisy: radkyZapisu });
-  const polozky = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: zima.zima });
+  // Seznam dne je pro celý tým stejný; kdo má odečty v nastavení vypnuté, je ve své rutině jen nevidí.
+  const polozkyTymu = polozkyDne({ polozky: ctx.zaklad.rutina, dnes: den, zimniProvoz: zima.zima, odecty: odectyTymu(ctx.zaklad.osoby, ctx.zaklad.nastaveni, den) });
+  const polozky = polozkyTymu.filter((p) => maOdecet(p.polozka.id, ctx.ja, ctx.zaklad.nastaveni, den));
   // Kolik dní po sobě se která dnešní položka nedělala; od dvou dní vykřičník (Michal 11. 12.).
   const nedelane = nedelaneDny(polozky.map((p) => p.klic), predchozi.rutina);
   const dlouho = (k) => (nedelane.get(k)?.dni || 0) >= NEDELANO_VYKRICNIK;
@@ -109,7 +117,7 @@ export async function obrazovkaRutina(ctx) {
   const hrisniciTydne = predchozi.hrisnici ? hrisniciRutiny(predchozi.rutina, { dni: HRISNIK_DNI, ...predchozi.hrisnici }) : [];
   const zapisy = new Map(radkyZapisu.map((z) => [`${z.polozka_id}|${z.misto_id}`, z]));
   // Den se uloží se seznamem položek, které dnes do rutiny patří, aby šel zpětně dohledat.
-  ctx.data.ulozDenRutiny({ den, polozky: polozky.map((p) => p.klic) }).catch(() => {});
+  ctx.data.ulozDenRutiny({ den, polozky: polozkyTymu.map((p) => p.klic) }).catch(() => {});
   // Razítko: kdy byla rutina celá odkliknutá. Po dokončení se nemění, zmizí jen když den přestane být kompletní.
   let razitko = denZaznam?.dokonceno ? { kdy: denZaznam.dokonceno, kdo: denZaznam.dokoncil } : null;
   const razitkoUzel = h('div', { class: 'razitko' });
@@ -240,6 +248,43 @@ export async function obrazovkaRutina(ctx) {
             'aria-pressed': String(z?.vysledek === 'problem'),
             onclick: () => problem(p),
           }, '!')));
+    };
+    el.vykresli = vykresli;
+    vykresli();
+    return el;
+  }
+
+  /**
+   * Odečet měřidla: místo ✓ tlačítka Vyfotit a Zapsat, odškrtne se zápisem čísla. Když číslo dnes zapsal někdo jinde v appce
+   * nebo ho přečetl robot, odškrtne se při otevření rutiny.
+   */
+  function radekOdectu(p) {
+    const druh = ODECTY_RUTINY[p.polozka.id];
+    const el = h('div', { class: 'polozka polozka-odecet' });
+    const zapsat = async (fotit) => {
+      if (!await zapsatOdecet(ctx, druh, odecty, { fotit })) return;
+      Object.assign(odecty, await nactiOdecty(ctx));
+      const o = dnesniOdecet(druh, odecty, den);
+      if (o?.cely) await oznac(p, 'ok'); else vykresli();
+    };
+    const vykresli = () => {
+      const z = zapisy.get(p.klic); const o = odecty ? dnesniOdecet(druh, odecty, den) : null;
+      const hotovo = Boolean(o?.cely);
+      el.className = `polozka polozka-odecet ${z ? z.vysledek : ''}${dlouho(p.klic) ? ' dlouho' : vcerejsi.has(p.klic) ? ' vcera' : ''}`;
+      el.replaceChildren(...[
+        h('div', { class: 'text' },
+          h('div', { class: 'nazev' }, p.polozka.nazev),
+          dlouho(p.klic) ? stitkyDnu([h('span', { class: `vcera-stitek dlouho${z ? ' hotovo' : ''}` }, `❗ ${kolikDni(p.klic)} neuděláno`), stitekHrisnika([p.klic], Boolean(z))])
+            : vcerejsi.has(p.klic) ? stitkyDnu([h('span', { class: `vcera-stitek${z ? ' hotovo' : ''}` }, '⏰ včera se nestihlo'), stitekHrisnika([p.klic], Boolean(z))]) : null,
+          o ? h('div', { class: 'odecet-stav' }, h('b', null, o.text), o.navic ? h('span', { class: 'tlumene' }, ` ${o.navic}`) : null, o.robot ? ' 🤖' : null) : p.napoveda ? h('div', { class: 'napoveda' }, p.napoveda) : null,
+          z ? podpis(ctx, z) : null),
+        h('div', { class: 'odecet-tl' },
+          hotovo ? null : h('button', { class: 'tl zelene', type: 'button', 'aria-label': `Vyfotit: ${p.polozka.nazev}`, onclick: () => zapsat(true) }, ikona('foto', 20), 'Vyfotit'),
+          h('button', { class: 'tl svetle', type: 'button', 'aria-label': `${hotovo ? 'Opravit' : 'Zapsat'}: ${p.polozka.nazev}`, onclick: () => zapsat(false) }, hotovo ? '✏️ Opravit' : '✏️ Zapsat'),
+          hotovo && z?.vysledek !== 'problem' ? null : h('div', { class: 'volba' }, h('button', {
+            class: `ne ${z?.vysledek === 'problem' ? 'zapnuto' : ''}`, 'aria-label': `${p.polozka.nazev}: problém`, 'aria-pressed': String(z?.vysledek === 'problem'), onclick: () => problem(p),
+          }, '!'))),
+      ].filter(Boolean));
     };
     el.vykresli = vykresli;
     vykresli();
@@ -442,7 +487,7 @@ export async function obrazovkaRutina(ctx) {
         });
         obsah.append(h('div', { class: 'box-titulek' }, h('span', null, `🚿 ${ctx.misto(p.misto_id)}`), pb));
       }
-      const r = radekPolozky(p);
+      const r = p.polozka.id in ODECTY_RUTINY && odecty ? radekOdectu(p) : radekPolozky(p);
       radky.set(p.klic, r);
       obsah.append(r);
     }
@@ -476,6 +521,8 @@ export async function obrazovkaRutina(ctx) {
     sekceUzly.push(det);
   }
   aktualizujPostup();
+  // Číslo už dnes zapsal někdo jinde v appce nebo robot: položka je hotová
+  for (const p of polozky) if (p.polozka.id in ODECTY_RUTINY && odecty && !zapisy.has(p.klic) && dnesniOdecet(ODECTY_RUTINY[p.polozka.id], odecty, den)?.cely) oznac(p, 'ok');
   // Ze sbalovacích sekcí zůstane otevřená jen první nedokončená + všechny, kde už se začalo (malé jsou otevřené vždy).
   let prvniOtevrena = false;
   for (const s of sekceUzly) {

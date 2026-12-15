@@ -236,6 +236,8 @@ export function kReseni(stavy) {
 
 // ---------- Denní rutina ----------
 export const SEKCE = [
+  // Odečty první (Michal 15. 12.: „Dej to na první místo“)
+  { id: 'odecty', nazev: 'Odečty měřidel', ikona: '📟' },
   { id: 'ctecky', nazev: 'Čtečky a mincovníky', ikona: '💰' },
   { id: 'boxy', nazev: 'Boxy a čerpadla', ikona: '⚙️' },
   { id: 'technika', nazev: 'Technika', ikona: '🔧' },
@@ -244,12 +246,31 @@ export const SEKCE = [
   { id: 'odchod', nazev: 'Před odchodem domů', ikona: '🏠' },
 ];
 
-/** Položky rutiny pro daný den; „pro každý box“ se rozpadne na Box 1–5. */
-export function polozkyDne({ polozky, dnes, zimniProvoz }) {
+// Odečty v rutině (Michal 15. 12.: „Dodělej do rutin každý den zápis nebo focení elektroměru a vodoměru a motohodin. Dej mi
+// to do nastavení, komu to vypnout a komu ne.“). Odškrtnou se zápisem čísla: id položky → co se odečítá.
+export const ODECTY_RUTINY = { odecet_elektro: 'bouda', odecet_voda: 'voda', odecet_mth: 'mth' };
+/** Nastavení rutina_odecty: bez = komu se odečty neukazují, vypnute = které odečty nikdo nedělá, od = od kterého dne platí. */
+export function pravidlaOdectu(nastaveni) {
+  const n = nastaveni?.rutina_odecty || {};
+  return { bez: Array.isArray(n.bez) ? n.bez : [], vypnute: Array.isArray(n.vypnute) ? n.vypnute : [], od: n.od || null };
+}
+/** Má osoba { id, role } položku v rutině? Jiné položky než odečty mají všichni; odečty jen zaměstnanci a správce podle nastavení. */
+export function maOdecet(polozkaId, osoba, nastaveni, den) {
+  if (!(polozkaId in ODECTY_RUTINY)) return true;
+  const p = pravidlaOdectu(nastaveni);
+  return Boolean(osoba) && ['spravce', 'zamestnanec'].includes(osoba.role) && osoba.aktivni !== false && (!p.od || den >= p.od)
+    && !p.vypnute.includes(ODECTY_RUTINY[polozkaId]) && !p.bez.includes(osoba.id);
+}
+/** Které odečty do dne patří (aspoň jeden člověk je má) – pro uložený seznam dne, ten je pro celý tým stejný. */
+export const odectyTymu = (osoby, nastaveni, den) => (id) => (osoby || []).some((o) => maOdecet(id, o, nastaveni, den));
+
+/** Položky rutiny pro daný den; „pro každý box“ se rozpadne na Box 1–5. odecty(id) = patří odečet do dne (bez něj žádný). */
+export function polozkyDne({ polozky, dnes, zimniProvoz, odecty = () => false }) {
   const den = denVTydnu(dnes);
   const out = [];
   for (const p of [...polozky].sort((a, b) => a.poradi - b.poradi)) {
     if (p.aktivni === false || !p.dny.includes(den)) continue;
+    if (p.id in ODECTY_RUTINY && !odecty(p.id)) continue;
     if (p.jen_zima && !zimniProvoz) continue;
     const mista = p.pro_kazdy_box ? BOXY : ['mycka'];
     for (const misto_id of mista) {
@@ -414,15 +435,18 @@ export function vPraciPoDnech(dochazka = [], osoby = []) {
  * tak kdo byl ten den v práci (docházka vidí jen správce); bez docházky kdo dělal cokoli z rutiny. Jinak nikdo.
  * Správce (bez) se nepočítá: rutina je práce zaměstnanců, a když správce na myčce něco odklikne, zbytek té části
  * pořád patří tomu, kdo byl v práci.
- * d: den z dnyRutiny; sekce: Map polozka_id → sekce; vPraci: z vPraciPoDnech (nebo null); bez: Set osob (správci).
+ * d: den z dnyRutiny; sekce: Map polozka_id → sekce; vPraci: z vPraciPoDnech (nebo null); bez: Set osob (správci);
+ * nema(polozka_id, osoba_id, den) = člověk tu položku v rutině nemá (odečty vypnuté v nastavení), takže ji vynechat nemohl.
  */
-export function kdoVynechal(d, klic, { sekce, vPraci = null, bez = null }) {
-  const lide = (zapisy) => [...new Set(zapisy.map((z) => z.zapsal).filter((o) => o && !bez?.has(o)))];
-  const s = sekce.get(klic.split('|')[0]);
+export function kdoVynechal(d, klic, { sekce, vPraci = null, bez = null, nema = null }) {
+  const id = klic.split('|')[0];
+  const muze = (o) => o && !nema?.(id, o, d.den);
+  const lide = (zapisy) => [...new Set(zapisy.map((z) => z.zapsal).filter((o) => !bez?.has(o) && muze(o)))];
+  const s = sekce.get(id);
   const zeSekce = lide(d.zapisy.filter((z) => sekce.get(z.polozka_id) === s));
   if (zeSekce.length) return zeSekce;
   const vPraciDne = vPraci?.get(d.den);
-  if (vPraciDne?.size) return [...vPraciDne];
+  if (vPraciDne?.size) return [...vPraciDne].filter(muze);
   return lide(d.zapisy);
 }
 
@@ -3211,19 +3235,19 @@ export function stavMeridlaKDatu(rada, datum) {
 }
 
 /** Kontrola nového odečtu vodoměru proti sousedním dnům: menší než dřív nebo víc než potom = překlep. */
-export function kontrolaVodomeru(odecty, datum, stav) {
-  if (stav == null || Number.isNaN(Number(stav))) return 'Zadej stav vodoměru.';
+export function kontrolaVodomeru(odecty, datum, stav, { ceho = 'vodoměru', jednotka = 'm³' } = {}) {
+  if (stav == null || Number.isNaN(Number(stav))) return `Zadej stav ${ceho}.`;
   if (Number(stav) < 0) return 'Stav nemůže být záporný.';
   const rada = radaVodomeru((odecty || []).filter((o) => o.datum !== datum));
   const pred = [...rada].reverse().find((o) => o.datum < datum);
   const po = rada.find((o) => o.datum > datum);
-  if (pred && Number(stav) < pred.stav) return `Je to míň než ${formatDatum(pred.datum)} (${new Intl.NumberFormat('cs-CZ').format(pred.stav)} m³). Zkontroluj číslo.`;
-  if (po && Number(stav) > po.stav) return `Je to víc než ${formatDatum(po.datum)} (${new Intl.NumberFormat('cs-CZ').format(po.stav)} m³). Zkontroluj číslo.`;
+  if (pred && Number(stav) < pred.stav) return `Je to míň než ${formatDatum(pred.datum)} (${new Intl.NumberFormat('cs-CZ').format(pred.stav)} ${jednotka}). Zkontroluj číslo.`;
+  if (po && Number(stav) > po.stav) return `Je to víc než ${formatDatum(po.datum)} (${new Intl.NumberFormat('cs-CZ').format(po.stav)} ${jednotka}). Zkontroluj číslo.`;
   return null;
 }
 
 /** Neobvykle velká spotřeba od minulého odečtu (víc než 4× obvyklá a aspoň 60 m³ za den) – jen varování, zapsat jde. */
-export function neobvyklyVodomer(odecty, datum, stav) {
+export function neobvyklyVodomer(odecty, datum, stav, { jednotka = 'm³', nejmin = 60 } = {}) {
   const rada = radaVodomeru((odecty || []).filter((o) => o.datum !== datum));
   const pred = [...rada].reverse().find((o) => o.datum < datum);
   if (!pred) return null;
@@ -3231,8 +3255,8 @@ export function neobvyklyVodomer(odecty, datum, stav) {
   const zaDen = (Number(stav) - pred.stav) / dni;
   const prumery = rada.filter((o) => o.zaDen != null).map((o) => o.zaDen).sort((a, b) => a - b);
   const obvykle = prumery.length ? prumery[Math.floor(prumery.length / 2)] : null;
-  if (zaDen <= Math.max(60, (obvykle || 0) * 4)) return null;
-  return `To je ${Math.round(zaDen)} m³ za den od ${formatDatum(pred.datum)}${obvykle != null ? ` – obvykle bývá kolem ${Math.round(obvykle)} m³` : ''}. Zkontroluj číslo.`;
+  if (zaDen <= Math.max(nejmin, (obvykle || 0) * 4)) return null;
+  return `To je ${Math.round(zaDen)} ${jednotka} za den od ${formatDatum(pred.datum)}${obvykle != null ? ` – obvykle bývá kolem ${Math.round(obvykle)} ${jednotka}` : ''}. Zkontroluj číslo.`;
 }
 
 /** Spotřeba vody po kalendářních měsících (z odečtů, mezi nimi lineárně) – jen měsíce, které odečty pokrývají celé. */

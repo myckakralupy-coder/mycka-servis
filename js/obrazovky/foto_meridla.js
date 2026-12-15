@@ -3,9 +3,9 @@
 // rámeček, kde četla; když sedí jinde, jde posunout prstem a přečte se znovu. Fotka vzhůru nohama nebo na boku se srovná sama.
 // Číslo vždycky potvrdí člověk tlačítkem Zapsat, fotka zůstane u odečtu.
 import { h, ikona, toast, nahrad, zmensiObrazek } from '../ui.js';
-import { formatDatum, rozdilDni } from '../logika.js';
+import { BOXY, formatDatum, rozdilDni } from '../logika.js';
 import { nactiFotku } from '../cteni.js';
-import { vyrezFotky, nejvysStav, otocFotku, ctiRamecek, ctiFotku } from '../cteni_meridla.js';
+import { vyrezFotky, nejvysStav, otocFotku, ctiRamecek, ctiFotku, ctiMotohodiny } from '../cteni_meridla.js';
 import { nahrajFotkyBezpecne } from './spolecne.js';
 
 const DRUHY = {
@@ -31,7 +31,7 @@ async function otocSoubor(blob, krat) {
 /**
  * Tlačítko na fotku a pod ním fotka s rámečkem. vstup = políčko, které se vyplní; rada = odečty (radaVodomeru) kvůli kontrole;
  * den() = den odečtu; poDatu(den) se zavolá, když je fotka z jiného dne; vcetneDne = porovnat i s odečtem z téhož dne (test
- * úniku). Vrací { uzel, nahraj() → cesty do úložiště }.
+ * úniku). Vrací { uzel, vyfotit(), nahraj() → cesty do úložiště }.
  */
 export function fotoMeridla(ctx, { druh, vstup, rada = [], den = () => ctx.dnes, poDatu = null, vcetneDne = false }) {
   const d = DRUHY[druh];
@@ -117,6 +117,7 @@ export function fotoMeridla(ctx, { druh, vstup, rada = [], den = () => ctx.dnes,
   const ukaz = (nej, k) => {
     if (nej) ramecek = nej.r;
     umisti();
+    setTimeout(() => stav.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60);
     if (!nej) { rekni('pozor', '🟠 Číslice se mi nepodařilo přečíst. Posuň rámeček na ně, nebo číslo opiš. Fotka se uloží k odečtu.'); return; }
     const navic = k.posledni != null ? nej.stav - k.posledni : null;
     const text = `${cz(nej.stav, d.des)} ${d.jednotka}`;
@@ -174,7 +175,54 @@ export function fotoMeridla(ctx, { druh, vstup, rada = [], den = () => ctx.dnes,
 
   return {
     uzel: h('div', { class: 'mer' }, tl, input, obal, napoveda),
+    /** Otevře fotoaparát (musí se volat rovnou z ťuknutí). */
+    vyfotit: () => input.click(),
     /** Nahraje fotku (bez signálu počká v telefonu) a vrátí cesty k zapsání. */
     nahraj: async () => (soubor ? nahrajFotkyBezpecne(ctx, [await otocSoubor(soubor, otoceno)], `meridla/${druh}`) : []),
+  };
+}
+
+/**
+ * ⏱️ Foto obrazovky s motohodinami (OPH): čísla boxů se doplní do políček vstupy (Map box → input) podle minulých odečtů
+ * rady (radyOdectu) – za den může přibýt nejvýš 24 hodin. Vrací { uzel, vyfotit(), nahraj() }.
+ */
+export function fotoMotohodin(ctx, { vstupy, rady }) {
+  let soubor = null; let otoceno = 0; let beh = 0;
+  const platno = h('canvas', { class: 'mer-platno' }); const scena = h('div', { class: 'mer-scena' }, platno);
+  const stav = h('p', { class: 'mer-stav', 'aria-live': 'polite' }); const obal = h('div', { class: 'mer-foto', hidden: true }, scena, stav);
+  const input = h('input', { type: 'file', accept: 'image/*', class: 'skryte', 'aria-label': 'Fotka – motohodiny' });
+  const tlText = h('span', null, 'Vyfotit obrazovku');
+  const rekni = (typ, ...co) => { stav.className = `mer-stav ${typ}`; nahrad(stav, ...co); };
+  const ukaz = (f) => {
+    const c = document.createElement('canvas'); c.width = f.w; c.height = f.h; c.getContext('2d').putImageData(new ImageData(f.rgba, f.w, f.h), 0, 0);
+    const k = Math.min(1, 900 / Math.max(f.w, f.h)); platno.width = Math.round(f.w * k); platno.height = Math.round(f.h * k);
+    platno.getContext('2d').drawImage(c, 0, 0, platno.width, platno.height); scena.style.setProperty('--pomer', String(f.w / f.h));
+  };
+  input.onchange = async () => {
+    const f = input.files[0]; input.value = '';
+    if (!f) return;
+    beh += 1; const ted = beh; otoceno = 0; obal.hidden = false; tlText.textContent = 'Vyfotit znovu';
+    rekni('cte', '⏳ Čtu motohodiny…');
+    try {
+      const [foto, maly] = await Promise.all([nactiFotku(f), zmensiObrazek(f).then((x) => x.blob).catch(() => f)]);
+      soubor = maly; ukaz(foto);
+      const rozsahy = BOXY.map((box) => { const pred = (rady.get(box) || []).filter((o) => o.datum < ctx.dnes).pop(); return pred ? { box, od: pred.mth, do: pred.mth + 24 * Math.max(1, rozdilDni(pred.datum, ctx.dnes)) } : null; }).filter(Boolean);
+      if (!rozsahy.length) { rekni('pozor', '🟠 Zatím nemám s čím čísla porovnat, opiš je ručně. Fotka se uloží.'); return; }
+      const v = await ctiMotohodiny(foto, { rozsahy, kolecka: await import('../cteni_kolecek.js'), zruseno: () => ted !== beh });
+      if (!v || ted !== beh) return;
+      const boxy = Object.entries(v.cisla);
+      if (boxy.length && v.krat) { otoceno = v.krat; ukaz(v.foto); }
+      for (const [box, x] of boxy) { const i = vstupy.get(box); i.value = String(x.stav); i.classList.remove('chyba'); i.dispatchEvent(new Event('input', { bubbles: true })); }
+      const chybi = BOXY.filter((b) => !(b in v.cisla)); const nejiste = boxy.filter(([, x]) => !x.jiste).map(([b]) => ctx.misto(b));
+      if (!boxy.length) rekni('pozor', '🟠 Motohodiny jsem na fotce nepřečetla. Opiš je ručně, fotka se uloží.');
+      else if (chybi.length || nejiste.length) rekni('pozor', `🟠 Přečteno ${boxy.length} z ${BOXY.length} boxů. `, chybi.length ? `Doplň: ${chybi.map((b) => ctx.misto(b)).join(', ')}. ` : '', nejiste.length ? `Nejsem si jistá: ${nejiste.join(', ')}.` : '');
+      else rekni('ok', '✅ Přečteno všech 5 boxů. Zkontroluj čísla a zapiš.');
+    } catch (e) { if (ted === beh) rekni('pozor', `🟠 ${e.message || 'Čtení se nepovedlo.'} Čísla opiš ručně.`); }
+  };
+  return {
+    uzel: h('div', { class: 'mer' }, h('button', { class: 'tl svetle', type: 'button', onclick: () => input.click() }, ikona('foto', 20), tlText), input, obal,
+      h('p', { class: 'napoveda' }, 'Foť rovně proti panelu a tak blízko, aby byly vidět všechny boxy. Bez blesku.')),
+    vyfotit: () => input.click(),
+    nahraj: async () => (soubor ? nahrajFotkyBezpecne(ctx, [await otocSoubor(soubor, otoceno)], 'motohodiny') : []),
   };
 }
