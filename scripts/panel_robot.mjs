@@ -129,7 +129,7 @@ export function stavModemu(text) {
 
 const vPrazeCesky = (iso) => new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 /** Věta do appky, když je modem bez internetu. */
-export const zpravaOffline = (od) => `Modem na myčce je bez internetu${od ? ` od ${vPrazeCesky(od)}` : ''} (M2Web ho hlásí jako offline), na panel se teď na dálku nedá podívat. Nejspíš došla data na jeho SIM.`;
+export const zpravaOffline = (od) => `Modem na myčce je bez internetu${od ? ` od ${vPrazeCesky(od)}` : ''} (M2Web ho hlásí jako offline), na panel se teď na dálku nedá podívat. Nejspíš došla data na jeho SIM, nebo měsíční limit účtu Talk2M.`;
 
 /** Údaje z tajného údaje PANEL_ROBOT: řádky „klíč=hodnota“ (nebo „klíč: hodnota“), klíče i česky. PIN Ekonomiky jen pro ni. */
 export function udajeRobota(text, { pin = true } = {}) {

@@ -196,14 +196,15 @@ export function obrazovkaPanelu(ctx) {
       h('h2', null, '📶 Modem na myčce'),
       offline ? h('div', { class: 'web-stav pruh chyba' }, '📴', h('div', null,
         h('b', null, `Modem je bez internetu${m.modem.od ? ` od ${kdyBeh(m.modem.od)}` : ''}.`),
-        ' Na panel se teď na dálku nikdo nepodívá, ani ty, ani robot. Nejspíš došla data na jeho SIM kartě.'))
+        ' Na panel se teď na dálku nikdo nepodívá, ani ty, ani robot. Nejspíš došla data na jeho SIM kartě, nebo měsíční limit účtu Talk2M.'))
         : m.modem?.stav === 'online' ? h('div', { class: 'web-stav pruh ok' }, '✅', h('div', null, `Online, robot se na panel dostal ${kdyBeh(m.modem.zjisteno)}.`)) : null,
       offline ? h('ul', { class: 'panel-modem-rady' },
-        h('li', null, h('b', null, 'Hned: '), `v Moje O2 se u SIM z modemu${sim ? ` – ${sim} –` : ''} podívej na zbývající data a dokup je.`),
-        h('li', null, h('b', null, 'Samo: '), 'naskočí začátkem měsíce, až operátor data obnoví.'),
-        h('li', null, h('b', null, 'Natrvalo: '), 'zapojit modem kabelem do routeru na myčce, pak SIM nepotřebuje.'),
+        h('li', null, h('b', null, 'Hned: '), `v Moje O2 se u SIM z modemu${sim ? ` – ${sim} –` : ''} podívej na zbývající data. Když došla, dokup je.`),
+        h('li', null, h('b', null, 'Když na SIM data jsou: '), 'zamkl se účet Talk2M. Verze zdarma má 3 GB za měsíc, pak se do konce měsíce nikdo nepřipojí. Správce účtu (nejspíš Ehrle) uvidí v eCatcheru, kolik se vyčerpalo.'),
+        h('li', null, h('b', null, 'Samo: '), 'naskočí prvního, obojí se počítá po měsících.'),
+        h('li', null, h('b', null, 'Natrvalo: '), 'zapojit modem kabelem do routeru na myčce, pak SIM nepotřebuje. Limit Talk2M platí dál.'),
         h('li', null, `${s?.kontrola?.zapnuto ? 'Robot se dívá jednou za 6 hodin' : s?.motohodiny_vecer !== false ? 'Robot se dívá každý večer ve 21:00' : 'Zkus to tlačítkem níž'}, jestli už běží (naposledy ${kdyBeh(m.modem.zjisteno)}).`)) : null,
-      h('p', { class: 'popis' }, 'Modem má SIM s daty na měsíc a otevřená obrazovka panelu je bere pořád. Robot ji proto otevře jen na chvíli a spotřebu počítá.'),
+      h('p', { class: 'popis' }, 'Otevřená obrazovka panelu bere data pořád, i když se na ni nikdo nedívá, odhadem 100 MB za hodinu. Po podívání se vždycky odpoj a zavři kartu, nebo si radši nech udělat snímek tady. Robot ji otevře jen na chvíli a spotřebu počítá.'),
       h('div', { class: 'panel-modem-data' }, h('b', null, `${cz(mbTed, mbTed < 10 ? 1 : 0)} MB`),
         h('span', null, limit ? `z ${cz(limit)} MB tento měsíc` : 'tento měsíc', dat?.spojeni ? ` · panel otevřený ${cz(dat.spojeni)}×, dohromady ${cz(dat.sekund / 60)} min` : '')),
       limit ? h('div', { class: 'panel-modem-pruh', role: 'img', 'aria-label': `Vyčerpáno ${cz((mbTed / limit) * 100)} %` }, h('i', { class: mbTed >= limit ? 'plny' : '', style: { width: `${Math.min(100, (mbTed / limit) * 100)}%` } })) : null,
@@ -212,7 +213,7 @@ export function obrazovkaPanelu(ctx) {
         limit && odhad.zaMesic > limit ? ' Na to příděl nestačí, dej delší interval.' : ''),
       h('div', { class: 'panel-modem-limit' }, h('label', null, h('span', { class: 'label' }, 'Kolik MB smí kontrola za měsíc'), limitPole),
         h('button', { class: 'tl svetle', type: 'button', disabled: Boolean(s?.ukazka), onclick: () => ulozLimit(limitPole) }, 'Uložit')),
-      h('p', { class: 'tlumene' }, 'Když příděl dojde, pravidelná kontrola do konce měsíce počká. Motohodiny, tržby konce měsíce a tlačítka jedou dál. 0 = bez limitu (třeba až modem pojede přes kabel).')) : null;
+      h('p', { class: 'tlumene' }, 'Když příděl dojde, pravidelná kontrola do konce měsíce počká. Motohodiny, tržby konce měsíce a tlačítka jedou dál. 0 = bez limitu.')) : null;
 
     // 🚨 Kontrola chyb: v nastaveném intervalu, když nikdo není v práci (db/031, interval db/035)
     const kontrolaZapnuta = k.zapnuto === true;

@@ -74,7 +74,7 @@ begin
     update public.robot_modem x set stav = 'offline', od = v_od, zjisteno = now() where x.id = 1;
     perform public.hlidac_ohlas('modem:' || to_char(v_od at time zone 'UTC', 'YYYY-MM-DD HH24:MI'), 'Modem na myčce je bez internetu',
       'M2Web ho hlásí jako offline od ' || to_char(v_od at time zone 'Europe/Prague', 'FMDD. FMMM. HH24:MI')
-      || '. Nejspíš došla data na jeho SIM kartě – dokup je v Moje O2, jinak naskočí na začátku měsíce. Robot teď panel nehlídá a motohodiny opište ručně. Až modem naskočí, dám vědět.',
+      || '. Podívej se v Moje O2 na data jeho SIM: když došla, jdou dokoupit. Když tam jsou, zamkl se nejspíš účet Talk2M (zdarma má 3 GB za měsíc). Obojí se obnoví prvního. Motohodiny zatím opište nebo vyfoťte v rutině. Až modem naskočí, dám vědět.',
       interval '7 days');
   else
     update public.robot_modem x set stav = 'online', od = null, zjisteno = now(), naposledy_online = now() where x.id = 1;

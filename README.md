@@ -280,7 +280,8 @@ otevřená obrazovka panelu bere data pořád. Robot ji 7.–8. 12. držel otev�
 Když M2Web hlásí modem offline, robot se k panelu nesnaží, zkusí to znovu za 6 hodin (motohodiny jednou večer), správci
 přijde jedno oznámení a druhé, až modem naskočí. Servis → Panel → 📶 Modem na myčce. Když se obrazovka neotevře z jiného
 důvodu, pošle robot do appky snímek toho, co M2Web ukazuje. Číslo SIM: `nastaveni.spravce_modem_sim` (jen text do rady).
-Natrvalo pomůže připojit modem kabelem do routeru na myčce – pak dej příděl na 0.
+Stropy jsou dva a oba po měsících: data SIM a účet Talk2M (verze zdarma 3 GB přenosů za celý účet, po překročení se do konce
+měsíce nikdo nepřipojí). Kabel z modemu do routeru na myčce vyřeší jen SIM, příděl pro robota má smysl i pak.
 
 **🖼️ Galerie panelu** (`db/035`, Michal 7. 12.: „galerii chci mít sdruženou pro všechna čtení panelu oddělené záložkami
 systém (uchovat posledních 40 obrázků, zbytek mazat), motohodiny (taky 40 obr.) a … ekonomiky, tu nemazat“): v Servis →
