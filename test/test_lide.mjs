@@ -55,6 +55,9 @@ over('květen: faktury sedí', [strucne(radek('2099-05', 'Alena')), strucne(rade
 over('červen: chybí odečet fixu a faktura vyšší než hodiny', [strucne(radek('2099-06', 'Alena')), strucne(radek('2099-06', 'Bořek'))], [['neodecteno', 10000, 9000, 10000, 11000, false], ['vic', 8000, 13000, 16200, 16200, false]]);
 over('červenec: faktura nižší, druhá v archivu není', [strucne(radek('2099-07', 'Alena')), strucne(radek('2099-07', 'Bořek'))], [['min', 10000, 9000, 7000, 8000, false], ['chybi', 8000, 13000, null, 13000, true]]);
 over('srpen: na fakturu se čeká, září běží', [radek('2099-08', 'Bořek').stav, radek('2099-09', 'Bořek').stav, radek('2099-08', 'Alena').naklad], ['ceka', 'bezi', 10000]);
+// Přetažení přes denní strop (db/058): neschválené hodiny se neproplácejí, schválené ano.
+const sPretazenim = (proplatit) => { const r = lidePoMesicich({ osoby, sazby, nastaveni, dochazka, dnes, pretazeni: [{ osoba_id: 'bbbbbbbb-1', den: '2099-07-05', minut: 300, proplatit }] }).mesice.find((m) => m.mesic === '2099-07-01').lide.find((x) => x.jmeno === 'Bořek'); return [r.hodin, r.hodinyKc, r.ocekavano]; };
+over('přetažení: neschválené se do hodin nepočítá, schválené ano', [sPretazenim(0), sPretazenim(300), sPretazenim(120)], [[35, 7000, 12000], [40, 8000, 13000], [37, 7400, 12400]]);
 over('po dvacátém už faktura chybí', lidePoMesicich({ osoby, sazby, nastaveni, dochazka, dnes: '2099-09-21' }).mesice.find((m) => m.mesic === '2099-08-01').lide.find((r) => r.jmeno === 'Bořek').stav, 'chybi');
 over('hotově: z výčetky, odchylka se pozná', [strucne(radek('2099-05', 'Cyril')), strucne(radek('2099-06', 'Cyril')), radek('2099-06', 'Cyril').vyplaceno], [['hotove', 3000, null, null, 3000, false], ['hotove_jinak', 3000, null, null, 5200, false], 5200]);
 over('hotově bez výčetky: podle hodin', strucne(radek('2099-07', 'Cyril')), ['hotove', 3000, null, null, 3000, true]);

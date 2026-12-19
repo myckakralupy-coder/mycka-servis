@@ -4,16 +4,18 @@
 //   Zálohy, které si lidi za poslední týden zapsali sami, jsou vidět zvlášť.
 // • Docházka po dnech za vybraný měsíc (‹ › mezi měsíci, filtr na člověka): kdo kdy byl, ťuknutím na úsek oprava nebo
 //   smazání, přidání úseku komukoli, součty za měsíc, chybějící odchody a dny nad denním limitem.
+// • Přetažení přes denní strop (Michal 19. 12.): proplatí se, jen když ho správce schválí (pretazeni.js, db/058).
 // • Denní limit a záznam změn jako dřív.
 import { h, nahrad, vyber } from '../ui.js';
 import {
   souhrnVyplat, obdobiVyplaty, pridejDny, pridejMesice, zacatekMinulehoMesice, dochazkaPoDnech, souctyLidi,
-  dnyNadLimitem, dnesniUseky, formatHodiny, formatKc, formatDatum, formatCas, nazevDne, dnesISO,
+  dnyNadLimitem, dnesniUseky, formatHodiny, formatKc, formatDatum, formatCas, nazevDne, dnesISO, pretazeniZapnuto,
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { kartaNovychZmen, zaznamZmen } from './zmeny_dochazky.js';
 import { obrazovkaDochazka, upravUsek, limitDochazky, stavDne, rozsah } from './dochazka.js';
-import { pravidlaVyplaty, zadejZalohu, oznacVyplaceno, kc } from './vyplaty.js';
+import { pravidlaVyplaty, zadejZalohu, oznacVyplaceno, kc, pretazeniDneText } from './vyplaty.js';
+import { delkaPretazeni, kartaPretazeniVsech, nactiPretazeni, zmenRozhodnuti } from './pretazeni.js';
 
 const velke = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const hodinyLimitu = (m) => (m % 60 ? formatHodiny(m) : `${m / 60} h`);
@@ -23,11 +25,12 @@ export async function obrazovkaDochazkaVsech(ctx) {
   const pravidla = pravidlaVyplaty(ctx);
   // Minulé a toto výplatní období každého leží vždycky od začátku minulého měsíce dál (týden i měsíc).
   const odVyplat = zacatekMinulehoMesice(ctx.dnes);
-  const [useky, zalohy, sazby, zmeny] = await Promise.all([
+  const [useky, zalohy, sazby, zmeny, pretazeni] = await Promise.all([
     ctx.data.dochazka({ od: odVyplat }),
     ctx.data.zalohyVyplaty({ od: odVyplat }).catch(() => []),
     ctx.data.sazby(),
     ctx.data.zmenyDochazky({ od: pridejDny(ctx.dnes, -30) }).catch(() => []),
+    nactiPretazeni(ctx),
   ]);
   // Lidé, kteří chodí do práce, a kdokoli, kdo v načtené době docházku má (i když už je vypnutý).
   const lide = ctx.zaklad.osoby
@@ -38,14 +41,15 @@ export async function obrazovkaDochazkaVsech(ctx) {
     obrazovka(
       pruhUkazky(ctx),
       kartaNovychZmen(ctx, zmeny, { odkaz: false }),
-      kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla }),
-      sekceMesice(ctx, { lide, nactene: useky, odNactenych: odVyplat, sazby, pravidla, zmeny }),
+      pretazeniZapnuto(ctx.zaklad.nastaveni) ? kartaPretazeniVsech(ctx, pretazeni, { sazby, poZmene: () => ctx.obnov() }) : null,
+      kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla, pretazeni }),
+      sekceMesice(ctx, { lide, nactene: useky, odNactenych: odVyplat, sazby, pravidla, zmeny, nactenePretazeni: pretazeni }),
       kartaLimitu(ctx, { lide, useky }),
       zaznamZmen(ctx, zmeny, { sJmenem: true, obdobi: 'za 30 dní' })));
 }
 
 // ---------- Výplaty všech ----------
-function kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla }) {
+function kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla, pretazeni }) {
   const radky = lide.map((o) => {
     const rs = sazby.find((s) => s.osoba_id === o.id);
     const sazba = rs?.sazba_kc_h ?? null;
@@ -54,7 +58,7 @@ function kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla }) {
     const ted = obdobiVyplaty(ctx.dnes, { obdobi, tydenKonci: pravidla.tydenKonci });
     const minule = obdobiVyplaty(pridejDny(ted.od, -1), { obdobi, tydenKonci: pravidla.tydenKonci });
     const vse = souhrnVyplat(moje, { sazba, obdobi, ...pravidla, dnes: ctx.dnes,
-      zalohy: zalohy.filter((z) => z.osoba_id === o.id), vcetne: [ctx.dnes, minule.od] });
+      zalohy: zalohy.filter((z) => z.osoba_id === o.id), vcetne: [ctx.dnes, minule.od], pretazeni: pretazeni.filter((p) => p.osoba_id === o.id) });
     return { o, sazba, obdobi, dnesni: dnesniUseky(moje, ctx.dnes),
       ted: vse.find((t) => t.klic === ted.klic), minule: vse.find((t) => t.klic === minule.klic) };
   }).filter((r) => r.sazba != null || !r.ted.prazdne || !r.minule.prazdne);
@@ -75,7 +79,8 @@ function kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla }) {
     return h('div', { class: `vyplata-obdobi${t.vyplaceno ? ' hotovo' : ''}` },
       h('div', { class: 'vyplata-obdobi-nazev' }, t.nazev, h('span', { class: 'vyplata-obdobi-druh' }, bezi ? ' · běží' : ' · minulé')),
       h('b', { class: 'vyplata-obdobi-castka' }, r.sazba != null ? kc(t.kProplaceni) : '–'),
-      h('div', { class: 'vyplata-obdobi-detail' }, [formatHodiny(t.minut), t.zalohy ? `zálohy −${formatKc(t.zalohy)}` : null].filter(Boolean).join(' · ')),
+      h('div', { class: 'vyplata-obdobi-detail' }, [formatHodiny(t.minut), t.neproplaceno >= 1 ? `neproplaceno ${delkaPretazeni(t.neproplaceno)}` : null,
+        t.zalohy ? `zálohy −${formatKc(t.zalohy)}` : null].filter(Boolean).join(' · ')),
       akce);
   };
 
@@ -111,7 +116,7 @@ function kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla }) {
 }
 
 // ---------- Docházka všech po dnech za vybraný měsíc ----------
-function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny }) {
+function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny, nactenePretazeni }) {
   const uzel = h('section', { class: 'karta dochazka-mesic' });
   const p = ctx.parametry();
   const tentoMesic = ctx.dnes.slice(0, 7);
@@ -153,12 +158,13 @@ function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny }
     filtr.uzel.addEventListener('change', () => prepni({ osoba: filtr.hodnoty()[0] || '' }));
 
     let useky;
+    let pretazeni = nactenePretazeni;
     if (m.od >= odNactenych) {
       useky = nactene.filter((u) => u.den >= m.od && u.den <= m.do);
     } else {
       nahrad(uzel, nadpis, navigace, filtr.uzel, h('p', { class: 'tlumene', style: { margin: '12px 0 4px' } }, 'Načítám…'));
       try {
-        useky = await ctx.data.dochazka({ od: m.od, do_: m.do });
+        [useky, pretazeni] = await Promise.all([ctx.data.dochazka({ od: m.od, do_: m.do }), nactiPretazeni(ctx, { od: m.od, do_: m.do })]);
       } catch (e) {
         if (moje === poradi) nahrad(uzel, nadpis, navigace, filtr.uzel, h('div', { class: 'pruh chyba', style: { marginTop: '12px' } }, e.message));
         return;
@@ -166,15 +172,17 @@ function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny }
       if (moje !== poradi) return;
     }
 
-    const dny = dochazkaPoDnech(useky, { zaokrouhleni: pravidla.zaokrouhleni, dnes: ctx.dnes });
-    const nadLimitem = new Map(dnyNadLimitem(useky, { zamestnanci, limitMin, dnes: ctx.dnes }).map((d) => [d.den, d]));
+    const dny = dochazkaPoDnech(useky, { zaokrouhleni: pravidla.zaokrouhleni, dnes: ctx.dnes, pretazeni });
+    // Dny před začátkem schvalování: jen upozornění, proplácejí se celé. Novější mají přetažení u člověka.
+    const nadLimitem = new Map(dnyNadLimitem(useky, { zamestnanci, limitMin, dnes: ctx.dnes })
+      .filter((d) => !pretazeniZapnuto(ctx.zaklad.nastaveni) || d.den < ctx.zaklad.nastaveni.pretazeni_od).map((d) => [d.den, d]));
     const vybrane = stav.osoba
       ? dny.map((d) => ({ ...d, lide: d.lide.filter((r) => r.osoba_id === stav.osoba) })).filter((d) => d.lide.length)
         .map((d) => ({ ...d, minut: d.lide.reduce((s, r) => s + r.minut, 0) }))
       : dny;
     const soucty = souctyLidi(dny).sort((a, b) => ctx.jmeno(a.osoba_id).localeCompare(ctx.jmeno(b.osoba_id), 'cs'));
     const sazbaKoho = (id) => sazby.find((s) => s.osoba_id === id)?.sazba_kc_h ?? null;
-    const kc = (r) => (sazbaKoho(r.osoba_id) == null ? null : Math.round((r.minut / 60) * Number(sazbaKoho(r.osoba_id))));
+    const kc = (r) => (sazbaKoho(r.osoba_id) == null ? null : Math.round(((r.minut - r.neproplaceno) / 60) * Number(sazbaKoho(r.osoba_id))));
     const zobrazene = stav.osoba ? soucty.filter((r) => r.osoba_id === stav.osoba) : soucty;
     const celkem = zobrazene.reduce((s, r) => ({ minut: s.minut + r.minut, kc: s.kc + (kc(r) || 0) }), { minut: 0, kc: 0 });
 
@@ -184,7 +192,7 @@ function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny }
         h('td', null, h('button', { type: 'button', class: 'odkaz-jmeno', onclick: () => prepni({ osoba: stav.osoba === r.osoba_id ? '' : r.osoba_id }) }, ctx.jmeno(r.osoba_id)),
           r.chybiOdchod ? h('div', null, h('span', { class: 'stitek cerveny' }, `⚠️ ${r.chybiOdchod}× bez odchodu`)) : null),
         h('td', { class: 'cislo' }, String(r.dni)),
-        h('td', { class: 'cislo' }, formatHodiny(r.minut)),
+        h('td', { class: 'cislo' }, formatHodiny(r.minut), r.neproplaceno >= 1 ? h('small', { class: 'pretazeni-den ceka' }, `z toho ${delkaPretazeni(r.neproplaceno)} neproplaceno`) : null),
         h('td', { class: 'cislo' }, kc(r) == null ? '–' : formatKc(kc(r)))))),
       zobrazene.length > 1 ? h('tfoot', null, h('tr', null, h('th', null, 'Celkem'), h('th', null), h('th', { class: 'cislo' }, formatHodiny(celkem.minut)),
         h('th', { class: 'cislo' }, formatKc(celkem.kc)))) : null)) : null;
@@ -207,7 +215,8 @@ function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny }
               onclick: () => upravUsek(ctx, { den: u.den, osobaId: u.osoba_id, u, zmeny }),
             }, druh === ' chybi' ? `${formatCas(u.prichod)} – ?` : rozsah(u));
           })),
-          h('span', { class: 'den-vsech-hodiny' }, formatHodiny(r.minut)))),
+          h('span', { class: 'den-vsech-hodiny' }, formatHodiny(r.minut),
+            r.pretazeni ? h('button', { type: 'button', class: 'pretazeni-chip', onclick: () => zmenRozhodnuti(ctx, r.pretazeni, () => ctx.obnov()) }, pretazeniDneText(r.pretazeni)) : null))),
         limit && limit.duvody.length ? h('div', { class: 'den-vsech-duvod' }, `Důvod přetažení: ${limit.duvody.join('; ')}`) : null);
     };
 
@@ -226,6 +235,7 @@ function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny }
 
 // ---------- Denní limit pro všechny (jako dřív) ----------
 function kartaLimitu(ctx, { lide, useky }) {
+  if (pretazeniZapnuto(ctx.zaklad.nastaveni)) return null;   // nahrazuje ji Přetažení nahoře
   const zamestnanci = new Set(lide.filter((o) => ['zamestnanec', 'brigada'].includes(o.role)).map((o) => o.id));
   const limitMin = Math.round(Number(ctx.zaklad.nastaveni.limit_hodin_den ?? 8) * 60);
   const nadLimitem = dnyNadLimitem(useky, { zamestnanci, limitMin, dnes: ctx.dnes }).filter((d) => d.den >= pridejDny(ctx.dnes, -14));

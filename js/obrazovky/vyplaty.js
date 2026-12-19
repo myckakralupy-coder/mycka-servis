@@ -8,6 +8,7 @@ import {
   formatKc, formatHodiny, formatDatum, formatCas, nazevDne, pridejDny, dnesISO, cteniCisla, kontrolaZalohy,
   smiUpravitZalohu, DNY_ZALOHY,
 } from '../logika.js';
+import { delkaPretazeni } from './pretazeni.js';
 
 export function pravidlaVyplaty(ctx) {
   const v = ctx.zaklad.nastaveni.vyplata || {};
@@ -48,10 +49,19 @@ function radekZalohy(ctx, z) {
     smi ? h('button', { type: 'button', class: 'tl-upravit', 'aria-label': 'Upravit zálohu', onclick: () => zadejZalohu(ctx, { osobaId: z.osoba_id, z }) }, '✎') : null);
 }
 
-/** Peníze za období: odpracováno, mzda, zálohy s datem a kolik zbývá k výplatě. */
+/** Přetažení u dne: „+28 min ⏳“ (čeká), ✅ (proplatí se), ✋ (neproplatí se). */
+const ZNAK_PRETAZENI = { ceka: ['⏳', 'čeká na schválení'], schvaleno: ['✅', 'proplatí se'], castecne: ['✅', 'proplatí se zčásti'], neschvaleno: ['✋', 'neproplatí se'] };
+export function pretazeniDneText(p) {
+  if (!p) return null;
+  const [znak, popis] = ZNAK_PRETAZENI[p.stav] || ZNAK_PRETAZENI.ceka;
+  return h('small', { class: `pretazeni-den ${p.stav}`, title: `Přetažení: ${popis}`, 'aria-label': `přetažení ${delkaPretazeni(p.minut)}, ${popis}` }, `+${delkaPretazeni(p.minut)} ${znak}`);
+}
+
+/** Peníze za období: odpracováno, co je přes denní strop a neproplácí se, mzda, zálohy s datem a kolik zbývá k výplatě. */
 export function prehledPenez(ctx, t, { sazba }) {
   return h('div', { class: 'vyplata-prehled' },
     radekPenez('Odpracováno', formatHodiny(t.minut)),
+    t.neproplaceno >= 1 ? radekPenez(t.dny.some((d) => d.pretazeni?.stav === 'ceka') ? 'Přetažení, čeká na schválení' : 'Přetažení, neproplácí se', `− ${delkaPretazeni(t.neproplaceno)}`) : null,
     sazba != null ? radekPenez(`Mzda (${formatKc(sazba)}/h)`, formatKc(t.castka))
       : radekPenez('Mzda', h('span', { class: 'tlumene' }, 'sazba není nastavená')),
     t.zalohySeznam.length
@@ -94,7 +104,7 @@ export function kartaObdobi(ctx, t, { osobaId, sazba, otevrena = false, oprav = 
             u.rucne_upraveno ? h('span', { class: 'stitek oranzovy' }, 'upraveno') : null,
             oprav && smi(u) ? h('button', { type: 'button', class: 'tl-upravit', 'aria-label': 'Upravit čas', onclick: () => oprav(u) }, '✎') : null,
             bezSignalu(u).length ? h('small', null, `bez signálu, dorazilo ${bezSignalu(u).map((v) => formatCas(v)).join(', ')}`) : null))),
-          h('td', { class: 'cislo' }, formatHodiny(d.minut))))))
+          h('td', { class: 'cislo' }, formatHodiny(d.minut), pretazeniDneText(d.pretazeni))))))
         : h('p', { class: 'tlumene', style: { margin: '4px 0 0' } }, 'V tomhle období zatím žádná docházka.'),
       prehledPenez(ctx, t, { sazba }),
       zaloha || vyplatit ? h('div', { class: 'tlacitka', style: { marginTop: '12px' } },
@@ -108,8 +118,10 @@ export async function oznacVyplaceno(ctx, t, osobaId) {
   const nove = !t.vyplaceno;
   const jmeno = ctx.jmeno(osobaId);
   const bezi = t.do >= ctx.dnes;
+  const ceka = t.dny.filter((d) => d.pretazeni?.stav === 'ceka').reduce((s, d) => s + d.neproplaceno, 0);
   const text = nove
     ? `${t.nazev}: ${formatHodiny(t.minut)}${t.kProplaceni != null ? `, k výplatě ${kc(t.kProplaceni)}` : ''}.`
+      + `${ceka >= 1 ? ` Přetažení ${delkaPretazeni(ceka)} ještě čeká na tvoje schválení, v částce není.` : ''}`
       + `${bezi ? ` Období ještě běží (do ${formatDatum(t.do)}).` : ''} Docházka i zálohy v tomhle období se zamknou.`
     : `${t.nazev} půjde znovu upravit.`;
   if (!await potvrd(nove ? `${jmeno} – vyplaceno?` : `${jmeno} – zrušit vyplacení?`, text, { ano: nove ? 'Vyplaceno' : 'Zrušit vyplacení' })) return;

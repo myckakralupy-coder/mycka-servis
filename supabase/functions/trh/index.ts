@@ -9,7 +9,7 @@
 // Přihlášení: klíč plánovače z Vaultu (trh_klic_plati) nebo přihlášený správce. Nic neposílá ven, jen čte veřejná data.
 // POST JSON { od?: 'YYYY-MM-DD', bezHlaseni? } → { ok, dny, spot, kurz, teploty, nalezu, ohlaseno, chyby }
 
-import { dnesISO, pridejDny, rozdilDni } from '../../../js/logika.js';
+import { dnesISO, pridejDny, rozdilDni, prehledPretazeni } from '../../../js/logika.js';
 import { vyhodnotNaklady, cerstvyNalez } from '../../../js/naklady.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
@@ -151,16 +151,20 @@ async function doplnCastky(): Promise<number> {
 // ---------- 3. Vyhodnocení a hlášení ----------
 async function vyhodnot(dnes: string) {   // databáze vydá nejvýš 1000 řádků, proto vždycky nejnovější napřed
   const rok = `${Number(dnes.slice(0, 4)) - 2}-01-01`;
-  const [vyuctovani, odecty, bouda, vycetky, nastaveni, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalez, osoby, sazby, dochazka] = await Promise.all([
+  const [vyuctovani, odecty, bouda, vycetky, nastaveni, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalez, osoby, sazby, dochazka, pretazeni] = await Promise.all([
     rest(`vyuctovani?select=*&obdobi=gte.${rok}`), rest(`odecet?select=misto_id,datum,mth&datum=gte.${rok}&order=datum.desc&limit=1000`), rest('meridlo_odecet?select=datum,stav&meridlo=eq.bouda&order=datum.desc&limit=1000'), rest('trzba?select=rok,mesic,vstup'),
-    rest('nastaveni?select=klic,hodnota&klic=in.(spravce_trzby_historie,spravce_lide_naklady,vyplata)'), rest(`trh_den?select=den,spot_kc,teploty&den=gte.${rok}&order=den.desc&limit=1000`), rest('trh_cena?select=*'), rest('spotreba?select=*'),
+    rest('nastaveni?select=klic,hodnota&klic=in.(spravce_trzby_historie,spravce_lide_naklady,vyplata,limit_hodin_den,pretazeni_od)'), rest(`trh_den?select=den,spot_kc,teploty&den=gte.${rok}&order=den.desc&limit=1000`), rest('trh_cena?select=*'), rest('spotreba?select=*'),
     rest('zaznam?select=nazev,datum&nazev=ilike.*zimn*provoz*'), rest(`faktura?select=id,dodavatel,dodavatel_nazev,druh,kategorie,cislo,vs,ucet,vystaveno,splatnost,obdobi,mesicu,mena,kurz,zaklad_kc,celkem_kc,k_uhrade,zaplaceno,polozky,stav,chyby,upozorneni,prijato&order=vystaveno.desc.nullslast&limit=1000`),
     rest('dodavatel?select=*'), rest(`ucet_pohyb?select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${rok}&order=datum.desc&limit=1000`), rest('platba_zarazeni?select=*'), rest('ucet_fio?select=historie_od,stazeno_do'),
     rest('naklad?select=id,rok,mesic,datum,druh,castka,popis,komu'), rest('nalez?select=klic,stav'),
     rest('osoba?select=id,jmeno,role,aktivni'), rest('osoba_sazba?select=osoba_id,sazba_kc_h'), rest(`dochazka?select=osoba_id,den,prichod,odchod&odchod=not.is.null&den=gte.${rok}&order=den.desc&limit=1000`),
+    rest(`pretazeni?select=osoba_id,den,rozhodnuto_min,schvaleno_min&den=gte.${rok}&order=den.desc&limit=1000`),
   ]);
   const hodnota = (klic: string) => nastaveni.find((n: { klic: string }) => n.klic === klic)?.hodnota;
-  const lide = { osoby, sazby, dochazka, nastaveni: hodnota('spravce_lide_naklady') || null, zaokrouhleni: hodnota('vyplata')?.zaokrouhleni_min || 0 };
+  // Přetažení přes denní strop se proplácí jen schválené (db/058). pretazeni_prehled čte práva přihlášeného, proto výpočet tady.
+  const prescasy = prehledPretazeni(dochazka, pretazeni, { zamestnanci: new Set(osoby.filter((o: { role: string }) => ['zamestnanec', 'brigada'].includes(o.role)).map((o: { id: string }) => o.id)),
+    limitMin: Math.round(Number(hodnota('limit_hodin_den') ?? 8) * 60), od: hodnota('pretazeni_od'), dnes });
+  const lide = { osoby, sazby, dochazka, pretazeni: prescasy, nastaveni: hodnota('spravce_lide_naklady') || null, zaokrouhleni: hodnota('vyplata')?.zaokrouhleni_min || 0 };
   const v = vyhodnotNaklady({ vyuctovani, odecty, bouda, vycetky, historie: hodnota('spravce_trzby_historie') || {}, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, lide, dnes });
   const vim = new Set(nalez.map((n: { klic: string }) => n.klic));
   return v.nalezy.filter((n: { klic: string }) => !vim.has(n.klic));

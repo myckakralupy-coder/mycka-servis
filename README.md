@@ -93,7 +93,10 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   stav a odpověď dává správce; oznámení do telefonu jde cestou připomínek ze zápisníku `zapisnik_pripominka`),
   `057_prodeje.sql` (jen přidává: prodej voucherů a dobití QR `prodej` s vyúčtováním – cenu voucherů počítá databáze,
   zápis nejde přepsat ani smazat, jen zrušit `prodej_zrus`; vyúčtuje správce `prodeje_vyuctuj`; kolik voucherů má zbývat
-  `prodeje_zbyva` = nastavení `vouchery_pocty` mínus prodané; čísla prodaných voucherů `cisla`, `vouchery_prodane`)
+  `prodeje_zbyva` = nastavení `vouchery_pocty` mínus prodané; čísla prodaných voucherů `cisla`, `vouchery_prodane`),
+  `058_pretazeni.sql` (přetažení přes denní strop: proplácí se nejvýš `limit_hodin_den` hodin za den pro všechny
+  dohromady od `pretazeni_od`, víc jen schválené – výpočet `pretazeni_minuty`, přehled `pretazeni_prehled`, důvod
+  `pretazeni_duvod`, rozhodnutí `pretazeni_rozhodni`; `dochazka_duvod` píše důvod stejně)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -183,6 +186,14 @@ kalendářní měsíc – nastavuje se u člověka ve Správě → Lidé): odpra
 zbývá k výplatě; toto a minulé období. Zálohu si zapíše sám (datum nejvýš 7 dní zpátky, opravit nebo smazat ji jde
 24 hodin, vyplacenou už ne); záloha se odečte v tom období, kam patří její datum. Cizí docházku, sazby ani zálohy
 nevidí – hlídá to databáze (`db/027`).
+
+**⏱️ Přetažení přes 8 hodin** (Michal 19. 12.: „potřebuji mít, aby se proplácelo pouze 8 hodin… zapsat důvod přetažení a já
+to buď odsouhlasím a čas se připíše do plusu, a nebo ne a čas se neproplatí“, „Strop je 8:00, ať je to kdokoliv. Docházka se
+sčítá“; `js/obrazovky/pretazeni.js`, `db/058`): čas všech zaměstnanců a brigádníků se za den sčítá, jak šel. Kdo pracuje po
+vyčerpání stropu, má přetažení a to se proplatí, jen když ho správce schválí. Po ODCHODU se appka zeptá na důvod (od 5 minut),
+dopsat jde 7 dní. Správce rozhoduje na úvodu nebo v Docházka → Všichni, i bez důvodu, a může to změnit, dokud období není
+Vyplaceno. Platí od nastavení `pretazeni_od`; změna stropu v Nastavení přepočítá i dny od tohohle data. Stejně se počítají i
+Náklady → Lidé a funkce `trh`. Sekce se v appce objeví, až je migrace v databázi.
 
 Správce má Docházka → Všichni (`#/dochazka/vsichni`): výplaty všech (minulé a toto období, kolik vyplatit, Vyplaceno
 jedním ťuknutím za celé období – úseky i zálohy), zálohy, které si lidi zapsali, docházku všech po dnech za libovolný

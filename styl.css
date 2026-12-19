@@ -2115,6 +2115,19 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .podnety-vyrizene summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .podnety-dnes { border-left: 4px solid var(--modra); }
 .podnety-soukrome { border-left: 4px solid var(--fialova); }
+
+/* Přetažení přes denní strop (pretazeni.js) */
+.pretazeni-karta { border-left: 4px solid var(--oranzova); }
+.pretazeni .nazev { font-weight: 700; }
+.pretazeni .tlacitka { margin-top: 10px; }
+.pretazeni > .tl { margin-top: 8px; }
+.pretazeni-duvod { margin-top: 4px; overflow-wrap: anywhere; }
+.pretazeni-den { display: block; font-size: .78rem; font-weight: 600; white-space: nowrap; color: var(--text2); }
+.pretazeni-den.ceka { color: var(--oranzova); }
+.pretazeni-den.schvaleno, .pretazeni-den.castecne { color: var(--zelena); }
+.pretazeni-chip { display: block; margin: 2px 0 0 auto; padding: 4px 8px; min-height: 30px; border: 1px solid var(--cara); border-radius: 8px; background: var(--karta); cursor: pointer; }
+.pretazeni-hotove { margin-top: 12px; }
+.pretazeni-hotove summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .podnety-soukrome summary .stitek { margin-left: 8px; }
 .prodej-dnes { border-left: 4px solid var(--oranzova); }
 .prodej-mrizka { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }

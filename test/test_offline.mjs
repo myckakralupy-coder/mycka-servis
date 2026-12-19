@@ -444,6 +444,28 @@ signal = true;
   over('po signálu odejde jako soukromý, ostatní jako veřejný', tabulky.podnet.map((x) => [x.text, x.soukromy]).sort(), [['Jen pro Michala', true], ['Pro všechny', false]]);
 }
 
+// Důvod přetažení bez signálu (db/058): je hned vidět a odejde po signálu; rozhodnutí správce na signál nečeká.
+{
+  signal = true;
+  const d8 = vytvorData({ supabaseUrl: 'https://test.supabase.co', supabaseKlic: 'anon' });
+  await d8.obnovit();
+  const puvodni = globalThis.fetch;
+  globalThis.fetch = async (adresa, m) => (String(adresa).includes('/rpc/pretazeni_prehled') && signal
+    ? new Response(JSON.stringify([{ id: null, osoba_id: JA, den: '2026-12-19', minut: 28, proplatit: 0, stav: 'ceka', duvod: null }]), { status: 200, headers: { 'Content-Type': 'application/json' } }) : puvodni(adresa, m));
+  await d8.pretazeni();
+  signal = false;
+  over('důvod bez signálu čeká v telefonu', await d8.pretazeniDuvod('2026-12-19', ' Servis kompresoru '), { vFronte: true });
+  over('a v přehledu je hned vidět', (await d8.pretazeni()).map((x) => [x.den, x.duvod, x.vFronte]), [['2026-12-19', 'Servis kompresoru', true]]);
+  let chyba = null;
+  await d8.rozhodniPretazeni(JA, '2026-12-19', true).catch((e) => { chyba = e.name; });
+  over('rozhodnutí o penězích do fronty nejde', chyba, 'ChybaSite');
+  signal = true;
+  prijato.length = 0;
+  await d8.fronta.odesli();
+  over('po signálu důvod odejde', prijato.filter((x) => x.includes('pretazeni')), ['POST /rest/v1/rpc/pretazeni_duvod']);
+  globalThis.fetch = puvodni;
+}
+
 // Signál ukazuje, ale nic neprojde (Michal 19. 12.): appka po chvíli ukáže uloženou kopii a nečeká donekonečna.
 {
   signal = true;

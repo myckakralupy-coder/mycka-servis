@@ -6,6 +6,7 @@
 import { h, panel, potvrd, toast, prazdne, vyber, tlacitkoOdlozit } from '../ui.js';
 import { odloz, splatne, zrusOdklad } from '../odklady.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
+import { nactiPretazeni } from './pretazeni.js';
 import { textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes,
   pripominkyPriPrichodu, pripominkyPriOdchodu, rozdelZapis, slozZapis, formatDatum, formatCas, okamzikVPraze, dnesISO, casPole } from '../logika.js';
 
@@ -373,6 +374,8 @@ export async function obrazovkaZapisnik(ctx) {
       if (z) otevriZapis(ctx, z, nactiZnovu);
       // oznámení o podnětu chodí stejnou cestou jako připomínka ze zápisníku (db/056)
       else if (await ctx.data.podnety().then((p) => p.some((x) => x.id === otevrit)).catch(() => false)) ctx.prejdi(`/podnety?podnet=${otevrit}`);
+      // a o přetažení taky (db/058)
+      else if ((await nactiPretazeni(ctx)).some((x) => x.id === otevrit)) ctx.prejdi(ctx.spravce ? '/dochazka/vsichni' : '/dochazka');
       else toast('Tahle položka už v zápisníku není (smazaná nebo už ti není ukázaná).');
     }, 300);
   }

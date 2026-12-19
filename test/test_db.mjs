@@ -18,11 +18,11 @@ function over(podminka, popis, detail = '') {
 }
 
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql', 'db/054_rutina_odecty.sql', 'db/055_pripojovani_panelu.sql', 'db/056_podnety.sql', 'db/057_prodeje.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql', 'db/054_rutina_odecty.sql', 'db/055_pripojovani_panelu.sql', 'db/056_podnety.sql', 'db/057_prodeje.sql', 'db/058_pretazeni.sql']) {
   try { await db.exec(sql(f)); } catch (e) { console.error(`Migrace ${f} selhala: ${e.message}`); process.exit(1); }
 }
 // Skripty jdou pustit znovu
-for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql', 'db/054_rutina_odecty.sql', 'db/055_pripojovani_panelu.sql', 'db/056_podnety.sql', 'db/057_prodeje.sql']) {
+for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql', 'db/054_rutina_odecty.sql', 'db/055_pripojovani_panelu.sql', 'db/056_podnety.sql', 'db/057_prodeje.sql', 'db/058_pretazeni.sql']) {
   try { await db.exec(sql(f)); ok++; } catch (e) { chyby.push(`✗ ${f} podruhé: ${e.message}`); }
 }
 
@@ -827,7 +827,7 @@ ok++;
   over(prikazy.length > tabulkyDb.length, 'velké tabulky jdou po dávkách', `${prikazy.length} bloků`);
   const db2 = new PGlite();
   await db2.exec(sql('test/supabase_stub.sql'));
-  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql', 'db/054_rutina_odecty.sql', 'db/055_pripojovani_panelu.sql', 'db/056_podnety.sql', 'db/057_prodeje.sql']) await db2.exec(sql(f));
+  for (const f of ['db/001_schema.sql', 'db/002_data.sql', 'db/003_storage.sql', 'db/004_web.sql', 'db/005_odstavky_celku.sql', 'db/006_pristupy.sql', 'db/007_brigada.sql', 'db/008_delka_brigady.sql', 'db/009_bot_panelu.sql', 'db/010_odhrnuti_snehu.sql', 'db/011_upozorneni.sql', 'db/012_oznameni.sql', 'db/013_ucet_fio.sql', 'db/014_zaloha.sql', 'db/015_flotily.sql', 'db/016_tlak_dva_radky.sql', 'db/017_tlak_rimu.sql', 'db/018_dochazka_zmeny.sql', 'db/019_oznameni_zavady.sql', 'db/020_zapisnik.sql', 'db/021_zapisnik_otisk.sql', 'db/022_odklad_servisu.sql', 'db/023_trzby_google.sql', 'db/024_trzby_google_naklady.sql', 'db/025_trzby_google_jen_rozdeleni.sql', 'db/026_robot_trzeb.sql', 'db/027_vyplaty_zalohy.sql', 'db/028_odstavky_cas.sql', 'db/029_velin.sql', 'db/030_zamestnanci_zdarma.sql', 'db/031_kontrola_panelu.sql', 'db/032_hlidac.sql', 'db/033_posyp_dvakrat.sql', 'db/034_ai.sql', 'db/035_galerie_panelu.sql', 'db/036_zapisnik_prichod.sql', 'db/037_ai_chat.sql', 'db/038_robot_hlidac.sql', 'db/039_ai_chat_vsichni.sql', 'db/040_zapisnik_odchod.sql', 'db/041_chemie_zarizeni_energie.sql', 'db/042_vyuctovani_odesilatel.sql', 'db/043_vykyvy_energii.sql', 'db/044_hlidani_vody.sql', 'db/045_rutina_hrisnici_vsem.sql', 'db/046_zaloha_webu.sql', 'db/047_rutina_pistole_spary_boxy.sql', 'db/048_rutina_posyp_jednou.sql', 'db/049_naklady_faktury.sql', 'db/050_ztraty_tepla.sql', 'db/051_podlahovka_mraz.sql', 'db/052_trubka_z_kotelny.sql', 'db/053_modem_data.sql', 'db/054_rutina_odecty.sql', 'db/055_pripojovani_panelu.sql', 'db/056_podnety.sql', 'db/057_prodeje.sql', 'db/058_pretazeni.sql']) await db2.exec(sql(f));
   let chybaObnovy = null;
   for (const p of prikazy) {
     try { await db2.exec(p.sql); } catch (e) { chybaObnovy = `${p.tabulka}: ${e.message}`; break; }
@@ -3451,6 +3451,90 @@ ok++;
   await db.exec("update public.nastaveni set hodnota = '{\"voucher500\": 47, \"voucher1000\": 44}'::jsonb where klic = 'vouchery_pocty'");
   await db.exec(sql('db/057_prodeje.sql'));
   over((await db.query('select count(*)::int n from public.prodej')).rows[0].n === predtim && (await zbyva(A)).includes('/44') && (await zbyva(A)).includes('/47'), 'migrace puštěná znovu nechá prodeje i upravené počty být', await zbyva(A));
+}
+
+// ---------- Proplácí se nejvýš 8 hodin za den, víc jen se schválením (db/058) ----------
+{
+  await db.exec(sql('db/058_pretazeni.sql'));   // po znovu puštěných migracích výš (007 vrací starou dochazka_duvod)
+  await db.query('delete from public.dochazka');
+  await db.query('delete from public.pretazeni');
+  await db.query("update public.nastaveni set hodnota = to_jsonb($1::text) where klic = 'pretazeni_od'", [den(-20)]);
+  const usek = async (kdo, posun, od, do_) => (await db.query(`insert into public.dochazka (osoba_id, den, prichod, odchod)
+    values ($1, $2::date, $3::timestamp at time zone 'Europe/Prague', $4::timestamp at time zone 'Europe/Prague') returning id`,
+  [kdo, den(posun), `${den(posun)} ${od}`, do_ ? `${den(posun)} ${do_}` : null])).rows[0].id;
+  const prehled = async (kdo, od = den(-20)) => ((await jako(kdo, 'select * from public.pretazeni_prehled($1, null)', [od])).rows || [])
+    .map((x) => ({ ...x, den: x.den.toISOString ? new Date(x.den.getTime() - x.den.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : x.den, minut: Number(x.minut), proplatit: Number(x.proplatit) }));
+  const kratce = (v) => v.map((x) => `${x.osoba_id === A ? 'A' : x.osoba_id === B ? 'B' : x.osoba_id === BR ? 'BR' : '?'}${x.minut}/${x.proplatit}:${x.stav}`).sort().join(' ');
+  const jeden = async (kdo, posun) => kratce((await prehled(kdo)).filter((x) => x.den === den(posun)));
+  const zprava = async () => (await db.query("select body->'record' r from net.odeslane where body->>'table' = 'zapisnik_pripominka' order by id desc limit 1")).rows[0]?.r;
+  const kolik = async () => (await db.query('select count(*)::int n from net.odeslane')).rows[0].n;
+  const jmenoA = (await db.query('select jmeno from public.osoba where id = $1', [A])).rows[0].jmeno;
+
+  const usekA = await usek(A, -1, '07:39', '16:07');
+  over(await jeden(S, -1) === 'A28/0:ceka', 'přetažení: 7:39–16:07 je o 28 minut přes 8 hodin a samo se neproplatí', await jeden(S, -1));
+  await usek(A, -2, '07:00', '12:00'); await usek(B, -2, '12:00', '17:00');
+  over(await jeden(S, -2) === 'B120/0:ceka', 'strop je pro všechny dohromady: přetáhl ten, kdo pracoval po jeho vyčerpání', await jeden(S, -2));
+  await usek(A, -3, '08:00', '14:00'); await usek(B, -3, '10:00', '14:00');
+  over(await jeden(S, -3) === 'A60/0:ceka B60/0:ceka', 'dva najednou: od vyčerpání stropu přetahují oba', await jeden(S, -3));
+  await usek(A, -4, '07:30', '11:30'); await usek(A, -4, '12:00', '16:00'); await usek(S, -4, '06:00', '20:00');
+  over(await jeden(S, -4) === '', 'přesně 8 hodin s přestávkou není přetažení, správce se nepočítá', await jeden(S, -4));
+  await usek(A, -5, '07:00:00', '15:00:40');
+  over(await jeden(S, -5) === '', 'pár vteřin přes se neřeší');
+  await usek(A, -6, '07:00', '14:00'); await usek(BR, -6, '13:00', '15:30'); await usek(B, -6, '16:00', null);
+  over(await jeden(S, -6) === 'BR90/0:ceka', 'brigádník se počítá taky, zapomenutý odchod ne', await jeden(S, -6));
+  await usek(A, -21, '06:00', '18:00');
+  over(await jeden(S, -21) === '' && !(await prehled(S, den(-40))).some((x) => x.den === den(-21)), 'dny před začátkem pravidla se proplácejí celé');
+
+  over((await prehled(A)).every((x) => x.osoba_id === A) && (await prehled(A)).length === 2 && (await prehled(S)).length === 5 && (await prehled(N)).length === 0 && (await prehled(X)).length === 0, 'zaměstnanec vidí svoje, správce všechny, nahlížející a vypnutý nic');
+  over((await jako(null, 'select * from public.pretazeni_prehled()')).chyba && (await jako(A, 'select * from public.pretazeni_minuty($1, $2)', [den(-9), dnes])).chyba && (await jako(null, 'select * from public.pretazeni')).chyba, 'veřejný klíč nic a vnitřní výpočet appka nevolá');
+  over((await jako(A, "insert into public.pretazeni (osoba_id, den, schvaleno_min) values ($1, $2, 600)", [A, den(-1)])).chyba && (await jako(A, 'update public.pretazeni set schvaleno_min = 600')).chyba && (await jako(S, 'delete from public.pretazeni')).chyba, 'zapsat si přetažení přímo do tabulky nejde');
+  over((await jako(A, 'select public.pretazeni_rozhodni($1, $2, true)', [A, den(-1)])).chyba?.includes('jen Michal'), 'sám sobě si ho zaměstnanec neschválí');
+
+  const duvod = (kdo, posun, text) => jako(kdo, 'select public.pretazeni_duvod($1, $2)', [den(posun), text]);
+  const rozhodni = (posun, ano, kdo = A) => jako(S, 'select public.pretazeni_rozhodni($1, $2, $3)', [kdo, den(posun), ano]);
+  over((await duvod(A, -1, '  ')).chyba?.includes('Napiš') && (await duvod(B, -1, 'x')).chyba?.includes('nic') && (await duvod(A, -4, 'x')).chyba?.includes('nepřetáhlo') && (await duvod(N, -1, 'x')).chyba
+    && (await duvod(S, -1, 'x')).chyba?.includes('schvaluješ') && (await duvod(A, 1, 'x')).chyba?.includes('budoucnosti'), 'důvod jen k vlastnímu přetažení');
+  let r = await duvod(A, -1, '  Čekala jsem na servis \n kompresoru ');
+  let z = await zprava();
+  over(!r.chyba && z.nazev === `Přetažení: ${jmenoA} +28 min` && z.text === 'Čekala jsem na servis kompresoru' && z.osoby.join() === S, 'důvod přijde správci do telefonu', JSON.stringify([r, z]));
+  let k = await kolik();
+  over(!(await duvod(A, -1, 'Čekala jsem na servis kompresoru')).chyba && await kolik() === k, 'stejný důvod podruhé nikoho neruší');
+  over((await prehled(A)).find((x) => x.den === den(-1)).duvod === 'Čekala jsem na servis kompresoru' && (await db.query('select prescas_duvod d from public.dochazka where id = $1', [usekA])).rows[0].d.startsWith('Čekala'), 'důvod je v přehledu i u docházky');
+
+  over(!(await rozhodni(-1, true)).chyba && await jeden(A, -1) === 'A28/28:schvaleno', 'správce schválí: přetažení se proplatí', await jeden(A, -1));
+  z = await zprava();
+  over(z.nazev === 'Přetažení se proplatí' && z.text.endsWith(': 28 min') && z.osoby.join() === A, 'rozhodnutí přijde zaměstnanci', JSON.stringify(z));
+  over((await duvod(A, -1, 'Ještě něco')).chyba?.includes('rozhodl'), 'po rozhodnutí se důvod nemění');
+  await db.query("update public.dochazka set odchod = odchod + interval '1 hour' where id = $1", [usekA]);
+  over(await jeden(S, -1) === 'A88/28:ceka', 'docházka se po schválení prodloužila: přibylý čas čeká znovu, schválený platí', await jeden(S, -1));
+  over(!(await rozhodni(-1, false)).chyba && await jeden(S, -1) === 'A88/28:castecne', 'neschválit jde jen ten přibylý', await jeden(S, -1));
+  z = await zprava();
+  over(z.nazev === 'Přetažení se proplatí zčásti' && z.text.endsWith('28 min z 1 h 28 min'), 'zčásti', JSON.stringify(z));
+  over(!(await rozhodni(-1, true)).chyba && await jeden(S, -1) === 'A88/88:schvaleno' && !(await rozhodni(-1, false)).chyba && await jeden(S, -1) === 'A88/0:neschvaleno', 'rozhodnutí jde změnit oběma směry', await jeden(S, -1));
+  k = await kolik();
+  over(!(await rozhodni(-1, null)).chyba && await jeden(S, -1) === 'A88/0:ceka' && await kolik() === k, 'a vrátit mezi nevyřízené (bez oznámení)', await jeden(S, -1));
+  over(!(await rozhodni(-2, true, B)).chyba && await jeden(B, -2) === 'B120/120:schvaleno', 'správce schválí i bez důvodu', await jeden(B, -2));
+  await db.query("update public.dochazka set odchod = odchod - interval '90 minutes' where osoba_id = $1 and den = $2", [B, den(-2)]);
+  over(await jeden(B, -2) === 'B30/30:schvaleno', 'když se docházka zkrátí, proplatí se jen to, co zbylo', await jeden(B, -2));
+  over((await rozhodni(-4, true)).chyba?.includes('nepřetáhlo'), 'co se nepřetáhlo, nejde schválit');
+  await db.query('update public.dochazka set vyplaceno = true where den = $1', [den(-3)]);
+  over((await rozhodni(-3, true)).chyba?.includes('vyplacené') && (await duvod(A, -3, 'x')).chyba?.includes('vyplacený'), 'vyplacený den je zamčený');
+
+  // Dnes: běžící docházka a důvod předem; starší verze appky píše důvod původní funkcí.
+  await db.query("insert into public.dochazka (osoba_id, den, prichod) values ($1, $2, now() - interval '10 minutes')", [A, dnes]);
+  r = await jako(A, "select * from public.dochazka_duvod('Dnes budu déle kvůli odstávce')");
+  over(r.rows?.[0]?.prescas_duvod === 'Dnes budu déle kvůli odstávce' && (await prehled(A)).find((x) => x.den === dnes)?.stav === 'zadne', 'důvod dopředu ze starší verze appky se taky zapíše', JSON.stringify(r));
+  await db.query("update public.nastaveni set hodnota = '0.05' where klic = 'limit_hodin_den'");
+  over((await prehled(A)).find((x) => x.den === dnes)?.minut > 6.5 && (await prehled(A)).find((x) => x.den === dnes)?.stav === 'ceka', 'běžící docházka se počítá do teď', JSON.stringify((await prehled(A)).find((x) => x.den === dnes)));
+  await db.query("update public.nastaveni set hodnota = '10' where klic = 'limit_hodin_den'");
+  over(await jeden(S, -3) === '' && await jeden(S, -6) === '', 'strop jde změnit v nastavení');
+  await db.query("update public.nastaveni set hodnota = '8' where klic = 'limit_hodin_den'");
+  await db.query("update public.nastaveni set hodnota = '\"nesmysl\"' where klic = 'pretazeni_od'");
+  over((await prehled(S)).every((x) => x.minut === 0), 'bez platného začátku se nic neškrtá');
+  await db.query("update public.nastaveni set hodnota = to_jsonb($1::text) where klic = 'pretazeni_od'", [den(-20)]);
+  await db.exec(sql('db/058_pretazeni.sql'));
+  over(await jeden(B, -2) === 'B30/30:schvaleno' && (await db.query("select hodnota #>> '{}' v from public.nastaveni where klic = 'pretazeni_od'")).rows[0].v === den(-20), 'migrace puštěná znovu rozhodnutí i začátek nechá být');
+  await db.query('delete from public.dochazka');
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

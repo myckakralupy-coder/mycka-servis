@@ -84,6 +84,7 @@ vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hl
 | Příchod / odchod do práce | **Dnes** nebo **Docházka** → velké tlačítko **PŘÍCHOD** / **ODCHOD** (`#/dochazka`). Po PŘÍCHODU vyskočí připomínky ze zápisníku „📍 při příchodu“ |
 | Zapomenutý příchod nebo odchod | **Docházka** → **+ Přidat zapomenutý úsek** (do pár dní zpátky); starší a cizí opraví správce: Docházka → **Všichni** (`#/dochazka/vsichni`) |
 | Moje výplata, zálohy | **Docházka** → 💰 Moje výplata (zálohu si každý zapíše sám) |
+| Přetažení přes 8 hodin | za den se proplácí 8 hodin pro všechny dohromady, víc jen se schválením: po ODCHODU (nebo **Docházka** → ⏱️ Přetažení, 7 dní zpátky) napsat důvod → správce na úvodu nebo v Docházka → **Všichni** dá **Proplatit** / **Neproplatit** |
 | Nahlásit závadu | **Dnes** → **⚠️ Závada** (`#/servis/zavada`): závada nebo úkol, místo, co se stalo, „Urgentní – stojí to provoz“ → **Nahlásit** |
 | Zapsat servisní úkon | **Dnes** nebo **Servis** → **+ Zapsat úkon** (`#/servis/zapsat`): úkon z plánu nebo jiný, místa, kdo, náklady |
 | Zapsat motohodiny | čte je robot z panelu každý večer; ručně **Servis** → karta **⏱️ Motohodiny** (`#/motohodiny`), jde přiložit fotku displeje |

@@ -11,6 +11,7 @@ import {
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
   zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky, NEDELANO_NEJVIC,
   stavPoPohybu, kontrolaVodomeru, radaVodomeru, stavMeridlaKDatu, DRUHY_PRODEJE, prodejZapnuty, cisloVoucheru, chybaCislaVoucheru,
+  pretazeniZapnuto, prehledPretazeni,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -36,7 +37,7 @@ const zpravaKonec = (o) => `Tvůj přístup skončil ${datumPristupu(o.platnost_
 export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůžeš.';
 export const JEN_BRIGADA = 'Na brigádě tohle zapsat nemůžeš.';
 // Brigádník smí jen docházku, Denní rutinu a nahlásit závadu (i s fotkou).
-const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky',
+const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'pretazeniDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky',
   'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno', 'ulozZalohu', 'smazZalohu',
   'ulozPodnet', 'zmenPodnet', 'smazPodnet', 'podnetVideno', 'ulozProdej', 'zrusProdej']);
 // Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
@@ -44,7 +45,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
   'smazNakup', 'ulozSmenu', 'smazSmenu', 'ulozAkci', 'smazAkci', 'ulozTrzbu', 'oznacGoogle', 'ulozNaklad', 'smazNaklad', 'ulozOdvoz',
   'smazOdvoz', 'ulozOdecty', 'ulozZaznam', 'pridejNakup', 'ulozUkol', 'zmenUkol', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny',
-  'dochazkaAkce', 'dochazkaDuvod', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
+  'dochazkaAkce', 'dochazkaDuvod', 'pretazeniDuvod', 'rozhodniPretazeni', 'upravDochazku', 'pridejUsek', 'smazUsek', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz',
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'ulozNastaveniVic', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno',
@@ -277,6 +278,7 @@ function supabaseData({ url, klic }) {
     ukoly: { z: ['ukoly'], f: (v, [vsechny]) => (vsechny === 'true' ? v : v.filter((u) => u.stav !== 'hotovo')) },
     hlaseni: { prazdne: true },
     dochazkaZmeny: { prazdne: true },
+    pretazeni: { prazdne: true },   // kopie jsou podle člověka (pretazeni.<id>…)
     zapisnik: { prazdne: true },   // kopie jsou podle člověka (zapisnik.<id>), cizí se nepoužije
     podnety: { prazdne: true },   // kopie jsou podle člověka (podnety.<id>)
     prodeje: { prazdne: true },   // taky podle člověka
@@ -497,6 +499,11 @@ function supabaseData({ url, klic }) {
       }
       return vysl.sort(sestupne('prichod'));
     },
+    // Důvod přetažení (db/058) napsaný bez signálu je hned vidět.
+    pretazeni: (v, fr) => v.map((x) => {
+      const p = zFronty(fr, 'pretazeniDuvod').filter((y) => x.osoba_id === ja() && y.args.den === x.den).at(-1);
+      return p ? { ...x, duvod: p.args.duvod, vFronte: true } : x;
+    }),
     // Zálohy na výplatu (db/027) zapsané bez signálu se ukážou hned.
     zalohy: (v, fr, [kdo, od, do_]) => podleId(v, fr, 'ulozZalohu', 'smazZalohu',
       (p) => ({ poznamka: null, vyplaceno: false, zapsal: ja(), zapsano: p.cas, zmenil: null, zmeneno: null }),
@@ -595,7 +602,8 @@ function supabaseData({ url, klic }) {
     smazRutinu: ({ den, polozka_id, misto_id }) =>
       sb.delete('rutina_zapis', `den=eq.${den}&polozka_id=eq.${polozka_id}&misto_id=eq.${misto_id}`),
     dochazkaAkce: ({ akce, cas }) => sb.rpc('dochazka_akce', { akce, cas }),
-    dochazkaDuvod: ({ duvod }) => sb.rpc('dochazka_duvod', { duvod }),
+    dochazkaDuvod: ({ duvod }) => sb.rpc('dochazka_duvod', { duvod }),   // jen zápisy čekající ze starší verze
+    pretazeniDuvod: ({ den, duvod }) => sb.rpc('pretazeni_duvod', { p_den: den, p_duvod: duvod }),
     ulozZalohu: (z) => sb.insert('vyplata_zaloha', z, { upsert: true, naKonfliktu: 'id' }),
     smazZalohu: ({ id }) => sb.delete('vyplata_zaloha', `id=eq.${id}`),
     zapisPosyp: (p) => sb.insert('posyp', p, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
@@ -1079,7 +1087,7 @@ function supabaseData({ url, klic }) {
   d.nakladyPodklady = () => cti('nakladyPodklady', async () => {
     const od = `${Number(dnesISO().slice(0, 4)) - 2}-01-01`;
     const t = (tabulka, dotaz) => sb.select(tabulka, dotaz);
-    const [vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalezy, trhStav, osoby, sazby, dochazka] = await Promise.all([
+    const [vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalezy, trhStav, osoby, sazby, dochazka, pretazeni] = await Promise.all([
       t('vyuctovani', `select=*&obdobi=gte.${od}&order=obdobi`), t('odecet', `select=misto_id,datum,mth&datum=gte.${od}&order=datum.desc&limit=1000`),
       t('meridlo_odecet', 'select=datum,stav&meridlo=eq.voda&order=datum.desc&limit=1000'), t('meridlo_odecet', 'select=id,datum,stav,poznamka,zapsal,fotky&meridlo=eq.bouda&order=datum.desc&limit=1000'),
       t('trzba', 'select=rok,mesic,vstup'), t('trh_den', `select=den,spot_kc,kurz,teploty&den=gte.${od}&order=den.desc&limit=1000`), t('trh_cena', 'select=*&order=klic,plati_od'), t('spotreba', 'select=*&order=poradi,nazev'),
@@ -1087,8 +1095,9 @@ function supabaseData({ url, klic }) {
       t('ucet_pohyb', `select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${od}&order=datum.desc&limit=1000`), t('platba_zarazeni', 'select=*'),
       t('ucet_fio', 'select=historie_od,stazeno_do'), t('naklad', 'select=id,rok,mesic,datum,druh,castka,popis,komu'), t('nalez', 'select=*'), t('trh_stav', 'select=*'),
       t('osoba', 'select=id,jmeno,role,aktivni&order=jmeno'), t('osoba_sazba', 'select=osoba_id,sazba_kc_h'), t('dochazka', `select=osoba_id,den,prichod,odchod&odchod=not.is.null&den=gte.${od}&order=den.desc&limit=1000`),
+      pretazeniZapnuto(nacti('mycka.cache.zaklad')?.nastaveni) ? sb.rpc('pretazeni_prehled', { p_od: od, p_do: null }) : [],
     ]);
-    return { vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, nalezy, trhStav: trhStav[0] || null, lide: { osoby, sazby, dochazka } };
+    return { vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, nalezy, trhStav: trhStav[0] || null, lide: { osoby, sazby, dochazka, pretazeni } };
   });
   const bezDopoctu = ({ zaklad_kc, celkem_kc, zmenil, zmeneno, ...f }) => f;   // korunové částky počítá databáze
   d.ulozFakturu = (f) => sb.insert('faktura', { ...bezDopoctu(f), id: f.id || uuid() }, { upsert: true, naKonfliktu: 'id' });
@@ -1237,6 +1246,11 @@ function supabaseData({ url, klic }) {
       return r ? { limitMin: r.limit_min, odpracovanoMin: r.odpracovano_min, zbyvaMin: r.zbyva_min, duvody: r.duvody || [] } : null;
     } catch { return null; }
   };
+  // Přetažení přes denní strop (db/058): zaměstnanec vidí svoje, správce všechny. Bez rozsahu od začátku minulého měsíce.
+  d.pretazeni = ({ od = null, do_ = null } = {}) => cti(`pretazeni.${ja() || 'nikdo'}.${od || ''}.${do_ || ''}`, () => sb.rpc('pretazeni_prehled', { p_od: od, p_do: do_ }));
+  d.pretazeniDuvod = (den, duvod) => zapis('pretazeniDuvod', { den, duvod: String(duvod).trim() });
+  // Peníze na signál nečekají: rozhodnutí se buď uloží hned, nebo se řekne, že není signál.
+  d.rozhodniPretazeni = (osoba_id, den, proplatit) => sb.rpc('pretazeni_rozhodni', { p_osoba: osoba_id, p_den: den, p_proplatit: proplatit });
   d.upravDochazku = (id, zmeny) => sb.update('dochazka', `id=eq.${id}`, zmeny);
   d.pridejUsek = (u) => sb.insert('dochazka', u);
   d.smazUsek = (id) => sb.delete('dochazka', `id=eq.${id}`);
@@ -1407,7 +1421,8 @@ function supabaseData({ url, klic }) {
       d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)), d.pohybyChemie(), d.zarizeni(), d.vodomer(), d.bouda(),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
-      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.podnety(), ...(prodejZapnuty(nacti('mycka.cache.zaklad')?.nastaveni) ? [d.prodeje(), d.prodejeZbyva(), d.voucheryProdane()] : []), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
+      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.podnety(), ...(prodejZapnuty(nacti('mycka.cache.zaklad')?.nastaveni) ? [d.prodeje(), d.prodejeZbyva(), d.voucheryProdane()] : []), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) }),
+        ...(pretazeniZapnuto(nacti('mycka.cache.zaklad')?.nastaveni) ? [d.pretazeni()] : [])]),
     ]);
     if (!d.offline && vysledky.every((r) => r.status === 'fulfilled')) uloz('mycka.offline.pripraveno', Date.now());
   };
@@ -1535,6 +1550,11 @@ function ukazkoveProdeje(osoby) {
     radek('pro-3', (zam[1] || zam[0]).id, 50, { druh: 'qr', castka: 1500, platba: 'ucet', komu: 'Jan Ukázka' }),
     radek('pro-4', zam[0].id, 120, { druh: 'qr', castka: 500, komu: 'Petr Ukázka', vyuctovano: iso(72 * 3600e3), vyuctoval: spravce }),
   ] : [];
+}
+// Ukázkové přetažení: den s důvodem (oprava čerpadla) čeká na správce, ostatní jsou bez důvodu.
+function ukazkovePretazeni(st) {
+  return st.dochazka.filter((u) => u.prescas_duvod).map((u) => ({ id: uuid(), osoba_id: u.osoba_id, den: u.den, duvod: u.prescas_duvod, duvod_kdy: u.odchod || u.prichod,
+    rozhodnuto_min: null, schvaleno_min: 0, rozhodl: null, rozhodnuto: null }));
 }
 // Ukázkové podněty: nový od zaměstnance, vyřízený s odpovědí, soukromý (vidí ho jen on a správce) a dva od kolegy.
 function ukazkovePodnety(osoby) {
@@ -1857,7 +1877,7 @@ function ukazkaData(config) {
 
   // Brigádník vidí jen zelené činnosti (jako pravidla v databázi).
   d.zaklad = async () => ({ mista: MISTA, plany: d.ja?.role === 'brigada' ? st.plany.filter((p) => (p.narocnost || 'zelena') === 'zelena') : st.plany,
-    rutina: RUTINA, nastaveni: { ...NASTAVENI, vouchery_pocty: { voucher500: 50, voucher1000: 50 }, ...st.nastaveni }, osoby: st.osoby });
+    rutina: RUTINA, nastaveni: { ...NASTAVENI, vouchery_pocty: { voucher500: 50, voucher1000: 50 }, pretazeni_od: pridejDny(dnesISO(), -31), ...st.nastaveni }, osoby: st.osoby });
   // Žádosti o přístup (v ukázce bez účtů a hesel – schválený se objeví mezi lidmi k výběru).
   d.poslatZadost = async ({ jmeno, email, heslo, poznamka }) => {
     if (!String(jmeno || '').trim() || !/^\S+@\S+\.\S+$/.test(String(email || '').trim())) chyba('Vyplň jméno a platný e-mail.');
@@ -2146,6 +2166,40 @@ function ukazkaData(config) {
     for (const z of st.dochazkaZmeny) if (ids.includes(z.id) && !z.videno) { z.videno = ted(); z.videl = kdo(); n++; }
     ulozit();
     return n;
+  };
+  // Přetažení (stejná pravidla jako v databázi, db/058). V ukázce platí 31 dní zpátky, ať je co schvalovat.
+  st.pretazeni ??= ukazkovePretazeni(st);
+  const prehled = () => prehledPretazeni(st.dochazka, st.pretazeni, { zamestnanci: new Set(st.osoby.filter((o) => ['zamestnanec', 'brigada'].includes(o.role)).map((o) => o.id)),
+    limitMin: Math.round(Number(st.nastaveni.limit_hodin_den ?? 8) * 60), od: pridejDny(dnesISO(), -31), dnes: dnesISO() });
+  d.pretazeni = async ({ od = null, do_ = null } = {}) => (['spravce', 'zamestnanec', 'brigada'].includes(d.ja?.role) ? prehled() : [])
+    .filter((p) => (d.ja.role === 'spravce' || p.osoba_id === kdo()) && p.den >= (od || zacatekMinulehoMesice(dnesISO())) && (!do_ || p.den <= do_));
+  const zaznamPretazeni = (osoba_id, den) => {
+    const z = st.pretazeni.find((x) => x.osoba_id === osoba_id && x.den === den) || { id: uuid(), osoba_id, den, duvod: null, duvod_kdy: null, rozhodnuto_min: null, schvaleno_min: 0, rozhodl: null, rozhodnuto: null };
+    if (!st.pretazeni.includes(z)) st.pretazeni.push(z);
+    return z;
+  };
+  d.pretazeniDuvod = async (den, duvod) => {
+    pracuje();
+    const text = String(duvod || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!text) chyba('Napiš, proč se přetáhlo.');
+    if (den < pridejDny(dnesISO(), -7)) chyba('Důvod napíšeš nejvýš 7 dní zpátky. Starší vyřeš s Michalem.');
+    if (!st.dochazka.some((u) => u.osoba_id === kdo() && u.den === den)) chyba('Ten den nemáš v docházce nic.');
+    const p = prehled().find((x) => x.osoba_id === kdo() && x.den === den);
+    if (den < dnesISO() && !p?.minut) chyba('Ten den se nepřetáhlo.');
+    if (['schvaleno', 'castecne', 'neschvaleno'].includes(p?.stav)) chyba('Michal už o tom rozhodl. Když se to má změnit, domluv se s ním.');
+    Object.assign(zaznamPretazeni(kdo(), den), { duvod: text, duvod_kdy: ted() });
+    st.dochazka.filter((u) => u.osoba_id === kdo() && u.den === den).at(-1).prescas_duvod = text;
+    ulozit();
+  };
+  d.rozhodniPretazeni = async (osoba_id, den, proplatit) => {
+    jenSpravce();
+    const p = prehled().find((x) => x.osoba_id === osoba_id && x.den === den);
+    if (!p?.minut) chyba('Ten den se nepřetáhlo.');
+    if (p.vyplaceno) chyba('Tohle období už je vyplacené. Nejdřív u něj zruš Vyplaceno.');
+    const z = zaznamPretazeni(osoba_id, den);
+    Object.assign(z, { rozhodnuto_min: proplatit == null ? null : p.minut, rozhodl: proplatit == null ? null : kdo(), rozhodnuto: proplatit == null ? null : ted(),
+      schvaleno_min: proplatit === false && p.stav === 'ceka' ? z.schvaleno_min : proplatit ? p.minut : 0 });
+    ulozit();
   };
   d.limitDne = async () => limitDne(st.dochazka, {
     zamestnanci: new Set(st.osoby.filter((o) => o.role === 'zamestnanec').map((o) => o.id)),
@@ -2682,7 +2736,7 @@ function ukazkaData(config) {
     const n = await naklady049();
     const kc = (f) => ({ ...f, zaklad_kc: Math.round((f.zaklad ?? f.celkem ?? 0) * f.kurz * 100) / 100, celkem_kc: f.celkem == null ? null : Math.round(f.celkem * f.kurz * 100) / 100 });
     return structuredClone({ ...n, faktury: n.faktury.map(kc), vyuctovani: st.vyuctovani, odecty: st.odecty, vodomer: st.vodomer, vycetky: st.trzby, zaznamy: st.zaznamy.filter((z) => /zimní provoz/i.test(z.nazev || '')), hotovost: st.naklady,
-      lide: { nastaveni: st.nastaveni.spravce_lide_naklady || null, osoby: st.osoby, sazby: [...st.sazby, { osoba_id: 'u-spravce', sazba_kc_h: 250 }], dochazka: [...(n.dochazka || []), ...st.dochazka.filter((u) => u.odchod && !(n.dochazka || []).some((x) => x.osoba_id === u.osoba_id && x.den === u.den))] } });
+      lide: { nastaveni: st.nastaveni.spravce_lide_naklady || null, osoby: st.osoby, sazby: [...st.sazby, { osoba_id: 'u-spravce', sazba_kc_h: 250 }], dochazka: [...(n.dochazka || []), ...st.dochazka.filter((u) => u.odchod && !(n.dochazka || []).some((x) => x.osoba_id === u.osoba_id && x.den === u.den))], pretazeni: prehled() } });
   };
   const zmen049 = async (fn) => { const n = await naklady049(); fn(n); ulozit(); return []; };
   const vloz049 = (pole, klic) => (x) => zmen049((n) => { const stejny = (y) => klic.every((k) => y[k] === x[k]); const stary = n[pole].find(stejny); n[pole] = [...n[pole].filter((y) => y !== stary), { ...(stary || {}), ...x }]; });

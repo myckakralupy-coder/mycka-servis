@@ -1320,6 +1320,32 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('motohodiny jen části boxů nestačí', (({ text, cely }) => [text, cely])(dnesniOdecet('mth', { ...o, mth: o.mth.slice(0, 8) }, '2026-12-16')), ['zatím 3 z 5 boxů', false]);
 }
 
+// ---------- Proplácí se nejvýš 8 hodin za den, víc jen se schválením (Michal 19. 12., db/058) ----------
+{
+  const { pretazeniDne, prehledPretazeni, souhrnVyplat, dochazkaPoDnech, souctyLidi, neproplacenoZ, pretazeniZapnuto } = await import('../js/logika.js');
+  const u = (osoba_id, den, od, do_, x = {}) => ({ id: `${osoba_id}${den}${od}`, osoba_id, den, prichod: `${den}T${od}:00+01:00`, odchod: do_ ? `${den}T${do_}:00+01:00` : null, vyplaceno: false, ...x });
+  const kdo = (useky, limitMin) => [...pretazeniDne(useky, { limitMin })].map(([k, m]) => `${k}${Math.round(m * 100) / 100}`).sort().join(' ');
+  const D = '2026-12-19';
+  over('přetažení: stejně jako databáze (sám, po sobě, najednou, přesně 8 hodin, pár vteřin)', [
+    kdo([u('a', D, '07:39', '16:07')]), kdo([u('a', D, '07:00', '12:00'), u('b', D, '12:00', '17:00')]), kdo([u('a', D, '08:00', '14:00'), u('b', D, '10:00', '14:00')]),
+    kdo([u('a', D, '07:30', '11:30'), u('a', D, '12:00', '16:00')]), kdo([{ ...u('a', D, '07:00', '15:00'), odchod: `${D}T15:00:40+01:00` }]), kdo([u('a', D, '07:00', '17:00')], 600)],
+    ['a28', 'b120', 'a60 b60', '', '', '']);
+  const useky = [u('a', D, '07:39', '16:07'), u('a', '2026-12-18', '07:00', '17:00'), u('a', '2026-12-17', '06:00', '18:00'), u('sef', D, '00:00', '23:00')];
+  const radky = (zaznamy, od = '2026-12-18') => prehledPretazeni(useky, zaznamy, { zamestnanci: new Set(['a', 'b']), od, dnes: D }).map((p) => [p.den, p.minut, p.proplatit, p.stav]);
+  over('přehled: od začátku pravidla, správce se nepočítá, bez rozhodnutí čeká', radky([]), [[D, 28, 0, 'ceka'], ['2026-12-18', 120, 0, 'ceka']]);
+  const z = (den, rozhodnuto_min, schvaleno_min) => ({ osoba_id: 'a', den, rozhodnuto_min, schvaleno_min });
+  over('schváleno, neschváleno, zčásti, po schválení přibylo', [radky([z(D, 28, 28)])[0], radky([z(D, 28, 0)])[0], radky([z('2026-12-18', 120, 60)])[1], radky([z('2026-12-18', 60, 60)])[1]],
+    [[D, 28, 28, 'schvaleno'], [D, 28, 0, 'neschvaleno'], ['2026-12-18', 120, 60, 'castecne'], ['2026-12-18', 120, 60, 'ceka']]);
+  over('důvod napsaný dopředu, nic se nepřetáhlo', prehledPretazeni([u('a', D, '08:00', '10:00')], [{ ...z(D, null, 0), duvod: 'Budu déle' }], { zamestnanci: new Set(['a']), od: D, dnes: D }).map((p) => [p.stav, p.minut, p.duvod]), [['zadne', 0, 'Budu déle']]);
+  const vyplata = (zaznamy) => { const t = souhrnVyplat(useky.filter((x) => x.osoba_id === 'a'), { sazba: 260, obdobi: 'mesic', dnes: D, pretazeni: prehledPretazeni(useky, zaznamy, { zamestnanci: new Set(['a']), od: '2026-12-18', dnes: D }) })[0]; return [Math.round(t.minut), Math.round(t.neproplaceno), t.castka]; };
+  over('výplata: bez schválení jen strop, schválené se přičte, starší den celý', [vyplata([]), vyplata([z(D, 28, 28)]), vyplata([z(D, 28, 28), z('2026-12-18', 120, 120)])],
+    [[1828, 148, Math.round((1680 / 60) * 260)], [1828, 120, Math.round((1708 / 60) * 260)], [1828, 0, Math.round((1828 / 60) * 260)]]);
+  over('bez přehledu (starší databáze) se proplácí všechno jako dřív', souhrnVyplat(useky.filter((x) => x.osoba_id === 'a'), { sazba: 260, obdobi: 'mesic', dnes: D })[0].castka, Math.round((1828 / 60) * 260));
+  const vsech = souctyLidi(dochazkaPoDnech(useky, { dnes: D, pretazeni: prehledPretazeni(useky, [], { zamestnanci: new Set(['a']), od: '2026-12-18', dnes: D }) })).find((x) => x.osoba_id === 'a');
+  over('součty za měsíc znají neproplacený čas', [Math.round(vsech.minut), Math.round(vsech.neproplaceno)], [1828, 148]);
+  over('drobnosti', [neproplacenoZ(null), neproplacenoZ({ minut: '28.00', proplatit: '10' }), pretazeniZapnuto({}), pretazeniZapnuto({ pretazeni_od: D })], [0, 18, false, true]);
+}
+
 // ---------- Podněty a prodej (Michal 19. 12.) ----------
 {
   const { roztridPodnety, podnetyNaUvod, poradiNapadu, stavPodnetu, vyuctovaniLidi, nazevProdeje, kreditQr } = await import('../js/logika.js');

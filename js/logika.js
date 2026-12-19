@@ -575,8 +575,11 @@ export function minutyUseku(useky, { zaokrouhleni = 0, ted = new Date(), dnes = 
   return m;
 }
 
-/** Úseky po dnech, nejnovější den první: { den, useky, minut, zalohy, vyplaceno }. */
-export function dnyDochazky(useky, { zaokrouhleni = 0, ted, dnes } = {}) {
+/**
+ * Úseky jednoho člověka po dnech, nejnovější den první: { den, useky, minut, pretazeni, neproplaceno, zalohy, vyplaceno }.
+ * pretazeni = jeho řádky z přehledu přetažení (db/058); neproplaceno = kolik minut dne se neproplatí.
+ */
+export function dnyDochazky(useky, { zaokrouhleni = 0, ted, dnes, pretazeni = [] } = {}) {
   const dny = new Map();
   for (const u of useky || []) {
     if (!dny.has(u.den)) dny.set(u.den, []);
@@ -585,7 +588,7 @@ export function dnyDochazky(useky, { zaokrouhleni = 0, ted, dnes } = {}) {
   return [...dny.entries()].map(([den, us]) => ({
     den,
     useky: us.sort(podlePrichodu),
-    minut: minutyUseku(us, { zaokrouhleni, ted, dnes }),
+    ...sPretazenim(minutyUseku(us, { zaokrouhleni, ted, dnes }), pretazeni?.find((p) => p.den === den)),
     zalohy: us.reduce((s, u) => s + Number(u.zaloha_kc || 0), 0),
     vyplaceno: us.every((u) => u.vyplaceno),
   })).sort((a, b) => (a.den < b.den ? 1 : -1));
@@ -622,6 +625,58 @@ export function dnyNadLimitem(useky, { zamestnanci, limitMin = 480, dnes = dnesI
       lide: [...d.lide.entries()].map(([osoba_id, m]) => ({ osoba_id, minut: Math.round(m) })), duvody: [...d.duvody] }))
     .filter((d) => d.prescas > 0)
     .sort((a, b) => (a.den < b.den ? 1 : -1));
+}
+
+// ---------- Přetažení přes denní strop (Michal 19. 12., db/058) ----------
+// Proplácí se nejvýš 8 hodin za den pro všechny dohromady, čas navíc jen když ho správce schválí. Kolik kdo přetáhl a co
+// se proplatí, počítá databáze (pretazeni_prehled); zaměstnanec cizí docházku nevidí, sám by to nespočítal. Stejný
+// výpočet tady je pro ukázku a pro funkci trh.
+/** Platí pravidlo? Až je v databázi začátek (db/058 zakládá nastavení pretazeni_od). */
+export const pretazeniZapnuto = (nastaveni) => Boolean(nastaveni?.pretazeni_od);
+/** Od kolika minut se appka sama zeptá na důvod (pár minut kolem ťuknutí ODCHOD nikoho neruší, jen se neproplatí). */
+export const PRETAZENI_PTAT_SE = 5;
+export const STAVY_PRETAZENI = { ceka: ['⏳ čeká na schválení', 'oranzovy'], schvaleno: ['✅ proplatí se', 'zeleny'], castecne: ['✅ proplatí se zčásti', 'zeleny'], neschvaleno: ['✋ neproplatí se', ''] };
+/** Kolik minut z přetažení se neproplatí (čeká, nebo neschválené). */
+export const neproplacenoZ = (p) => Math.max(0, Number(p?.minut || 0) - Number(p?.proplatit || 0));
+const sPretazenim = (minut, p) => ({ minut, pretazeni: p && Number(p.minut) > 0 ? p : null, neproplaceno: Math.min(minut, neproplacenoZ(p)) });
+
+/** Kdo kolik minut přetáhl v jednom dni: čas všech se sčítá, jak šel; po vyčerpání stropu se každému počítá přetažení. Map osoba_id → minuty. */
+export function pretazeniDne(useky, { limitMin = 480, ted = new Date() } = {}) {
+  const u = (useky || []).map((x) => ({ kdo: x.osoba_id, od: Date.parse(x.prichod), do_: x.odchod ? Date.parse(x.odchod) : +ted })).filter((x) => x.do_ > x.od);
+  const hranice = [...new Set(u.flatMap((x) => [x.od, x.do_]))].sort((a, b) => a - b);
+  let zbyva = limitMin * 60000;
+  let vycerpano = null;
+  for (let i = 0; i + 1 < hranice.length && vycerpano == null; i++) {
+    const trva = hranice[i + 1] - hranice[i];
+    const lidi = u.filter((x) => x.od <= hranice[i] && x.do_ >= hranice[i + 1]).length;
+    if (lidi * trva > zbyva) vycerpano = hranice[i] + zbyva / lidi;
+    else zbyva -= lidi * trva;
+  }
+  const v = new Map();
+  if (vycerpano != null) for (const x of u) v.set(x.kdo, (v.get(x.kdo) || 0) + Math.max(0, x.do_ - Math.max(x.od, vycerpano)) / 60000);
+  return new Map([...v].filter(([, m]) => m >= 1));
+}
+
+/** Přehled jako z databáze (pretazeni_prehled): řádky { osoba_id, den, minut, proplatit, stav, duvod, … }. zaznamy = tabulka pretazeni. */
+export function prehledPretazeni(useky, zaznamy, { zamestnanci, limitMin = 480, od, dnes = dnesISO(), ted = new Date() }) {
+  const dny = new Map();
+  for (const u of useky || []) {
+    if (!od || u.den < od || !zamestnanci.has(u.osoba_id)) continue;
+    if (!u.odchod && u.den !== dnes && ted - new Date(u.prichod) >= PRES_PULNOC_MS) continue;   // zapomenutý odchod
+    dny.set(u.den, [...(dny.get(u.den) || []), u]);
+  }
+  const radky = [...dny].flatMap(([den, us]) => [...pretazeniDne(us, { limitMin, ted })].map(([osoba_id, m]) => ({ osoba_id, den, minut: Math.round(m * 100) / 100 })));
+  for (const z of zaznamy || []) if (!radky.some((r) => r.osoba_id === z.osoba_id && r.den === z.den)) radky.push({ osoba_id: z.osoba_id, den: z.den, minut: 0 });
+  return radky.map((r) => {
+    const z = (zaznamy || []).find((x) => x.osoba_id === r.osoba_id && x.den === r.den);
+    const schvaleno = Number(z?.schvaleno_min || 0);
+    const rozhodnuto = z?.rozhodnuto_min == null ? null : Number(z.rozhodnuto_min);
+    const proplatit = schvaleno > 0 && r.minut <= schvaleno + 1 ? r.minut : Math.min(r.minut, schvaleno);
+    const stav = !r.minut ? 'zadne' : rozhodnuto == null || r.minut > rozhodnuto + 1 ? 'ceka' : proplatit >= r.minut ? 'schvaleno' : proplatit > 0 ? 'castecne' : 'neschvaleno';
+    const u = (useky || []).filter((x) => x.osoba_id === r.osoba_id && x.den === r.den);
+    return { id: z?.id ?? null, ...r, proplatit, stav, duvod: z?.duvod ?? null, duvod_kdy: z?.duvod_kdy ?? null, rozhodl: z?.rozhodl ?? null, rozhodnuto: z?.rozhodnuto ?? null,
+      vyplaceno: u.length > 0 && u.every((x) => x.vyplaceno) };
+  }).sort((a, b) => (a.den < b.den ? 1 : a.den > b.den ? -1 : 0));
 }
 
 // ---------- Opravy docházky se záznamem změn (Michal 2. 12.) ----------
@@ -699,17 +754,19 @@ export function obdobiVyplaty(den, { obdobi = 'tyden', tydenKonci = 5 } = {}) {
  * k výplatě (kProplaceni). Zálohy (db/027) patří do období podle svého data; starší zálohy zapsané u úseku docházky
  * (zaloha_kc) se počítají taky. Období je vyplacené, když jsou vyplacené všechny jeho úseky i zálohy.
  * vcetne: dny, jejichž období v souhrnu má být i bez docházky (třeba dnešek – „tento měsíc zatím nic“).
+ * pretazeni: jeho přetažení (db/058) – neschválený čas se do mzdy nepočítá (neproplaceno = kolik minut období).
  */
-export function souhrnVyplat(useky, { sazba = null, obdobi = 'tyden', tydenKonci = 5, zaokrouhleni = 0, ted, dnes, zalohy = [], vcetne = [] } = {}) {
+export function souhrnVyplat(useky, { sazba = null, obdobi = 'tyden', tydenKonci = 5, zaokrouhleni = 0, ted, dnes, zalohy = [], vcetne = [], pretazeni = [] } = {}) {
   const tydny = new Map();
   const obdobiDne = (den) => {
     const o = obdobiVyplaty(den, { obdobi, tydenKonci });
-    if (!tydny.has(o.klic)) tydny.set(o.klic, { ...o, vyplatniDen: o.do, minut: 0, zalohySeznam: [], dny: [], useky: [], vyplaceno: true });
+    if (!tydny.has(o.klic)) tydny.set(o.klic, { ...o, vyplatniDen: o.do, minut: 0, neproplaceno: 0, zalohySeznam: [], dny: [], useky: [], vyplaceno: true });
     return tydny.get(o.klic);
   };
-  for (const d of dnyDochazky(useky, { zaokrouhleni, ted, dnes })) {
+  for (const d of dnyDochazky(useky, { zaokrouhleni, ted, dnes, pretazeni })) {
     const t = obdobiDne(d.den);
     t.minut += d.minut;
+    t.neproplaceno += d.neproplaceno;
     t.dny.push(d);
     t.useky.push(...d.useky);
     if (!d.vyplaceno) t.vyplaceno = false;
@@ -733,7 +790,7 @@ export function souhrnVyplat(useky, { sazba = null, obdobi = 'tyden', tydenKonci
         : String(a.zapsano || '').localeCompare(String(b.zapsano || ''))));
       const zalohySoucet = zalohySeznam.reduce((s, z) => s + Number(z.castka || 0), 0);
       const prazdne = !t.useky.length && !zalohySeznam.length;
-      const castka = sazba == null ? null : Math.round((t.minut / 60) * Number(sazba));
+      const castka = sazba == null ? null : Math.round(((t.minut - t.neproplaceno) / 60) * Number(sazba));
       return { ...t, zalohySeznam, zalohy: zalohySoucet, prazdne, vyplaceno: !prazdne && t.vyplaceno,
         hodin: t.minut / 60, castka, kProplaceni: castka == null ? null : castka - zalohySoucet };
     })
@@ -778,9 +835,10 @@ export function kontrolaZalohy({ den, castka }, { spravce = false, dnes = dnesIS
 
 /**
  * Docházka všech po dnech (nejnovější den první) pro správce: kdo který den kdy byl a kolik hodin.
- * [{ den, minut, lide: [{ osoba_id, useky, minut, beziId, chybiOdchod }] }], lidé ve dni podle prvního příchodu.
+ * [{ den, minut, lide: [{ osoba_id, useky, minut, pretazeni, neproplaceno, beziId, chybiOdchod }] }], lidé ve dni podle
+ * prvního příchodu. pretazeni = přehled přetažení všech (db/058).
  */
-export function dochazkaPoDnech(useky, { zaokrouhleni = 0, ted = new Date(), dnes = dnesISO() } = {}) {
+export function dochazkaPoDnech(useky, { zaokrouhleni = 0, ted = new Date(), dnes = dnesISO(), pretazeni = [] } = {}) {
   const dny = new Map();
   for (const u of useky || []) {
     if (!dny.has(u.den)) dny.set(u.den, new Map());
@@ -792,21 +850,22 @@ export function dochazkaPoDnech(useky, { zaokrouhleni = 0, ted = new Date(), dne
     const radky = [...lide.entries()].map(([osoba_id, us]) => {
       const serazene = [...us].sort(podlePrichodu);
       const bezi = probihajiciUsek(serazene, { dnes, ted });
-      return { osoba_id, useky: serazene, minut: minutyUseku(serazene, { zaokrouhleni, ted, dnes }),
+      return { osoba_id, useky: serazene, ...sPretazenim(minutyUseku(serazene, { zaokrouhleni, ted, dnes }), pretazeni?.find((p) => p.den === den && p.osoba_id === osoba_id)),
         beziId: bezi?.id ?? null, chybiOdchod: serazene.some((u) => !u.odchod && u !== bezi) };
     }).sort((a, b) => podlePrichodu(a.useky[0], b.useky[0]));
     return { den, minut: radky.reduce((s, r) => s + r.minut, 0), lide: radky };
   }).sort((a, b) => (a.den < b.den ? 1 : -1));
 }
 
-/** Součty po lidech ze dnů dochazkaPoDnech: [{ osoba_id, dni, minut, chybiOdchod }] (chybiOdchod = kolik dní). */
+/** Součty po lidech ze dnů dochazkaPoDnech: [{ osoba_id, dni, minut, neproplaceno, chybiOdchod }] (chybiOdchod = kolik dní). */
 export function souctyLidi(dny) {
   const lide = new Map();
   for (const d of dny || []) {
     for (const r of d.lide) {
-      const x = lide.get(r.osoba_id) || { osoba_id: r.osoba_id, dni: 0, minut: 0, chybiOdchod: 0 };
+      const x = lide.get(r.osoba_id) || { osoba_id: r.osoba_id, dni: 0, minut: 0, neproplaceno: 0, chybiOdchod: 0 };
       x.dni += 1;
       x.minut += r.minut;
+      x.neproplaceno += r.neproplaceno || 0;
       if (r.chybiOdchod) x.chybiOdchod += 1;
       lide.set(r.osoba_id, x);
     }

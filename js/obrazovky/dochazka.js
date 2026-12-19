@@ -8,11 +8,12 @@ import { h, toast, panel, potvrd, nahrad, zapamatovano, zapamatuj, vyber } from 
 import {
   dalsiAkce, probihajiciUsek, dnesniUseky, chybiOdchod, minutyUseku, souhrnVyplat, formatCas, formatHodiny,
   formatDatum, nazevDne, pridejDny, obdobiVyplaty, casPole, okamzikVPraze,
-  DNY_OPRAVY_DOCHAZKY, smiOpravitUsek, pridejMesice, zacatekMinulehoMesice,
+  DNY_OPRAVY_DOCHAZKY, smiOpravitUsek, pridejMesice, zacatekMinulehoMesice, pretazeniZapnuto,
 } from '../logika.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { zaznamZmen, historieUseku } from './zmeny_dochazky.js';
 import { pravidlaVyplaty, kartaObdobi, popisSazby } from './vyplaty.js';
+import { kartaMehoPretazeni, nactiPretazeni, napisDuvod, zeptejSePoOdchodu } from './pretazeni.js';
 import { posypPredOdchodem } from './posyp.js';
 import { pripominkyPredOdchodem } from './zapisnik.js';
 
@@ -64,8 +65,9 @@ export function limitDochazky(ctx, { vPraci = () => false } = {}) {
       return;
     }
     nahrad(uzel, h('div', { class: 'limit-pres' },
-      h('b', null, `⚠️ Přetahuje se o ${delka(pres)}`), ` – denní limit ${hodinyLimitu(l.limitMin)} pro všechny je vyčerpaný.`,
-      duvod || (vPraci() ? h('button', { class: 'tl svetle', onclick: () => zapisDuvod(ctx, vykresli) }, 'Řeším problém') : null)));
+      h('b', null, `⚠️ Přetahuje se o ${delka(pres)}`), ` – denní strop ${hodinyLimitu(l.limitMin)} pro všechny je vyčerpaný. `,
+      pretazeniZapnuto(ctx.zaklad.nastaveni) ? 'Čas navíc se proplatí, jen když ho Michal schválí.' : null,
+      duvod || (vPraci() ? h('button', { class: 'tl svetle', onclick: () => zapisDuvod(ctx, vykresli, pres) }, '✍️ Napsat důvod') : null)));
     // Vyskakovací hláška jednou za den, když je člověk v práci po limitu a nenapsal důvod.
     const klic = `mycka.hlaskaLimit.${ctx.dnes}`;
     if (vPraci() && !l.duvody.length && !zapamatovano(klic)) {
@@ -79,6 +81,7 @@ export function limitDochazky(ctx, { vPraci = () => false } = {}) {
 }
 
 async function hlaskaPresLimit(ctx, pres, poUlozeni) {
+  if (pretazeniZapnuto(ctx.zaklad.nastaveni)) { if (await napisDuvod(ctx, { minut: pres, teprve: true })) poUlozeni?.(); return; }
   const volba = await panel({
     titulek: `⚠️ Přetahuje se o ${delka(pres)}`,
     podtitulek: 'Denní limit hodin pro všechny dohromady je vyčerpaný. Ťukni ODCHOD, nebo napiš, jaký problém řešíš.',
@@ -103,7 +106,8 @@ async function zeptejSeNaProblem(titulek, podtitulek, tlacitko) {
   });
 }
 
-async function zapisDuvod(ctx, poUlozeni) {
+async function zapisDuvod(ctx, poUlozeni, pres = 0) {
+  if (pretazeniZapnuto(ctx.zaklad.nastaveni)) { if (await napisDuvod(ctx, { minut: pres })) poUlozeni?.(); return; }
   const duvod = await zeptejSeNaProblem('Jaký problém řešíš?', 'Po limitu se zůstává jen kvůli problému. Michal uvidí, proč se přetáhlo.', 'Uložit');
   if (!duvod) return;
   try {
@@ -132,7 +136,8 @@ export function tlacitkaDochazky(ctx, useky, poAkci) {
         const l = await ctx.data.limitDne();
         if (l && l.zbyvaMin <= 0) {
           duvod = await zeptejSeNaProblem(`Denní limit ${hodinyLimitu(l.limitMin)} je vyčerpaný`,
-            `Dnes se už přetahuje o ${delka(-l.zbyvaMin)}. Přijít jde jen kvůli problému – napiš jakému. Michal to uvidí.`,
+            `Dnes se už přetahuje o ${delka(-l.zbyvaMin)}. Přijít jde jen kvůli problému – napiš jakému. ${pretazeniZapnuto(ctx.zaklad.nastaveni)
+              ? 'Michal to uvidí a rozhodne, jestli se čas proplatí.' : 'Michal to uvidí.'}`,
             'Zapsat příchod');
           if (!duvod) return;
         }
@@ -140,7 +145,7 @@ export function tlacitkaDochazky(ctx, useky, poAkci) {
       tl.disabled = true;
       try {
         const v = await ctx.data.dochazkaAkce(akce);
-        if (duvod) await ctx.data.dochazkaDuvod(duvod);
+        if (duvod) await (pretazeniZapnuto(ctx.zaklad.nastaveni) ? ctx.data.pretazeniDuvod(ctx.dnes, duvod) : ctx.data.dochazkaDuvod(duvod));
         const ted = new Date().toISOString();
         let nove;
         let cas = ted;
@@ -158,6 +163,8 @@ export function tlacitkaDochazky(ctx, useky, poAkci) {
         poAkci(nove);
         // Hlášky na sníh a posyp chodí tomu, kdo je v práci – po PŘÍCHODU se hned ozvou (posyp.js).
         window.dispatchEvent(new CustomEvent('mycka:dochazka', { detail: { akce } }));
+        // Odešel a přetáhl: hned se zeptat proč, ať to Michal může schválit (pretazeni.js).
+        if (akce === 'odchod' && !v?.vFronte && !ctx.spravce && await zeptejSePoOdchodu(ctx)) poAkci(nove);
       } catch (e) { ctx.chyba(e); tl.disabled = false; }
     },
   }, text);
@@ -190,12 +197,14 @@ export async function obrazovkaDochazka(ctx, pohled) {
   const mesicu = ctx.spravce ? Math.min(36, Math.max(2, Number(ctx.parametry().get('mesicu')) || 2)) : 2;
   const od = obdobiVyplaty(pridejMesice(ctx.dnes, -(mesicu - 1)), { obdobi: 'tyden', tydenKonci: pravidla.tydenKonci }).od;
   const odCelych = ctx.spravce ? od : [od, zacatekMinulehoMesice(ctx.dnes)].sort().at(-1);
-  const [useky, sazby, zalohy, zmeny] = await Promise.all([
+  const [useky, sazby, zalohy, zmeny, vsePretazeni] = await Promise.all([
     ctx.data.dochazka({ osoba_id: osobaId, od }),
     ctx.data.sazby().catch(() => []),
     ctx.data.zalohyVyplaty({ osoba_id: osobaId, od }).catch(() => []),
     ctx.data.zmenyDochazky({ osoba_id: osobaId, od: pridejDny(ctx.dnes, ctx.spravce ? -60 : -DNY_OPRAVY_DOCHAZKY) }).catch(() => []),
+    nactiPretazeni(ctx, ctx.spravce ? { od } : {}),
   ]);
+  const pretazeni = vsePretazeni.filter((p) => p.osoba_id === osobaId);
   const smi = (u) => smiOpravitUsek(u, { ja: ctx.ja.id, spravce: ctx.spravce, dnes: ctx.dnes });
   const oprav = (u) => upravUsek(ctx, { den: u.den, osobaId, u, zmeny });
   const radekSazby = sazby.find((s) => s.osoba_id === osobaId);
@@ -226,7 +235,7 @@ export async function obrazovkaDochazka(ctx, pohled) {
     smi(u) ? h('button', { class: 'tl svetle', onclick: () => upravUsek(ctx, { den: u.den, osobaId, u, jenOdchod: true, zmeny }) }, 'Doplnit') : null));
 
   // Výplatní období (nejnovější první): toto období je vždycky, i když v něm zatím nic není.
-  const vsechnaObdobi = souhrnVyplat(useky, { sazba, obdobi, ...pravidla, dnes: ctx.dnes, zalohy, vcetne: [ctx.dnes] })
+  const vsechnaObdobi = souhrnVyplat(useky, { sazba, obdobi, ...pravidla, dnes: ctx.dnes, zalohy, vcetne: [ctx.dnes], pretazeni })
     .filter((t) => t.od >= odCelych);
   const ted = obdobiVyplaty(ctx.dnes, { obdobi, tydenKonci: pravidla.tydenKonci });
   const popisek = (t) => (t.klic === ted.klic ? (obdobi === 'mesic' ? ' · tento měsíc' : ' · tento týden') : null);
@@ -241,6 +250,7 @@ export async function obrazovkaDochazka(ctx, pohled) {
         pruhUkazky(ctx),
         pruhyZapomenutych,
         kartaDnes,
+        kartaMehoPretazeni(ctx, pretazeni, () => ctx.obnov()),
         kartaPoslednichDni(ctx, { useky: useky.filter((u) => u.den >= pridejDny(ctx.dnes, -DNY_OPRAVY_DOCHAZKY)), dnesni, oprav, smi, osobaId, zmeny }),
         h('h2', { class: 'sekce-titulek' }, '💰 Moje výplata'),
         h('p', { class: 'vyplata-sazba' }, popisSazby(sazba, obdobi, pravidla.tydenKonci)),
@@ -248,7 +258,7 @@ export async function obrazovkaDochazka(ctx, pohled) {
         moje.map((t, i) => kartaObdobi(ctx, t, { osobaId, sazba, otevrena: i === otevrit(moje), oprav, smi, popisek: popisek(t) })),
         h('p', { class: 'tlumene', style: { textAlign: 'center', fontSize: '.9rem' } },
           'Ťukni PŘÍCHOD, když přijdeš, a ODCHOD, když odcházíš, i na přestávku. Za den je pro všechny dohromady '
-          + `${hodinyLimitu(Math.round(Number(ctx.zaklad.nastaveni.limit_hodin_den ?? 8) * 60))}, víc jen kvůli problému. `
+          + `${hodinyLimitu(Math.round(Number(ctx.zaklad.nastaveni.limit_hodin_den ?? 8) * 60))}, víc ${pretazeniZapnuto(ctx.zaklad.nastaveni) ? 'se proplatí, jen když to Michal schválí' : 'jen kvůli problému'}. `
           + 'Zálohu si zapiš hned, jak ji dostaneš – odečte se z výplaty. Vyplácí Michal.')));
   }
 

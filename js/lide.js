@@ -6,6 +6,7 @@
 //     sazby: { osoba_id: [{ do: 'RRRR-MM-DD', kc }] } }
 //   fix = co se na faktuře přičte k hodinám (i záporné), ucet = fix, který chodí samostatnou platbou, ucetDodavatel =
 //   podle kterého záznamu v adresáři se ta platba pozná; sazby = starší sazby (dnešní je v tabulce osoba_sazba).
+// Hodiny = co se proplácí: přetažení přes denní strop jen schválené (pretazeni = přehled z db/058).
 // Čisté výpočty bez obrazovky – stejné běží v appce (Náklady → Lidé), v denní funkci trh i v testech.
 import { dnyDochazky, pridejDny, rozdilDni, nazevMesice, formatKc, formatDatum, cteniCisla } from './logika.js';
 import { dalsiMesic } from './spotreba.js';
@@ -59,7 +60,7 @@ export function dodavateleSLidmi(dodavatele, osoby, nastaveni) {
  *     platbyUctu, uctuKc, vyplaceno, naklad, odhad }
  * stav: sedi | vic | min | neodecteno (na faktuře chybí odečet fixu, který chodí samostatnou platbou) | ceka | chybi | bezi | hotove | hotove_jinak
  */
-export function lidePoMesicich({ osoby = [], sazby = [], nastaveni = null, dochazka = [], faktury = [], bezFaktury = [], hotovost = [], zaokrouhleni = 0, dnes, od = null, ucetOd = null } = {}) {
+export function lidePoMesicich({ osoby = [], sazby = [], nastaveni = null, dochazka = [], pretazeni = [], faktury = [], bezFaktury = [], hotovost = [], zaokrouhleni = 0, dnes, od = null, ucetOd = null } = {}) {
   const ted = prvniDen(dnes);
   const minuly = predchozi(ted);
   const mimo = { faktury: new Set(), platby: new Set(), hotovost: new Set() };
@@ -69,7 +70,8 @@ export function lidePoMesicich({ osoby = [], sazby = [], nastaveni = null, docha
     if (!rady.length) continue;
     const sazbaTed = sazby.find((s) => s.osoba_id === o.id)?.sazba_kc_h ?? null;
     const stareSazby = nastaveni?.sazby?.[o.id] || [];
-    const dny = dnyDochazky(dochazka.filter((u) => u.osoba_id === o.id && u.odchod), { zaokrouhleni, dnes });
+    const dny = dnyDochazky(dochazka.filter((u) => u.osoba_id === o.id && u.odchod), { zaokrouhleni, dnes, pretazeni: (pretazeni || []).filter((p) => p.osoba_id === o.id) })
+      .map((d) => ({ den: d.den, minut: d.minut - d.neproplaceno }));
     const dodavatele = new Set(rady.map((r) => r.dodavatel).filter(Boolean));
     const jeho = faktury.filter((f) => f.naklad && f.druh === 'faktura' && dodavatele.has(f.dodavatel)).map((f) => ({ f, mesic: f.rucne && f.obdobi ? f.obdobi : mesicPrace(f.vystaveno, f.obdobi) }));
     const prvni = `${rady.map((r) => r.od).sort()[0]}-01`;

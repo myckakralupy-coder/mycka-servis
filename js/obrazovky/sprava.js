@@ -3,7 +3,7 @@ import { h, panel, toast, vyber, potvrd, nahrad } from '../ui.js';
 import {
   formatKc, NAROCNOSTI, narocnost, formatCas, formatDatum, OBLASTI, PLATNOSTI, PLATNOSTI_BRIGADY, platnostDo, skoncilPristup, datumPristupu,
   dnesISO, bezHesla, prodlouzit, PRODLOUZENI, volbaProDen, konecPristupu, okamzikVPraze, jeNocniKlid,
-  pravidlaOdectu,
+  pravidlaOdectu, pretazeniZapnuto,
 } from '../logika.js';
 import { sazbaDoHistorie } from '../lide.js';
 import { hlavicka, obrazovka, pruhUkazky, teckaNarocnosti } from './spolecne.js';
@@ -1042,7 +1042,8 @@ function nastaveni(ctx) {
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Dny odečtu motohodin (připomínka)'), odecet.uzel),
       h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Denní limit hodin – všichni zaměstnanci dohromady'), limit.uzel,
         h('div', { class: 'tlumene', style: { fontSize: '.85rem', marginTop: '6px' } },
-          'Správce se nepočítá. Po limitu jde zůstat nebo přijít jen s důvodem (řeší se problém).'))),
+          pretazeniZapnuto(n) ? `Správce se nepočítá. Proplácí se nejvýš tolik hodin, víc jen když přetažení schválíš v Docházce. Změna přepočítá i dny od ${formatDatum(n.pretazeni_od)}.`
+            : 'Správce se nepočítá. Po limitu jde zůstat nebo přijít jen s důvodem (řeší se problém).'))),
     h('section', { class: 'karta' },
       h('h2', null, 'Náročnost servisních úkonů'),
       h('p', { class: 'popis', style: { marginBottom: '12px' } },
