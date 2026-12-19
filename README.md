@@ -88,7 +88,8 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `052_trubka_z_kotelny.sql` (ztráty 100 m trubky z kotelny v zemi, klimatizace v boudě jen při směně),
   `053_modem_data.sql` (modem na myčce: `robot_modem` = online/offline, `robot_data` = kolik dat robot za měsíc protáhl;
   při výpadku jen jeden pokus za 6 hodin a jedno oznámení, měsíční příděl dat pro pravidelnou kontrolu),
-  `056_podnety.sql` (jen přidává: podněty ke zlepšení a nápady `podnet` – píše i vidí každý z týmu, i kdo s čím přišel;
+  `056_podnety.sql` (jen přidává: podněty ke zlepšení a nápady `podnet` – píše i vidí každý z týmu, i kdo s čím přišel,
+  `soukromy` = vidí jen správce a autor;
   stav a odpověď dává správce; oznámení do telefonu jde cestou připomínek ze zápisníku `zapisnik_pripominka`),
   `057_prodeje.sql` (jen přidává: prodej voucherů a dobití QR `prodej` s vyúčtováním – cenu voucherů počítá databáze,
   zápis nejde přepsat ani smazat, jen zrušit `prodej_zrus`; vyúčtuje správce `prodeje_vyuctuj`; kolik voucherů má zbývat
@@ -137,7 +138,8 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
 - `vendor/tesseract` – čtení čísel z fotek panelu přímo v telefonu (Apache 2.0).
-- `sw.js` – appka se otevře i bez signálu. Po každé změně appky přegenerovat: `npm run sw`.
+- `sw.js` – appka se otevírá rovnou z kopie v telefonu, i bez signálu nebo na slabém. Po každé změně appky přegenerovat:
+  `npm run sw` (jinak se změna do telefonů nedostane; hlídá to `test/test_sw.mjs`).
 - `docs/` – [spuštění zkušebního provozu](docs/spusteni.md), [propojení s webem a Klubem](docs/hlaseni-zavad.md).
 
 ## Denní rutina: co se nedělá a kdo je hříšník
@@ -476,6 +478,9 @@ Vážné pošle funkce `trh` ráno do telefonu, každou jen jednou.
 dělat líp. Vidí to celý tým i se jménem (Michal: „ať je vidět, kdo s čím přišel, ať se mohou předhánět“), nahoře je pořadí
 `poradiNapadu`: nejdřív podle uskutečněných nápadů, pak podle všech napsaných. Správce dá stav (nový, řešíme, hotovo,
 teď ne) a může odpovědět.
+**🔒 Jen Michal** (Michal: „možnost dát podnět tak, aby to nikdo neviděl, jen mě“): soukromý podnět (`podnet.soukromy`)
+pošle databáze jen správci a autorovi, do pořadí se nepočítá. Viditelnost mění jen autor, dokud je podnět nový. Oznámení
+do telefonu ani karta na úvodu neukážou jméno ani text – přečetl by je každý, kdo stojí vedle.
 
 **🎟️ Prodej QR a voucherů** (`js/obrazovky/prodej.js`, `db/057`): kdo prodá papírový voucher (500 Kč s kreditem 550,
 č. 1–50; 1 000 Kč s kreditem 1 100, č. 51–100) nebo dobije QR, zapíše to. Hotové peníze má u sebe, dokud je Michal

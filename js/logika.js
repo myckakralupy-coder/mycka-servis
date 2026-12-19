@@ -2987,12 +2987,13 @@ export function roztridPodnety(podnety) {
 /**
  * Kdo přišel s nejvíc nápady (Michal 19. 12.: „ať je vidět, kdo s čím přišel, ať se mohou předhánět“): nejdřív rozhodují
  * uskutečněné, pak všechny napsané. Správce o nápadech rozhoduje, proto v pořadí není. Stejný výsledek = stejné místo.
+ * Soukromé se nepočítají: tým by z pořadí poznal, že někdo psal jen správci, a každý by viděl jiné pořadí.
  */
 export function poradiNapadu(podnety, osoby = []) {
   const spravci = new Set(osoby.filter((o) => o.role === 'spravce').map((o) => o.id));
   const lide = new Map();
   for (const p of podnety) {
-    if (!p.osoba_id || spravci.has(p.osoba_id)) continue;
+    if (!p.osoba_id || p.soukromy || spravci.has(p.osoba_id)) continue;
     const c = lide.get(p.osoba_id) || { osoba_id: p.osoba_id, napadu: 0, hotovych: 0 };
     c.napadu += 1;
     if (p.stav === 'hotovo') c.hotovych += 1;
@@ -3006,6 +3007,11 @@ export function poradiNapadu(podnety, osoby = []) {
   return poradi;
 }
 export const textNapadu = (n) => `${n} ${n === 1 ? 'nápad' : n >= 2 && n <= 4 ? 'nápady' : 'nápadů'}`;
+/** Kdo kromě autora uvidí soukromý podnět: jména správců („Michal“, „Michal a Petr“). Čte je každý správce (db/056). */
+export function jmenaSpravcu(osoby = []) {
+  const jmena = osoby.filter((o) => o.role === 'spravce' && o.aktivni !== false).map((o) => o.jmeno);
+  return jmena.length > 1 ? `${jmena.slice(0, -1).join(', ')} a ${jmena.at(-1)}` : jmena[0] || 'správce';
+}
 /** Co má člověk vidět na úvodu: správce nové podněty od ostatních, autor odpovědi, které ještě neviděl. */
 export function podnetyNaUvod(podnety, ja) {
   if (!ja) return { nove: [], odpovedi: [] };

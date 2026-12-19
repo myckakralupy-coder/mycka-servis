@@ -1334,6 +1334,12 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   const soutez = [p('1', 'novy'), p('2', 'novy'), p('3', 'ted_ne'), p('4', 'hotovo', { osoba_id: 'b' }), p('5', 'novy', { osoba_id: 'c' }), p('6', 'resime', { osoba_id: 'e' }), p('7', 'hotovo', { osoba_id: 'sef' })];
   over('pořadí: jeden uskutečněný nápad je víc než tři napsané, shoda = stejné místo, správce nesoutěží',
     poradiNapadu(soutez, osoby).map((c) => [c.misto, c.osoba_id, c.napadu, c.hotovych]), [[1, 'b', 1, 1], [2, 'a', 3, 0], [3, 'c', 1, 0], [3, 'e', 1, 0]]);
+  over('pořadí: soukromý podnět se nepočítá, ani když je hotový', poradiNapadu([p('1', 'novy'), p('2', 'hotovo', { osoba_id: 'b', soukromy: true }), p('3', 'novy', { soukromy: true })], osoby)
+    .map((c) => [c.osoba_id, c.napadu, c.hotovych]), [['a', 1, 0]]);
+  over('na úvod: soukromý podnět správce neztratí', podnetyNaUvod([p('1', 'novy', { soukromy: true })], { id: 'sef', role: 'spravce' }).nove.length, 1);
+  const { jmenaSpravcu } = await import('../js/logika.js');
+  over('kdo vidí soukromý podnět: všichni správci jménem, vypnutý ne', [jmenaSpravcu([{ jmeno: 'Michal', role: 'spravce' }, { jmeno: 'Áda', role: 'zamestnanec' }]),
+    jmenaSpravcu([{ jmeno: 'Michal', role: 'spravce', aktivni: true }, { jmeno: 'Petr', role: 'spravce', aktivni: true }, { jmeno: 'Jan', role: 'spravce', aktivni: false }]), jmenaSpravcu()], ['Michal', 'Michal a Petr', 'správce']);
   over('neznámý stav podnětu nespadne', stavPodnetu('neco')[0], 'novy');
   const d = (id, osoba_id, castka, x = {}) => ({ id, osoba_id, druh: 'voucher500', kusu: 1, castka, platba: 'hotove', den: '2026-12-19', zapsano: `2026-12-19T1${id}:00:00Z`, vyuctovano: null, zruseno: null, ...x });
   const v = vyuctovaniLidi([d('1', 'a', 500), d('2', 'b', '1000.00'), d('3', 'a', 800, { platba: 'ucet', den: '2026-12-18' }), d('4', 'a', 500, { zruseno: 'x' }), d('5', 'b', 500, { vyuctovano: 'x' }), d('6', 'b', 500)]);

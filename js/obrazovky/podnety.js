@@ -1,9 +1,11 @@
 // Podněty ke zlepšení, nápady (Michal 19. 12.: „Udělej mi do appky sekci Podněty k zlepšení, nápady. Ať nám můžou psát
 // připomínky zaměstnanci“ a „ať je vidět, kdo s čím přišel, ať se mohou předhánět“). Píše i vidí každý z týmu (db/056),
 // nahoře je pořadí podle uskutečněných nápadů. Správce dá stav a může odpovědět; autor dostane odpověď do telefonu.
+// Soukromý podnět („možnost dát podnět tak, aby to nikdo neviděl, jen mě“) pošle databáze jen správci a autorovi. V appce
+// je zvlášť a sbalený, bez textu na úvodu, ať ho nikdo nepřečte přes rameno.
 import { h, ikona, nahrad, panel, potvrd, prazdne, toast, vyber } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
-import { STAVY_PODNETU, stavPodnetu, roztridPodnety, podnetyNaUvod, poradiNapadu, textNapadu } from '../logika.js';
+import { STAVY_PODNETU, jmenaSpravcu, stavPodnetu, roztridPodnety, podnetyNaUvod, poradiNapadu, textNapadu } from '../logika.js';
 import { kdyNahlaseno } from './hlaseni.js';
 
 const MAX_TEXT = 4000;
@@ -13,6 +15,13 @@ const stitek = (p) => {
   const [, text, barva] = stavPodnetu(p.stav);
   return h('span', { class: `stitek ${barva}` }, text);
 };
+const spravci = (ctx) => jmenaSpravcu(ctx.zaklad?.osoby);
+/** Komu podnět ukázat: celému týmu (předvybrané), nebo jen správci. */
+const volbaViditelnosti = (ctx, soukromy = false) => vyber([['tym', '👥 Celý tým'], ['soukrome', `🔒 Jen ${spravci(ctx)}`]],
+  { vybrane: [soukromy ? 'soukrome' : 'tym'], jednaJedina: true });
+const jeSoukrome = (volba) => volba.hodnoty()[0] === 'soukrome';
+const kdoUvidi = (ctx, soukromy) => (soukromy ? `Uvidíš to jen ty a ${spravci(ctx)}. Do pořadí nápadů se to nepočítá.`
+  : 'Uvidí to celý tým, i kdo s tím přišel.');
 
 function radekPodnetu(ctx, p, poZmene, { seStavem = true } = {}) {
   return h('li', null, h('button', { class: 'radek radek-tl podnet', type: 'button', onclick: () => otevriPodnet(ctx, p, poZmene) },
@@ -32,6 +41,7 @@ async function otevriPodnet(ctx, p, poZmene) {
   const stav = vyber(STAVY_PODNETU.map(([k, popis]) => [k, popis]), { vybrane: [p.stav], jednaJedina: true });
   const odpoved = h('textarea', { class: 'vstup', rows: 3, maxlength: 2000, 'aria-label': 'Odpověď', placeholder: 'Třeba: Dobrý nápad, zkusíme to od ledna.' });
   odpoved.value = p.odpoved || '';
+  const viditelnost = upravuje && !ctx.spravce ? volbaViditelnosti(ctx, p.soukromy) : null;
   // Nejdřív si podnět přečíst: panel jinak sám skočí do pole a vyjela by klávesnice.
   for (const pole of [text, odpoved]) { pole.disabled = true; setTimeout(() => { pole.disabled = false; }, 0); }
   const autor = jeMuj(ctx, p) ? null : ctx.jmeno(p.osoba_id);
@@ -41,6 +51,7 @@ async function otevriPodnet(ctx, p, poZmene) {
       if (!text.value.trim()) { toast('Napiš, co zlepšit.', 'chyba'); return; }
       zmeny.text = text.value.trim();
     }
+    if (viditelnost && jeSoukrome(viditelnost) !== Boolean(p.soukromy)) zmeny.soukromy = jeSoukrome(viditelnost);
     if (ctx.spravce) {
       if (stav.hodnoty()[0] !== p.stav) zmeny.stav = stav.hodnoty()[0];
       if ((odpoved.value.trim() || null) !== (p.odpoved || null)) zmeny.odpoved = odpoved.value.trim() || null;
@@ -53,10 +64,11 @@ async function otevriPodnet(ctx, p, poZmene) {
     } catch (e) { toast(e.message || 'Uložení se nepodařilo.', 'chyba'); }
   };
   const akce = await panel({
-    titulek: autor ? `💡 ${autor}` : '💡 Tvůj podnět',
-    podtitulek: kdyNahlaseno(p.vytvoreno),
+    titulek: `${p.soukromy ? '🔒' : '💡'} ${autor || 'Tvůj podnět'}`,
+    podtitulek: `${kdyNahlaseno(p.vytvoreno)}${!p.soukromy ? '' : autor ? ` · vidíš to jen ty a ${autor}` : ctx.spravce ? ' · vidíš to jen ty' : ` · vidíš to jen ty a ${spravci(ctx)}`}`,
     obsah: (zavrit) => h('div', null,
       upravuje ? h('div', { class: 'pole' }, text) : h('p', { class: 'podnet-cely' }, p.text),
+      viditelnost ? h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Kdo to uvidí'), viditelnost.uzel) : null,
       ctx.spravce ? [
         h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Co s tím'), stav.uzel),
         h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Odpověď (nepovinná)'), odpoved,
@@ -70,7 +82,7 @@ async function otevriPodnet(ctx, p, poZmene) {
         h('button', { class: 'tl velke', type: 'button', onclick: () => uloz(zavrit) }, 'Uložit')) : null),
   });
   if (akce === 'smazat') {
-    if (!await potvrd('Smazat podnět?', 'Zmizí úplně, všem z týmu.', { ano: 'Smazat', nebezpecne: true })) return;
+    if (!await potvrd('Smazat podnět?', p.soukromy ? 'Zmizí úplně.' : 'Zmizí úplně, všem z týmu.', { ano: 'Smazat', nebezpecne: true })) return;
     try { await ctx.data.smazPodnet(p.id); toast('Smazáno'); } catch (e) { toast(e.message || 'Smazání se nepodařilo.', 'chyba'); }
   }
   if (akce) poZmene();
@@ -79,19 +91,32 @@ async function otevriPodnet(ctx, p, poZmene) {
 function formular(ctx, poPridani) {
   const text = h('textarea', { class: 'vstup', rows: 4, maxlength: MAX_TEXT, 'aria-label': 'Podnět nebo nápad',
     placeholder: 'Co by šlo dělat líp, co chybí nebo co tě napadlo…' });
+  // Správce nemá před kým schovávat, volbu má jen tým. Po odeslání zůstane, jak byla: omylem veřejný je horší než omylem soukromý.
+  const viditelnost = ctx.spravce ? null : volbaViditelnosti(ctx);
+  const soukromy = () => Boolean(viditelnost) && jeSoukrome(viditelnost);
+  const napoveda = h('p', { class: 'napoveda', 'aria-live': 'polite' });
   const poslat = h('button', { class: 'tl velke plne', type: 'button', onclick: async () => {
     if (!text.value.trim()) { toast('Napiš, co zlepšit.', 'chyba'); text.focus(); return; }
     poslat.disabled = true;
+    const jen = soukromy();
     try {
-      const r = await ctx.data.ulozPodnet(text.value);
-      toast(r?.vFronte ? 'Uloženo v telefonu, odešle se, až bude signál.' : ctx.spravce ? 'Uloženo' : 'Díky! Podnět vidí Michal i celý tým.');
+      const r = await ctx.data.ulozPodnet(text.value, { soukromy: jen });
+      toast(r?.vFronte ? 'Uloženo v telefonu, odešle se, až bude signál.' : ctx.spravce ? 'Uloženo'
+        : jen ? `Díky! Uvidí to jen ${spravci(ctx)}.` : 'Díky! Podnět vidí Michal i celý tým.');
       text.value = '';
       await poPridani();
     } catch (e) { toast(e.message || 'Odeslání se nepodařilo.', 'chyba'); } finally { poslat.disabled = false; }
-  } }, 'Poslat');
+  } });
+  const prekresli = () => {
+    napoveda.textContent = kdoUvidi(ctx, soukromy());
+    poslat.textContent = !viditelnost ? 'Poslat' : soukromy() ? '🔒 Poslat soukromě' : 'Poslat týmu';
+  };
+  viditelnost?.uzel.addEventListener('change', prekresli);
+  prekresli();
   return h('section', { class: 'karta' },
     h('h2', null, '💡 Napiš podnět nebo nápad'),
-    h('div', { class: 'pole' }, text, h('p', { class: 'napoveda' }, 'Uvidí to celý tým, i kdo s tím přišel.')),
+    h('div', { class: 'pole' }, text),
+    h('div', { class: 'pole' }, viditelnost ? h('div', { class: 'label' }, 'Kdo to uvidí') : null, viditelnost?.uzel || null, napoveda),
     poslat);
 }
 
@@ -117,12 +142,25 @@ export async function obrazovkaPodnety(ctx) {
         h('span', { class: 'vedlejsi' }, `${textNapadu(c.napadu)}${c.hotovych ? ` · ${c.hotovych} ✅` : ''}`)))),
       h('p', { class: 'popis' }, 'Nejdřív rozhodují uskutečněné nápady (✅), pak všechny napsané.'));
   }
+  // Soukromé: správce vidí všechny, autor svoje. Sbalené, ať je nikdo nepřečte, když se appka ukazuje týmu.
+  let soukromeOtevrene = false;
+  function kartaSoukromych() {
+    const { nove, resime, vyrizene } = roztridPodnety(podnety.filter((p) => p.soukromy));
+    const rady = [...nove, ...resime, ...vyrizene];
+    if (!rady.length) return null;
+    const novych = ctx.spravce ? nove.length : 0;
+    return h('details', { class: 'karta podnety-vyrizene podnety-soukrome', open: soukromeOtevrene, ontoggle: (e) => { soukromeOtevrene = e.target.open; } },
+      h('summary', null, `🔒 ${ctx.spravce ? 'Jen pro tebe' : `Vidíš jen ty a ${spravci(ctx)}`} (${rady.length})`,
+        novych ? h('span', { class: 'stitek cerveny' }, `${novych} ${novych === 1 ? 'nový' : novych < 5 ? 'nové' : 'nových'}`) : null),
+      h('ul', { class: 'seznam' }, rady.map((p) => radekPodnetu(ctx, p, obnov))));
+  }
   function vykresli() {
-    const { nove, resime, vyrizene } = roztridPodnety(podnety);
+    const { nove, resime, vyrizene } = roztridPodnety(podnety.filter((p) => !p.soukromy));
     const hotove = vyrizene.filter((p) => p.stav === 'hotovo');
     const tedNe = vyrizene.filter((p) => p.stav !== 'hotovo');
     nahrad(seznam,
       podnety.length ? null : prazdne('📬', ctx.spravce ? 'Zatím nikdo nic nenapsal.' : 'Zatím nikdo nic nenapsal. Buď první!'),
+      kartaSoukromych(),
       kartaPoradi(),
       skupina('🆕 Nové', nove),
       skupina('🔧 Řešíme', resime),
@@ -156,9 +194,14 @@ export function kartaPodnetu(ctx, podnety) {
     h('h2', null, nove.length ? '💡 Nové podněty od týmu' : '💡 Odpověď na tvůj podnět', h('span', { class: 'pocet' }, String(rady.length))),
     h('ul', { class: 'seznam' }, rady.slice(0, 3).map((p) => h('li', null,
       h('a', { class: 'radek karta-odkaz', href: `#/podnety?podnet=${p.id}` },
-        h('div', { class: 'hlavni' },
+        // Soukromý na úvodu bez jména a bez textu: úvod vidí i ten, kdo stojí vedle.
+        h('div', { class: 'hlavni' }, p.soukromy ? [
+          h('div', { class: 'podnet-text' }, nove.length ? '🔒 Podnět jen pro tebe' : '🔒 Odpověď na soukromý podnět'),
+          h('div', { class: 'vedlejsi' }, nove.length ? 'Ťukni a přečti si ho.' : 'Ťukni a přečti si ji.'),
+        ] : [
           h('div', { class: 'podnet-text' }, nove.length ? p.text : p.odpoved || `${stavPodnetu(p.stav)[1]}: ${p.text}`),
-          h('div', { class: 'vedlejsi' }, nove.length ? kdoKdy(ctx, p) : `${ctx.jmeno(p.vyridil)} · ${kdyNahlaseno(p.vyrizeno)}`)),
+          h('div', { class: 'vedlejsi' }, nove.length ? kdoKdy(ctx, p) : `${ctx.jmeno(p.vyridil)} · ${kdyNahlaseno(p.vyrizeno)}`),
+        ]),
         ikona('sipka', 20))))),
     rady.length > 3 ? h('a', { class: 'tl svetle plne', href: '#/podnety', style: { marginTop: '10px' } }, `Všechny (${rady.length})`) : null);
 }

@@ -452,7 +452,7 @@ function supabaseData({ url, klic }) {
     prodejeZbyva: (v, fr) => v.map((x) => ({ ...x, prodano: x.prodano + zFronty(fr, 'ulozProdej').filter((p) => p.args.druh === x.druh)
       .reduce((a, p) => a + (p.args.kusu || 1), 0) })),
     // Podněty (db/056): napsané bez signálu jsou hned vidět, stejně změna stavu a „odpověď viděl“
-    podnety: (v, fr) => podleId(v, fr, 'ulozPodnet', 'smazPodnet', (p) => ({ osoba_id: ja(), stav: 'novy', odpoved: null, vyridil: null,
+    podnety: (v, fr) => podleId(v, fr, 'ulozPodnet', 'smazPodnet', (p) => ({ osoba_id: ja(), soukromy: false, stav: 'novy', odpoved: null, vyridil: null,
       vyrizeno: null, videl_autor: null, vytvoreno: p.cas, upraveno: p.cas }))
       .map((x) => {
         const zmeny = zFronty(fr, 'zmenPodnet').filter((p) => p.args.id === x.id).map((p) => p.args.zmeny);
@@ -510,12 +510,67 @@ function supabaseData({ url, klic }) {
     return f ? f(v, fronta, par) : v;
   }
 
+  // Otevření appky na slabém signálu (Michal 19. 12.: „trvalo to fakt hodně dlouho a na několikrát“): když databáze
+  // neodpoví do 4 s a v telefonu je uložená kopie, první obrazovka se ukáže z kopie s pruhem „Bez signálu“. U dalších
+  // čtení se pak čeká už jen krátce, ať se čekání nesčítá. Až opožděné odpovědi dorazí, uloží se a appka si obrazovku
+  // načte znovu sama (priDohnani). Platí jen do první obrazovky: potom se na databázi čeká jako vždy, aby se po zápisu
+  // (příchod, úkon…) neukázal starý stav.
+  const VYPRSELO = Symbol('databáze neodpověděla včas');
+  let pomaluDo = 0;
+  let startuje = true;
+  let opozdene = 0;         // kolik odpovědí ještě jde, i když je obrazovka už z kopie
+  let dorazilo = false;     // aspoň jedna z nich dorazila
+  let dohnat = null;
+  const zkusDohnat = () => {
+    if (startuje || opozdene || !dorazilo) return;
+    dorazilo = false;
+    dohnat?.();
+  };
+  d.priDohnani = (f) => { dohnat = f; };
+  d.nastartovano = () => { if (startuje) { startuje = false; zkusDohnat(); } };
+  function pozdeji(slib) {
+    opozdene += 1;
+    slib.then(() => { dorazilo = true; }, () => {}).finally(() => { opozdene -= 1; zkusDohnat(); });
+  }
+  async function doLimitu(slib) {
+    if (!startuje) return slib;
+    let casovac;
+    const limit = new Promise((ok) => { casovac = setTimeout(ok, Date.now() < pomaluDo ? 700 : 4000, VYPRSELO); });
+    try {
+      const v = await Promise.race([slib, limit]);
+      if (v === VYPRSELO) { pomaluDo = Date.now() + 30e3; slib.catch(() => {}); } else pomaluDo = 0;
+      return v;
+    } finally {
+      clearTimeout(casovac);
+    }
+  }
+
+  // Doplňkové čtení, které se do telefonu neukládá: když síť neodpoví včas, chová se jako bez signálu (nezdrží obrazovku).
+  async function bezKopie(fn) {
+    const slib = fn();
+    const v = await doLimitu(slib);
+    if (v === VYPRSELO) { pozdeji(slib); throw new ChybaSite(); }
+    return v;
+  }
+
   // Čtení: ze sítě, bez signálu z uložené kopie (případně náhrady); čekající zápisy se promítnou vždy.
+  let citac = 0;
+  const ulozeno = new Map();   // klíč → kolikáté čtení je v telefonu uložené (pozdě došlá stará odpověď novější nepřepíše)
   async function cti(klic, fn) {
     let v;
+    const kolikate = ++citac;
+    const zeSite = (async () => {
+      const x = await fn();
+      if (kolikate > (ulozeno.get(klic) || 0)) { ulozeno.set(klic, kolikate); ulozKopii(klic, x); }
+      return x;
+    })();
     try {
-      v = await fn();
-      ulozKopii(klic, v);
+      v = await doLimitu(zeSite);
+      if (v === VYPRSELO) {
+        const kopie = nacti(`mycka.cache.${klic}`) ?? nahrada(klic);
+        if (kopie != null) { pozdeji(zeSite); d.offline = true; oznam(); return prekryj(klic, kopie); }
+        v = await zeSite;   // v telefonu nic uloženého není: počkat na databázi
+      }
       d.offline = false;
     } catch (e) {
       if (!(e instanceof ChybaSite)) throw e;
@@ -671,6 +726,15 @@ function supabaseData({ url, klic }) {
   d.obnovit = async () => {
     const r = sb.relace();
     if (!r) { d.ja = null; d.cekani = null; return null; }
+    const zeSite = obnovitZeSite(r);
+    if (!d.ja) return zeSite;   // telefon ještě nikoho nezná: počkat na databázi
+    const ja = await doLimitu(zeSite);
+    if (ja !== VYPRSELO) return ja;
+    pozdeji(zeSite);
+    d.offline = true;
+    return d.ja;
+  };
+  const obnovitZeSite = async (r) => {
     try {
       const [ja] = await sb.select('osoba', `select=id,jmeno,email,role,aktivni,heslo_zmeneno,opravneni,oblasti,platnost_do,upozorneni,ai_chat&id=eq.${r.user.id}`);
       d.zprava = null;
@@ -946,9 +1010,10 @@ function supabaseData({ url, klic }) {
   // Připomínky při odchodu (Michal 10. 12.): tyhle už mi po ťuknutí ODCHOD vyskočily (db/040).
   d.zapisnikOdchodVideno = (idy) => zapis('zapisnikOdchodVideno', { idy: [...new Set(idy || [])] });
 
-  // ---------- Podněty ke zlepšení a nápady (Michal 19. 12., db/056): píše i vidí každý z týmu, i kdo s čím přišel ----------
+  // ---------- Podněty ke zlepšení a nápady (Michal 19. 12., db/056): píše i vidí každý z týmu, i kdo s čím přišel;
+  // soukromý (soukromy) pošle databáze jen správci a autorovi ----------
   d.podnety = () => cti(`podnety.${ja() || 'nikdo'}`, () => sb.select('podnet', 'select=*&order=vytvoreno.desc&limit=500'));
-  d.ulozPodnet = (text) => zapis('ulozPodnet', { id: uuid(), text: String(text).trim() });
+  d.ulozPodnet = (text, { soukromy = false } = {}) => zapis('ulozPodnet', { id: uuid(), text: String(text).trim(), soukromy: Boolean(soukromy) });
   // zmeny: autor { text } (jen u nového), správce { stav, odpoved }
   d.zmenPodnet = (id, zmeny) => zapis('zmenPodnet', { id, zmeny });
   d.smazPodnet = (id) => zapis('smazPodnet', { id });
@@ -1226,9 +1291,9 @@ function supabaseData({ url, klic }) {
     }
   };
   // Chyby, které na panelu teď svítí (vidí celý tým – úvodní obrazovka)
-  d.panelChyby = () => sb.select('panel_chyba', 'select=id,nazev,text,fotka,zjisteno,naposledy,oznameno&vyreseno=is.null&order=zjisteno.desc&limit=10');
+  d.panelChyby = () => bezKopie(() => sb.select('panel_chyba', 'select=id,nazev,text,fotka,zjisteno,naposledy,oznameno&vyreseno=is.null&order=zjisteno.desc&limit=10'));
   // Hlídač (db/032, Michal 5. 12.: „když jakékoliv oznámení nevyjde, nebo … automatická akce, ať vyskočí notifikace jen mně“)
-  d.hlidac = ({ dni = 7 } = {}) => sb.select('hlidac', `select=*&vytvoreno=gte.${new Date(Date.now() - dni * 864e5).toISOString()}&order=vytvoreno.desc&limit=30`);
+  d.hlidac = ({ dni = 7 } = {}) => bezKopie(() => sb.select('hlidac', `select=*&vytvoreno=gte.${new Date(Date.now() - dni * 864e5).toISOString()}&order=vytvoreno.desc&limit=30`));
   d.hlidacVideno = (id = null) => sb.rpc('hlidac_videno', { p_id: id });
   // Zkouška upozornění: 'mne' = hlídač jen správci, 'vsem' = upozornění na chybu panelu všem (telefony i e-maily)
   d.vyzkousetUpozorneni = (komu) => sb.rpc('vyzkouset_upozorneni', { p_komu: komu });
@@ -1464,7 +1529,7 @@ function ukazkoveProdeje(osoby) {
     radek('pro-4', zam[0].id, 120, { druh: 'qr', castka: 500, komu: 'Petr Ukázka', vyuctovano: iso(72 * 3600e3), vyuctoval: spravce }),
   ] : [];
 }
-// Ukázkové podněty: nový od zaměstnance, vyřízený s odpovědí a dva od kolegy.
+// Ukázkové podněty: nový od zaměstnance, vyřízený s odpovědí, soukromý (vidí ho jen on a správce) a dva od kolegy.
 function ukazkovePodnety(osoby) {
   const spravce = osoby.find((o) => o.role === 'spravce')?.id;
   const [zam, kolega] = osoby.filter((o) => o.role === 'zamestnanec').map((o) => o.id);
@@ -1475,6 +1540,8 @@ function ukazkovePodnety(osoby) {
       odpoved: null, vyridil: null, vyrizeno: null, videl_autor: null, vytvoreno: iso(5 * 3600e3), upraveno: iso(5 * 3600e3) },
     { id: 'pod-2', osoba_id: zam, text: 'Háček na hadici do technické místnosti', stav: 'hotovo', odpoved: 'Dobrý nápad, visí vedle kompresoru.',
       vyridil: spravce, vyrizeno: iso(20 * 3600e3), videl_autor: null, vytvoreno: iso(70 * 3600e3), upraveno: iso(70 * 3600e3) },
+    { id: 'pod-5', osoba_id: zam, text: 'Šly by mi v lednu posunout směny? Radši bych to řešil jen s tebou.', soukromy: true, stav: 'novy',
+      odpoved: null, vyridil: null, vyrizeno: null, videl_autor: null, vytvoreno: iso(3 * 3600e3), upraveno: iso(3 * 3600e3) },
     { id: 'pod-3', osoba_id: kolega, text: 'Cedule s návodem i k měničce', stav: 'resime', odpoved: null, vyridil: spravce, vyrizeno: iso(30 * 3600e3),
       videl_autor: iso(28 * 3600e3), vytvoreno: iso(50 * 3600e3), upraveno: iso(50 * 3600e3) },
     { id: 'pod-4', osoba_id: kolega, text: 'Zásoba žárovek do boxů', stav: 'ted_ne', odpoved: 'Teď stačí to, co je ve skladu.', vyridil: spravce, vyrizeno: iso(90 * 3600e3),
@@ -2431,14 +2498,14 @@ function ukazkaData(config) {
 
   // ---------- Podněty (stejná pravidla jako v databázi, db/056) ----------
   st.podnety ??= ukazkovePodnety(st.osoby);
-  const smimPodnet = (p) => d.ja?.role === 'spravce' || p.osoba_id === kdo();   // měnit a mazat; číst smí celý tým
+  const smimPodnet = (p) => d.ja?.role === 'spravce' || p.osoba_id === kdo();   // měnit a mazat; číst smí celý tým, soukromé ne
   d.podnety = async () => (['spravce', 'zamestnanec', 'brigada'].includes(d.ja?.role) ? st.podnety : [])
-    .map((p) => structuredClone(p)).sort((a, b) => (a.vytvoreno < b.vytvoreno ? 1 : -1));
-  d.ulozPodnet = async (text) => {
+    .filter((p) => !p.soukromy || smimPodnet(p)).map((p) => structuredClone(p)).sort((a, b) => (a.vytvoreno < b.vytvoreno ? 1 : -1));
+  d.ulozPodnet = async (text, { soukromy = false } = {}) => {
     pracuje();
     const t = String(text || '').trim();
     if (!t || t.length > 4000) chyba('Napiš text (nejvýš 4000 znaků).');
-    const novy = { id: uuid(), osoba_id: kdo(), text: t, stav: 'novy', odpoved: null, vyridil: null, vyrizeno: null, videl_autor: null,
+    const novy = { id: uuid(), osoba_id: kdo(), text: t, soukromy: Boolean(soukromy), stav: 'novy', odpoved: null, vyridil: null, vyrizeno: null, videl_autor: null,
       vytvoreno: ted(), upraveno: ted() };
     st.podnety.push(novy);
     ulozit();
@@ -2448,10 +2515,12 @@ function ukazkaData(config) {
     pracuje();
     const p = st.podnety.find((x) => x.id === id && smimPodnet(x));
     if (!p) chyba('Tenhle podnět už tu není.');
-    if (zmeny.text != null && zmeny.text.trim() !== p.text) {
+    const text = zmeny.text != null ? zmeny.text.trim() : p.text;
+    const soukromy = zmeny.soukromy ?? Boolean(p.soukromy);
+    if (text !== p.text || soukromy !== Boolean(p.soukromy)) {
       if (p.osoba_id !== kdo()) chyba('Upravit podnět může jen ten, kdo ho napsal.');
       if (p.stav !== 'novy' || p.odpoved) chyba('Podnět už se řeší, upravit nejde. Napiš nový.');
-      Object.assign(p, { text: zmeny.text.trim(), upraveno: ted() });
+      Object.assign(p, { text, soukromy, upraveno: ted() });
     }
     const stav = zmeny.stav ?? p.stav;
     const odpoved = 'odpoved' in zmeny ? String(zmeny.odpoved || '').trim() || null : p.odpoved;

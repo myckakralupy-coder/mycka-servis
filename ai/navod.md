@@ -63,7 +63,7 @@ Všechno aktuální (kdo je v práci, co je rozbité, čísla) vrátí nástroje
 | **Tržby** | měsíční uzávěrky, náklady (jen správce) | `trzby` (jen čtení) |
 | **Více → Zápisník** | poznámky a úkoly s připomínkou do telefonu | `zapisnik`, `zapisnik_pridat` |
 | **Více → Prodej QR a voucherů** | kdo prodal voucher nebo dobil QR a jestli je to vyúčtované | (jen v appce) |
-| **Více → Podněty ke zlepšení, nápady** | co by šlo dělat líp: píše i vidí celý tým, i kdo s čím přišel | (jen v appce) |
+| **Více → Podněty ke zlepšení, nápady** | co by šlo dělat líp: píše i vidí celý tým, i kdo s čím přišel; jde poslat i soukromě jen správci | (jen v appce) |
 | **Více → Nákup a sklad** | nákupní seznam, náhradní díly | `nakupy`, `pridat_nakup`, `sklad` |
 | **Více → Kontakty** | servis, dodavatelé, havárie | `kontakty` |
 | **Více → Návody** | postupy s fotkami | `navody` |
@@ -97,7 +97,7 @@ vlevo, kde jsou i části z Více. Lupa nahoře = hledání v celé appce (`#/hl
 | Zápisník (poznámky, úkoly, připomínky) | **Více → 📝 Zápisník** (`#/zapisnik`): nadpis a podrobnosti, úkol nebo poznámka, připomenout v čas nebo **📍 při příchodu do práce**, kdo to uvidí (jen já / vybraní / všichni) |
 | Prodal jsem voucher nebo dobil QR | **Dnes** → **🎟️ Zapsat prodej** nebo **Více → 🎟️ Prodej QR a voucherů** (`#/prodej`): ťuknout na voucher 500, 1 000 nebo Dobití QR, kolik, jak zaplatil → **Zapsat prodej**. Zapisuje se každý prodej, i placený na účet. Omyl: ťuknout na prodej → **Zrušit zápis** |
 | Vyúčtování prodejů | každý vidí, kolik má u sebe a co už je vyúčtované; správce: **Prodej QR a voucherů** → u člověka **Vyúčtovat** → **Převzal jsem…**, vidí i kolik voucherů má zbývat |
-| Podnět nebo nápad na zlepšení | **Dnes** → **💡 Mám nápad** nebo **Více → 💡 Podněty ke zlepšení, nápady** (`#/podnety`) → **Poslat**. Vidí ho celý tým i se jménem, nahoře je pořadí 🏆 podle uskutečněných nápadů; správce odpoví tamtéž |
+| Podnět nebo nápad na zlepšení | **Dnes** → **💡 Mám nápad** nebo **Více → 💡 Podněty ke zlepšení, nápady** (`#/podnety`) → kdo to uvidí (**👥 Celý tým** nebo **🔒 Jen Michal**) → **Poslat**. Nápady pro tým jsou vidět i se jménem, nahoře je pořadí 🏆 podle uskutečněných; soukromý vidí jen autor a správce a do pořadí se nepočítá; správce odpoví tamtéž |
 | Nákup a sklad | **Více → 🛒 Nákup a sklad** (`#/sklad`): **+ Přidat, co chybí**; díly na skladě (`#/sklad/dily`): **+ Nový díl**, **+ Přibylo** |
 | Kalendář (směny, akce, servis) | **Více → 📅 Kalendář** (`#/kalendar`): **+ Přidat do kalendáře**, **🔧 Naplánovat servis** |
 | Návody s fotkami | **Více → 📖 Návody** (`#/navody`) |

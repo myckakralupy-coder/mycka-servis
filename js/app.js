@@ -207,7 +207,8 @@ function offlinePruh() {
 }
 
 let vykreslovani = 0;
-async function vykresli() {
+/** vynechat: funkce, která těsně před výměnou obrazovky řekne, že se vyměnit nemá (člověk na ní něco rozdělal). */
+async function vykresli(vynechat = null) {
   const moje = ++vykreslovani;
   ctx.dnes = dnesISO();
   if (!data.ja) {
@@ -245,13 +246,14 @@ async function vykresli() {
   try {
     if (!ctx.zaklad) await nactiZaklad();
     const obsah = await trasa[1](ctx, shoda[1]);
-    if (moje !== vykreslovani) return;
+    if (moje !== vykreslovani || vynechat?.()) return;
     const chat = tlacitkoChatu(ctx, c);   // 💬 chat s AI z každé stránky (kdo ho má zapnutý)
     koren.classList.toggle('s-chatem', !!chat);
     koren.replaceChildren(offlinePruh() || '', pruhNahledu() || '', obsah, navigace(), chat || '');
+    data.nastartovano?.();   // zkrácené čekání na databázi platí jen při otevírání appky
     zkontrolujHlaseni(ctx);
   } catch (e) {
-    if (moje !== vykreslovani) return;
+    if (moje !== vykreslovani || vynechat) return;   // obnova na pozadí se nepovedla: nechat, co je vidět
     koren.replaceChildren(h('div', { class: 'obrazovka' },
       h('div', { class: 'pruh chyba' }, e instanceof ChybaSite ? 'Není signál a v telefonu zatím nic uloženého není.' : e.message),
       h('button', { class: 'tl plne', onclick: () => vykresli() }, 'Zkusit znovu')), navigace());
@@ -298,12 +300,22 @@ setInterval(() => { if (document.visibilityState === 'visible' && data.ja) zkont
 // Zápisník „📍 Při příchodu do práce“ (Michal 7. 12.): po ťuknutí PŘÍCHOD vyskočí, co si kdo nechal připomenout.
 window.addEventListener('mycka:dochazka', (e) => { if (e.detail?.akce === 'prichod') pripominkyPoPrichodu(ctx); });
 
+// Appka se otevřela z uložených dat, protože databáze neodpověděla včas. Jakmile odpoví, obrazovka se načte znovu sama.
+// Když na ní člověk zrovna něco vyplňuje nebo už je jinde, nechá se být.
+data.priDohnani?.(async () => {
+  const odkud = location.hash;
+  const rozdelano = () => location.hash !== odkud || Boolean(document.querySelector('.zaclona'))
+    || [...koren.querySelectorAll('input, textarea, select')].some((p) => p === document.activeElement || (p.matches('textarea, input') && p.value !== p.defaultValue));
+  try { ctx.zaklad = await data.zaklad(); } catch { return; }
+  if (data.ja && !rozdelano()) vykresli(rozdelano);
+});
+
 (async () => {
   koren.replaceChildren(h('div', { class: 'nacitani' }, 'Načítám…'));
   await data.obnovit();
-  vykresli();
+  // Stahování do telefonu až po první obrazovce, ať jí na slabém signálu nebere místo.
+  vykresli().finally(() => setTimeout(pripravOffline, 4000));
   data.fronta.odesli();
-  setTimeout(pripravOffline, 4000);
 })();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

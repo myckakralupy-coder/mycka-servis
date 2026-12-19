@@ -3359,6 +3359,37 @@ ok++;
   over((await jako(A, 'select public.podnet_videno() n')).rows?.[0]?.n === 1 && (await jako(A, 'select public.podnet_videno() n')).rows[0].n === 0 && await kolik() === pred + 1, 'autor odpověď viděl (jednou, bez oznámení)');
   over((await jako(S, 'delete from public.podnet where id = $1', [P1])).pocet === 1, 'správce smaže');
   over((await jako(A, "insert into public.podnet (osoba_id, text) values ($1, '  ')", [A])).chyba, 'prázdný podnět nejde');
+
+  // Jen pro Michala (Michal 19. 12.: „aby to nikdo neviděl, jen mě“)
+  const P4 = 'aaaaaaaa-0000-4000-8000-000000005604';
+  const soukromy = (kdo, id, text) => jako(kdo, 'insert into public.podnet (id, text, soukromy) values ($1, $2, true) returning *', [id, text]);
+  r = await soukromy(A, P4, 'Béďa chodí pozdě');
+  over(r.rows?.[0]?.soukromy === true && r.rows[0].osoba_id === A, 'soukromý podnět: autor napíše a hned ho vidí', JSON.stringify(r));
+  z = await zprava();
+  over(z.id === P4 && z.osoby.join() === S && z.nazev === 'Podnět jen pro tebe' && !JSON.stringify(z).includes('Béďa') && !JSON.stringify(z).includes(jmenoAutora),
+    'soukromý podnět: oznámení jen správci, bez jména a bez textu', JSON.stringify(z));
+  over((await vidi(A)).includes(P4) && (await vidi(S)).includes(P4) && !(await vidi(B)).includes(P4) && !(await vidi(BR)).includes(P4) && !(await vidi(N)).includes(P4) && !(await vidi(X)).includes(P4),
+    'soukromý podnět vidí jen autor a správce');
+  over((await jako(B, 'select count(*)::int n from public.podnet where soukromy')).rows[0].n === 0, 'kolega nepozná ani to, že nějaký soukromý je');
+  over((await jako(B, "update public.podnet set soukromy = false where id = $1 returning id", [P4])).pocet === 0 && (await jako(B, 'delete from public.podnet where id = $1', [P4])).pocet === 0, 'kolega ho neodkryje ani nesmaže');
+  r = await jako(B, "insert into public.podnet (id, text) values ($1, 'zkouška') on conflict (id) do update set soukromy = false returning *", [P4]);
+  over(r.chyba && !JSON.stringify(r).includes('Béďa'), 'kolega ho neodkryje ani přepsáním se stejným id', JSON.stringify(r));
+  over((await jako(S, 'update public.podnet set soukromy = false where id = $1', [P4])).chyba?.includes('kdo ho napsal'), 'odkrýt ho týmu nemůže ani správce');
+  over((await jako(A, 'update public.podnet set soukromy = null where id = $1 returning soukromy', [P4])).rows?.[0]?.soukromy === true, 'prázdná hodnota ho neodkryje');
+  over((await jako(A, 'update public.podnet set soukromy = false where id = $1 returning soukromy', [P4])).rows?.[0]?.soukromy === false && (await vidi(B)).includes(P4), 'autor ho může ukázat týmu, dokud je nový');
+  over((await jako(A, 'update public.podnet set soukromy = true where id = $1 returning soukromy', [P4])).rows?.[0]?.soukromy === true && !(await vidi(B)).includes(P4), 'a zase schovat');
+  r = await jako(S, "update public.podnet set stav = 'resime', odpoved = 'Promluvím s Béďou.' where id = $1 returning *", [P4]);
+  z = await zprava();
+  over(r.rows?.[0]?.soukromy === true && z.osoby.join() === A && z.nazev === 'Odpověď na tvůj podnět' && !JSON.stringify(z).includes('Béď'), 'odpověď na soukromý: do telefonu jen autorovi a bez textu', JSON.stringify(z));
+  over(!(await vidi(B)).includes(P4) && (await vidi(A)).includes(P4), 'po odpovědi ho kolega pořád nevidí');
+  over((await jako(A, 'update public.podnet set soukromy = false where id = $1', [P4])).chyba?.includes('už se řeší'), 'řešený soukromý podnět už týmu neukáže nikdo');
+  over((await jako(A, "insert into public.podnet (text) values ('Pro všechny') returning soukromy")).rows?.[0]?.soukromy === false, 'bez volby ho vidí tým jako dřív');
+  // Skript pustěný znovu nesmí soukromé podněty odkrýt.
+  await db.exec(sql('db/056_podnety.sql'));
+  over(!(await vidi(B)).includes(P4) && (await vidi(S)).includes(P4), 'znovu puštěný skript soukromé neodkryje');
+  // Obnova zálohy z doby před touhle volbou (sloupec chybí) projde.
+  await db.query("insert into public.podnet (id, osoba_id, text, soukromy) values ('aaaaaaaa-0000-4000-8000-000000005605', $1, 'Ze zálohy', null)", [A]);
+  over((await db.query("select soukromy from public.podnet where id = 'aaaaaaaa-0000-4000-8000-000000005605'")).rows[0].soukromy === false, 'obnova zálohy bez volby projde');
 }
 
 // ---------- Prodej QR a voucherů s vyúčtováním (db/057) ----------

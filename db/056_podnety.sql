@@ -2,6 +2,9 @@
 -- psát připomínky zaměstnanci“).
 -- • Napsat podnět smí každý, kdo v myčce pracuje (správce, zaměstnanci, brigádníci; nahlížející ne).
 -- • Vidí ho celý tým i se jménem (Michal 19. 12.: „ať je vidět, kdo s čím přišel, ať se mohou předhánět“); nahlížející ne.
+-- • Soukromý podnět (Michal 19. 12.: „možnost dát podnět tak, aby to nikdo neviděl, jen mě“) vidí jen správce a autor.
+--   Viditelnost volí a mění jen autor, dokud je podnět nový. Oznámení o soukromém neukáže jméno ani text, protože
+--   na zamčeném telefonu je přečte každý, kdo stojí vedle.
 -- • Správce mu dá stav (nový → řešíme → hotovo / teď ne) a může odpovědět. Autor ho upraví nebo smaže, dokud je nový.
 -- • Do telefonu: nový podnět přijde správcům, odpověď nebo nový stav autorovi. Server webu umí poslat zprávu vybraným
 --   lidem jako připomínku ze zápisníku (zapisnik_pripominka, db/020), proto jde touhle cestou. Klepnutí otevře v appce
@@ -24,8 +27,10 @@ create table if not exists public.podnet (
   constraint podnet_odpoved check (odpoved is null or char_length(odpoved) <= 2000)
 );
 create index if not exists podnet_osoba on public.podnet (osoba_id);
+alter table public.podnet add column if not exists soukromy boolean not null default false;   -- vidí jen správce a autor
 
--- Hlídání zápisů: podpis a časy doplní databáze. Text mění jen autor a jen u nového podnětu, stav a odpověď jen správce.
+-- Hlídání zápisů: podpis a časy doplní databáze. Text a viditelnost mění jen autor a jen u nového podnětu, stav a odpověď
+-- jen správce.
 create or replace function public.podnet_hlidej() returns trigger
 language plpgsql set search_path = '' as $$
 declare
@@ -33,6 +38,7 @@ declare
 begin
   new.text := btrim(new.text);
   new.odpoved := nullif(btrim(coalesce(new.odpoved, '')), '');
+  new.soukromy := coalesce(new.soukromy, case when tg_op = 'UPDATE' then old.soukromy end, false);
   if ja is null then return new; end if;   -- správa databáze, ne appka
   if tg_op = 'INSERT' then
     new.osoba_id := ja;
@@ -51,7 +57,7 @@ begin
   new.vyridil := old.vyridil;
   new.vyrizeno := old.vyrizeno;
   new.upraveno := old.upraveno;
-  if new.text is distinct from old.text then
+  if new.text is distinct from old.text or new.soukromy is distinct from old.soukromy then
     if old.osoba_id <> ja then raise exception 'Upravit podnět může jen ten, kdo ho napsal.'; end if;
     if old.stav <> 'novy' or old.odpoved is not null then raise exception 'Podnět už se řeší, upravit nejde. Napiš nový.'; end if;
     new.upraveno := now();
@@ -72,7 +78,8 @@ create trigger podnet_hlidej before insert or update on public.podnet
 
 alter table public.podnet enable row level security;
 drop policy if exists podnet_cte on public.podnet;
-create policy podnet_cte on public.podnet for select to authenticated using (public.je_pracuje());
+create policy podnet_cte on public.podnet for select to authenticated
+  using (public.je_spravce() or (public.je_pracuje() and (not soukromy or osoba_id = auth.uid())));
 drop policy if exists podnet_pise on public.podnet;
 create policy podnet_pise on public.podnet for insert to authenticated
   with check (public.je_pracuje() and osoba_id = auth.uid());
@@ -113,14 +120,15 @@ begin
   if tg_op = 'INSERT' then
     select coalesce(array_agg(o.id), '{}') into osoby from public.osoba o
      where o.role = 'spravce' and o.aktivni and o.id <> new.osoba_id;
-    nadpis := 'Nový podnět: ' || coalesce((select o.jmeno from public.osoba o where o.id = new.osoba_id), '?');
-    zprava := new.text;
+    nadpis := case when new.soukromy then 'Podnět jen pro tebe'
+      else 'Nový podnět: ' || coalesce((select o.jmeno from public.osoba o where o.id = new.osoba_id), '?') end;
+    zprava := case when new.soukromy then 'Kdo a co píše, uvidíš v appce.' else new.text end;
   else
     if new.vyrizeno is not distinct from old.vyrizeno or new.vyridil = new.osoba_id then return null; end if;
     select coalesce(array_agg(o.id), '{}') into osoby from public.osoba o where o.id = new.osoba_id and public.osoba_pracuje(o);
     nadpis := case when new.odpoved is distinct from old.odpoved and new.odpoved is not null then 'Odpověď na tvůj podnět'
       else 'Tvůj podnět: ' || case new.stav when 'resime' then 'řešíme' when 'hotovo' then 'hotovo' when 'ted_ne' then 'teď ne' else 'nový' end end;
-    zprava := coalesce(new.odpoved, new.text);
+    zprava := case when new.soukromy then 'Přečteš si ji v appce.' else coalesce(new.odpoved, new.text) end;
   end if;
   if cardinality(osoby) = 0 then return null; end if;
   begin

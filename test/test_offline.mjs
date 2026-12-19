@@ -14,6 +14,8 @@ localStorage.setItem('mycka.relace', JSON.stringify({ access_token: 't', refresh
 
 // Falešný server: tabulky v paměti, filtry se ignorují (testy hlídají práci s kopiemi, ne PostgREST).
 let signal = true;
+let zaseknuto = false;   // signál ukazuje, ale nic neprojde
+let zpozdeni = 0;        // za kolik ms server odpoví (obsah je z chvíle dotazu)
 const tabulky = {
   osoba: [{ id: JA, jmeno: 'Já', email: 'ja@test', role: 'zamestnanec', aktivni: true, heslo_zmeneno: true, opravneni: 'zelena', upozorneni: ['firma', 'klub'] }],
   smena: [{ id: 's1', osoba_id: JA, den: '2026-11-30', zacatek: '08:00:00', konec: '16:00:00' },
@@ -28,8 +30,10 @@ const tabulky = {
 const prijato = [];
 globalThis.fetch = async (adresa, moznosti = {}) => {
   if (!signal) throw new TypeError('Failed to fetch');
+  if (zaseknuto) return new Promise(() => {});
   const u = new URL(adresa);
   const metoda = moznosti.method || 'GET';
+  const za = zpozdeni;
   prijato.push(`${metoda} ${u.pathname}`);
   const odpoved = (telo, status = 200) => new Response(JSON.stringify(telo), { status, headers: { 'Content-Type': 'application/json' } });
   if (u.pathname.startsWith('/storage/v1/object/fotky/')) return odpoved({ Key: u.pathname });
@@ -40,6 +44,7 @@ globalThis.fetch = async (adresa, moznosti = {}) => {
     // výčet sloupců (select=id,jmeno) se dodrží, ať test pozná zapomenutý sloupec; jiné tvary vrátí celé řádky
     const sel = u.searchParams.get('select');
     const radky = structuredClone(tabulky[m[1]] || []);
+    if (za) await new Promise((hotovo) => setTimeout(hotovo, za));
     return odpoved(sel && /^[\w,]+$/.test(sel) ? radky.map((r) => Object.fromEntries(sel.split(',').filter((k) => k in r).map((k) => [k, r[k]]))) : radky);
   }
   if (metoda === 'POST') {
@@ -420,6 +425,92 @@ signal = true;
   await d3.fronta.odesli();
   over('po signálu: všechno odejde ve stejném pořadí', prijato.slice(-4), ['POST /rest/v1/podnet', 'POST /rest/v1/rpc/podnet_videno', 'POST /rest/v1/prodej', 'POST /rest/v1/rpc/prodej_zrus']);
   over('prodej nese člověka a den prodeje', tabulky.prodej.filter((x) => x.druh === 'voucher1000').map((x) => [x.osoba_id, x.den, x.kusu, x.platba]), [[JA, '2026-12-19', 2, 'hotove']]);
+}
+
+// Soukromý podnět bez signálu (Michal 19. 12.: „aby to nikdo neviděl, jen mě“): volba se nesmí cestou ztratit.
+{
+  signal = true;
+  tabulky.podnet = [];
+  const d4 = vytvorData({ supabaseUrl: 'https://test.supabase.co', supabaseKlic: 'anon' });
+  await d4.obnovit();
+  await d4.podnety();
+  signal = false;
+  await d4.ulozPodnet('Jen pro Michala', { soukromy: true });
+  await d4.ulozPodnet('Pro všechny');
+  over('soukromý podnět čeká v telefonu jako soukromý', (await d4.podnety()).map((x) => [x.text, x.soukromy]).sort(), [['Jen pro Michala', true], ['Pro všechny', false]]);
+  signal = true;
+  await d4.fronta.odesli();
+  over('po signálu odejde jako soukromý, ostatní jako veřejný', tabulky.podnet.map((x) => [x.text, x.soukromy]).sort(), [['Jen pro Michala', true], ['Pro všechny', false]]);
+}
+
+// Signál ukazuje, ale nic neprojde (Michal 19. 12.): appka po chvíli ukáže uloženou kopii a nečeká donekonečna.
+{
+  signal = true;
+  const prihlas = () => localStorage.setItem('mycka.relace', JSON.stringify({ access_token: 't', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 36000, user: { id: JA, email: 'ja@test' } }));
+  const otevri = () => vytvorData({ supabaseUrl: 'https://test.supabase.co', supabaseKlic: 'anon' });   // nové otevření appky
+  prihlas();
+  const d1 = otevri();
+  await d1.obnovit(); await d1.ukoly();
+  const d2 = otevri();
+  let dohnano = 0;
+  d2.priDohnani(() => { dohnano += 1; });
+  zaseknuto = true;
+  let t0 = Date.now();
+  const kdo = await d2.obnovit();
+  over('zaseknutá síť: přihlášený člověk z telefonu nejpozději za 5 s', [kdo?.id, Date.now() - t0 < 5000, d2.offline], [JA, true, true]);
+  t0 = Date.now();
+  const v = await d2.ukoly();
+  over('zaseknutá síť: další čtení už čeká jen krátce a dá uloženou kopii', [Array.isArray(v) && v.length > 0, Date.now() - t0 < 1500], [true, true]);
+  d2.nastartovano();
+  const pozde = await Promise.race([d2.ukoly(), new Promise((ok) => setTimeout(ok, 1500, 'čeká'))]);
+  over('po otevření appky se na databázi čeká jako vždy (po zápisu se neukáže starý stav)', pozde, 'čeká');
+  over('dokud nic nedorazilo, obrazovka se znovu nenačítá', dohnano, 0);
+  zaseknuto = false;
+  await d2.ukoly();
+  over('jakmile síť odpoví, appka není bez signálu', d2.offline, false);
+
+  // Databáze odpoví, ale až po 5 s: první obrazovka je z kopie a po příchodu odpovědí se má načíst znovu (právě jednou).
+  const d5 = otevri();
+  let znovu = 0;
+  d5.priDohnani(() => { znovu += 1; });
+  zpozdeni = 5000;
+  const stary = tabulky.ukol;
+  tabulky.ukol = [...stary, { ...stary[0], id: 'pozdni', nazev: 'Přišel pozdě' }];
+  await d5.obnovit();
+  const zKopie = await d5.ukoly();
+  over('pomalá databáze: první obrazovka je z kopie', zKopie.some((x) => x.id === 'pozdni'), false);
+  d5.nastartovano();
+  over('obrazovka se nenačítá znovu, dokud odpovědi nedorazí', znovu, 0);
+  await new Promise((ok) => setTimeout(ok, 6500));
+  over('po příchodu odpovědí se obrazovka načte znovu, jen jednou', znovu, 1);
+  zpozdeni = 0;
+  signal = false;
+  over('opožděná odpověď se uložila do telefonu', (await d5.ukoly()).some((x) => x.id === 'pozdni'), true);
+  signal = true;
+
+  // Stará odpověď, která dorazí až po novější, novější kopii nepřepíše.
+  const d6 = otevri();
+  await d6.obnovit(); d6.nastartovano();
+  zpozdeni = 600;
+  tabulky.ukol = stary;                         // server odpovídá stavem ve chvíli dotazu
+  const prvni = d6.ukoly();
+  await new Promise((ok) => setTimeout(ok, 50));
+  zpozdeni = 0;
+  tabulky.ukol = [...stary, { ...stary[0], id: 'novejsi', nazev: 'Novější' }];
+  await d6.ukoly();
+  await prvni;
+  signal = false;
+  over('pozdní stará odpověď nepřepíše novější kopii', (await d6.ukoly()).some((x) => x.id === 'novejsi'), true);
+  signal = true;
+  tabulky.ukol = stary;
+
+  // Všechno dorazilo včas: žádné druhé načítání.
+  const d7 = otevri();
+  let zbytecne = 0;
+  d7.priDohnani(() => { zbytecne += 1; });
+  await d7.obnovit(); await d7.ukoly(); d7.nastartovano();
+  await new Promise((ok) => setTimeout(ok, 50));
+  over('rychlá databáze: obrazovka se podruhé nenačítá', zbytecne, 0);
 }
 
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);

@@ -1,6 +1,6 @@
 // Vygeneruje sw.js: service worker, díky kterému se appka otevře i bez signálu (technická místnost).
 // Seznam souborů appky a jejich otisk se berou z disku, takže po každé změně appky stačí pustit znovu:
-// node scripts/generuj_sw.mjs   (nebo npm run sw)
+// node scripts/generuj_sw.mjs   (nebo npm run sw); s --kontrola jen ověří, že sw.js sedí, a nic nezapíše
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -18,21 +18,42 @@ const soubory = ['index.html', 'styl.css', 'config.js', 'manifest.webmanifest', 
   .filter((f) => !f.endsWith('.map'))
   .sort();
 
-const otisk = createHash('sha256');
-for (const f of soubory) otisk.update(f).update(readFileSync(join(koren, f)));
-const verze = otisk.digest('hex').slice(0, 12);
+const otisk = (x) => createHash('sha256').update(x).digest('hex').slice(0, 16);
+const otisky = Object.fromEntries(soubory.map((f) => [f, otisk(readFileSync(join(koren, f)))]));
+const verze = otisk(JSON.stringify(otisky)).slice(0, 12);
 
 const sw = `// Service worker servisní appky – appka se otevře i bez signálu. VYGENEROVÁNO scripts/generuj_sw.mjs, ručně neměnit.
-// Soubory appky: nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase, kamer a počasí se tu neukládají
-// (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
+// Soubory appky: rovnou z telefonu (uložené už při instalaci téhle verze), takže se appka otevře hned i na slabém signálu.
+// Ostatní soubory (počasí, návštěvnost): nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase a kamer se tu
+// neukládají (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
 const VERZE = '${verze}';
 const CACHE = \`mycka-app-\${VERZE}\`;
-const SOUBORY = ${JSON.stringify(['./', ...soubory], null, 2)};
+// Soubor → otisk obsahu. Appka se otevírá z téhle kopie, takže se při instalaci ověří každý soubor: kdyby server po
+// nahrání chvíli dával starý soubor k nové verzi, instalace se nepovede, telefon zůstane u staré a zkusí to znovu.
+const SOUBORY = ${JSON.stringify(otisky, null, 2)};
 const adresa = (s) => new URL(s, self.registration.scope).href;
+const APPKA = new Set(Object.keys(SOUBORY).map(adresa));
+
+const otisk = async (obsah) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', obsah))]
+  .map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 16);
+const ulozDo = (kopie, url, obsah, odp) => kopie.put(url, new Response(obsah, { headers: { 'Content-Type': odp.headers.get('Content-Type') || 'application/octet-stream' } }));
+async function ulozSoubor(kopie, soubor, ma) {
+  const url = adresa(soubor);
+  // Co se od minulé verze nezměnilo, vezme se z telefonu a znovu se nestahuje.
+  for (const k of (await caches.keys()).filter((x) => x.startsWith('mycka-app-'))) {
+    const stara = await (await caches.open(k)).match(url);
+    const obsah = stara && await stara.arrayBuffer();
+    if (obsah && await otisk(obsah) === ma) return ulozDo(kopie, url, obsah, stara);
+  }
+  const odp = await fetch(new Request(\`\${url}?v=\${ma}\`, { cache: 'reload' }));
+  const obsah = await odp.arrayBuffer();
+  if (!odp.ok || await otisk(obsah) !== ma) throw new Error(\`Server zatím nemá novou verzi souboru \${soubor}\`);
+  return ulozDo(kopie, url, obsah, odp);
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE)
-    .then((c) => c.addAll(SOUBORY.map((s) => new Request(adresa(s), { cache: 'reload' }))))
+    .then((c) => Promise.all(Object.entries(SOUBORY).map(([soubor, ma]) => ulozSoubor(c, soubor, ma))))
     .then(() => self.skipWaiting()));
 });
 
@@ -49,7 +70,17 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(r.url);
   if (url.origin !== self.location.origin) return; // Supabase, kamery a ČHMÚ jdou rovnou na síť
 
-  // Vždy ověřit u serveru: GitHub Pages nechává soubory 10 minut v mezipaměti prohlížeče a appka by po nahrání
+  // Soubory appky rovnou z kopie téhle verze. Dřív se u každého kola souborů čekalo na síť až 4 s a na slabém signálu
+  // bylo po otevření 20 s prázdno (Michal 19. 12.). Novou verzi najde prohlížeč přes sw.js: stáhne ji celou na pozadí
+  // a appka nahoře ukáže „Je nová verze“. Proto se po každé změně appky musí přegenerovat sw.js (npm run sw).
+  const cista = url.origin + url.pathname;
+  const soubor = cista === adresa('./') ? adresa('index.html') : cista;
+  if (APPKA.has(soubor)) {
+    e.respondWith(caches.open(CACHE).then((c) => c.match(soubor)).then((u) => u || fetch(r)));
+    return;
+  }
+
+  // Ostatní vždy ověřit u serveru: GitHub Pages nechává soubory 10 minut v mezipaměti prohlížeče a appka by po nahrání
   // nové verze ještě chvíli běžela ze staré (Michal 30. 11.: „mám to pořád po hodinách“). Nezměněný soubor = rychlá 304.
   const zadost = r.mode === 'navigate' ? r : new Request(r.url, { cache: 'no-cache', credentials: 'same-origin' });
   const zeSite = fetch(zadost).then(async (odp) => {
@@ -64,7 +95,7 @@ self.addEventListener('fetch', (e) => {
       if (odp) return odp;
     } catch { /* bez signálu */ }
     const ulozena = (await caches.match(r, { ignoreSearch: true }))
-      || (r.mode === 'navigate' ? (await caches.match(adresa('index.html'))) || (await caches.match(adresa('./'))) : null);
+      || (r.mode === 'navigate' ? await caches.match(adresa('index.html')) : null);
     return ulozena || zeSite;
   })());
 });
@@ -98,5 +129,10 @@ self.addEventListener('notificationclick', (e) => {
 });
 `;
 
+if (process.argv.includes('--kontrola')) {
+  const sedi = readFileSync(join(koren, 'sw.js'), 'utf8') === sw;
+  console.log(sedi ? `sw.js odpovídá souborům appky (verze ${verze}).` : 'sw.js neodpovídá souborům appky. Pusť npm run sw, jinak se změna do telefonů nedostane.');
+  process.exit(sedi ? 0 : 1);
+}
 writeFileSync(join(koren, 'sw.js'), sw);
-console.log(`Zapsáno sw.js: ${soubory.length + 1} souborů, verze ${verze}.`);
+console.log(`Zapsáno sw.js: ${soubory.length} souborů, verze ${verze}.`);

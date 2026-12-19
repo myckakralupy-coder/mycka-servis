@@ -2114,6 +2114,8 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .podnet-pata .vedlejsi { margin: 0; }
 .podnety-vyrizene summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .podnety-dnes { border-left: 4px solid var(--modra); }
+.podnety-soukrome { border-left: 4px solid var(--fialova); }
+.podnety-soukrome summary .stitek { margin-left: 8px; }
 .prodej-dnes { border-left: 4px solid var(--oranzova); }
 .prodej-mrizka { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .prodej-dlazdice { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 12px; text-align: left; background: var(--karta); border: 1.5px solid var(--cara); border-radius: 14px; box-shadow: var(--stin); }
