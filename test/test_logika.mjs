@@ -1345,6 +1345,13 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   const v = vyuctovaniLidi([d('1', 'a', 500), d('2', 'b', '1000.00'), d('3', 'a', 800, { platba: 'ucet', den: '2026-12-18' }), d('4', 'a', 500, { zruseno: 'x' }), d('5', 'b', 500, { vyuctovano: 'x' }), d('6', 'b', 500)]);
   over('k vyúčtování: po lidech, hotově zvlášť, bez zrušených a vyúčtovaných', v.map((o) => [o.osoba_id, o.hotove, o.ucet, o.prodeje.map((x) => x.id)]), [['b', 1500, 0, ['2', '6']], ['a', 500, 800, ['3', '1']]]);
   over('název prodeje', [nazevProdeje({ druh: 'voucher1000', kusu: 2 }), nazevProdeje({ druh: 'qr', kusu: 1 })], ['2× Voucher 1 000 Kč', 'Dobití QR']);
+  const { cisloVoucheru, chybaCislaVoucheru, cislaProdeje } = await import('../js/logika.js');
+  over('číslo voucheru: 012 = 12, dlouhé číslo a kód zůstane', [' 012 ', '7', '0012345678', 'mk-12', '', null].map(cisloVoucheru), ['12', '7', '0012345678', 'MK-12', '', '']);
+  over('číslo musí sedět k hodnotě a nesmí být prodané', [chybaCislaVoucheru('12', 'voucher500'), chybaCislaVoucheru('64', 'voucher500'), chybaCislaVoucheru('050', 'voucher1000'), chybaCislaVoucheru('64', 'voucher1000', ['64']),
+    chybaCislaVoucheru('100', 'voucher1000', ['64']), chybaCislaVoucheru('', 'voucher500', ['64']), chybaCislaVoucheru('150', 'voucher500')],
+    [null, 'Číslo 64 má voucher za 1 000 Kč.', 'Číslo 50 má voucher za 500 Kč.', 'Voucher č. 64 už je zapsaný jako prodaný.', null, null, null]);
+  over('čísla v přehledu', [{ druh: 'voucher500', kusu: 2, cisla: ['3', '4'] }, { druh: 'voucher500', kusu: 3, cisla: ['3'] }, { druh: 'voucher500', kusu: 1, cisla: null }, { druh: 'qr', kusu: 1 }].map(cislaProdeje),
+    ['č. 3, 4', 'č. 3 (u 2 ks číslo chybí)', 'bez čísla', null]);
   const { prodejZapnuty } = await import('../js/logika.js');
   over('prodej se ukáže, až je v databázi', [prodejZapnuty({}), prodejZapnuty(undefined), prodejZapnuty({ vouchery_pocty: { voucher500: 50 } })], [false, false, true]);
   over('QR: 10 % navíc', [kreditQr(1000), kreditQr('600')], [1100, 660]);

@@ -414,7 +414,8 @@ signal = true;
   signal = false;
   const a = await d3.ulozPodnet('  Háček na hadici ');
   await d3.podnetVideno();
-  await d3.ulozProdej({ druh: 'voucher1000', kusu: 2, castka: 2000, komu: ' Novák ', den: '2026-12-19' });
+  await d3.ulozProdej({ druh: 'voucher1000', kusu: 2, castka: 2000, komu: ' Novák ', cisla: [' 064', ''], den: '2026-12-19' });
+  over('číslo prodané bez signálu appka podruhé nenabídne', (await d3.voucheryProdane()).map((x) => [x.druh, x.cislo]), [['voucher1000', '64']]);
   await d3.zrusProdej('pr1', 'Omyl');
   over('bez signálu: podnět i prodej čekají ve frontě', [a, d3.fronta.pocet() - predtim], [{ vFronte: true }, 4]);
   over('podnět je hned vidět, odpověď už autor viděl', (await d3.podnety()).map((x) => [x.text, x.stav, !!x.videl_autor, !!x.vFronte]), [['Háček na hadici', 'novy', false, true], ['Starý podnět', 'hotovo', true, false]]);
@@ -424,7 +425,7 @@ signal = true;
   signal = true;
   await d3.fronta.odesli();
   over('po signálu: všechno odejde ve stejném pořadí', prijato.slice(-4), ['POST /rest/v1/podnet', 'POST /rest/v1/rpc/podnet_videno', 'POST /rest/v1/prodej', 'POST /rest/v1/rpc/prodej_zrus']);
-  over('prodej nese člověka a den prodeje', tabulky.prodej.filter((x) => x.druh === 'voucher1000').map((x) => [x.osoba_id, x.den, x.kusu, x.platba]), [[JA, '2026-12-19', 2, 'hotove']]);
+  over('prodej nese člověka a den prodeje', tabulky.prodej.filter((x) => x.druh === 'voucher1000').map((x) => [x.osoba_id, x.den, x.kusu, x.platba, x.cisla]), [[JA, '2026-12-19', 2, 'hotove', ['64']]]);
 }
 
 // Soukromý podnět bez signálu (Michal 19. 12.: „aby to nikdo neviděl, jen mě“): volba se nesmí cestou ztratit.

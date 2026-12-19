@@ -93,7 +93,7 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   stav a odpověď dává správce; oznámení do telefonu jde cestou připomínek ze zápisníku `zapisnik_pripominka`),
   `057_prodeje.sql` (jen přidává: prodej voucherů a dobití QR `prodej` s vyúčtováním – cenu voucherů počítá databáze,
   zápis nejde přepsat ani smazat, jen zrušit `prodej_zrus`; vyúčtuje správce `prodeje_vyuctuj`; kolik voucherů má zbývat
-  `prodeje_zbyva` = nastavení `vouchery_pocty` mínus prodané)
+  `prodeje_zbyva` = nastavení `vouchery_pocty` mínus prodané; čísla prodaných voucherů `cisla`, `vouchery_prodane`)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -484,7 +484,9 @@ do telefonu ani karta na úvodu neukážou jméno ani text – přečetl by je k
 
 **🎟️ Prodej QR a voucherů** (`js/obrazovky/prodej.js`, `db/057`): kdo prodá papírový voucher (500 Kč s kreditem 550,
 č. 1–50; 1 000 Kč s kreditem 1 100, č. 51–100) nebo dobije QR, zapíše to. Hotové peníze má u sebe, dokud je Michal
-nepřevezme tlačítkem Vyúčtovat. Vlastní prodej správce je vyúčtovaný hned. Náhledy voucherů `ikony/voucher-*.webp` mají
+nepřevezme tlačítkem Vyúčtovat. Vlastní prodej správce je vyúčtovaný hned. U voucheru se píše jeho číslo (`prodej.cisla`):
+stejné podruhé nejde a musí sedět k hodnotě, bez čísla se prodej zapíše až na druhé ťuknutí. Kolik voucherů je k prodeji,
+mění správce v appce (Upravit počty; 19. 12. spočítáno 47 + 44). Náhledy voucherů `ikony/voucher-*.webp` mají
 QR kód zakrytý – repozitář je veřejný, skutečný kód sem nepatří.
 
 ## Flotily (kdo zaplatil a kdo dluží)

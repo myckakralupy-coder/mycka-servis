@@ -10,7 +10,7 @@ import {
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
   zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky, NEDELANO_NEJVIC,
-  stavPoPohybu, kontrolaVodomeru, radaVodomeru, stavMeridlaKDatu, DRUHY_PRODEJE, prodejZapnuty,
+  stavPoPohybu, kontrolaVodomeru, radaVodomeru, stavMeridlaKDatu, DRUHY_PRODEJE, prodejZapnuty, cisloVoucheru, chybaCislaVoucheru,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -281,6 +281,7 @@ function supabaseData({ url, klic }) {
     podnety: { prazdne: true },   // kopie jsou podle člověka (podnety.<id>)
     prodeje: { prazdne: true },   // taky podle člověka
     prodejeZbyva: { prazdne: true },
+    voucheryProdane: { prazdne: true },
     pohyby: { prazdne: true },
     trzbaHistorie: { prazdne: true },
   };
@@ -449,6 +450,7 @@ function supabaseData({ url, klic }) {
           ...(u ? { vyuctovano: u.args.zpet ? null : u.cas, vyuctoval: u.args.zpet ? null : ja(), vFronte: true } : {}) };
       })
       .sort((a, b) => sestupne('den')(a, b) || sestupne('zapsano')(a, b)),
+    voucheryProdane: (v, fr) => [...v, ...zFronty(fr, 'ulozProdej').flatMap((p) => (p.args.cisla || []).map((cislo) => ({ druh: p.args.druh, cislo })))],
     prodejeZbyva: (v, fr) => v.map((x) => ({ ...x, prodano: x.prodano + zFronty(fr, 'ulozProdej').filter((p) => p.args.druh === x.druh)
       .reduce((a, p) => a + (p.args.kusu || 1), 0) })),
     // Podněty (db/056): napsané bez signálu jsou hned vidět, stejně změna stavu a „odpověď viděl“
@@ -1023,8 +1025,13 @@ function supabaseData({ url, klic }) {
   d.prodeje = () => cti(`prodeje.${ja() || 'nikdo'}`, () => sb.select('prodej', 'select=*&order=den.desc,zapsano.desc&limit=1000'));
   d.prodejeZbyva = () => cti('prodejeZbyva', () => sb.rpc('prodeje_zbyva', {}));
   // castka jen u QR (vouchery počítá databáze, telefon ji posílá kvůli zobrazení bez signálu); osoba_id jen když správce zapisuje za jiného
-  d.ulozProdej = ({ druh, kusu = 1, castka, platba = 'hotove', komu = null, den, osoba_id = null }) => zapis('ulozProdej', {
-    id: uuid(), druh, kusu, castka: Number(castka), platba, komu: String(komu || '').trim() || null, den: den || dnesISO(), osoba_id: osoba_id || ja() });
+  // Čísla voucherů, která už někdo prodal (celý tým, bez jmen) – ať appka na stejné číslo upozorní hned při psaní.
+  d.voucheryProdane = () => cti('voucheryProdane', () => sb.rpc('vouchery_prodane', {}));
+  d.ulozProdej = ({ druh, kusu = 1, castka, platba = 'hotove', komu = null, cisla = [], den, osoba_id = null }) => {
+    const c = druh === 'qr' ? [] : cisla.map(cisloVoucheru).filter(Boolean);
+    return zapis('ulozProdej', { id: uuid(), druh, kusu, castka: Number(castka), platba, komu: String(komu || '').trim() || null,
+      cisla: c.length ? c : null, den: den || dnesISO(), osoba_id: osoba_id || ja() });
+  };
   d.zrusProdej = (id, proc = null) => zapis('zrusProdej', { id, proc });
   d.vyuctujProdeje = (idy, zpet = false) => zapis('vyuctujProdeje', { idy, zpet });
 
@@ -1400,7 +1407,7 @@ function supabaseData({ url, klic }) {
       d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)), d.pohybyChemie(), d.zarizeni(), d.vodomer(), d.bouda(),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
-      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.podnety(), ...(prodejZapnuty(nacti('mycka.cache.zaklad')?.nastaveni) ? [d.prodeje(), d.prodejeZbyva()] : []), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
+      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.podnety(), ...(prodejZapnuty(nacti('mycka.cache.zaklad')?.nastaveni) ? [d.prodeje(), d.prodejeZbyva(), d.voucheryProdane()] : []), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
     ]);
     if (!d.offline && vysledky.every((r) => r.status === 'fulfilled')) uloz('mycka.offline.pripraveno', Date.now());
   };
@@ -1523,8 +1530,8 @@ function ukazkoveProdeje(osoby) {
   const radek = (id, osoba_id, h, x) => ({ id, osoba_id, kusu: 1, platba: 'hotove', komu: null, den: dnesISO(new Date(Date.now() - h * 3600e3)),
     zapsal: osoba_id, zapsano: iso(h * 3600e3), vyuctovano: null, vyuctoval: null, zruseno: null, zrusil: null, ...x });
   return zam.length ? [
-    radek('pro-1', zam[0].id, 3, { druh: 'voucher1000', castka: 1000 }),
-    radek('pro-2', zam[0].id, 27, { druh: 'voucher500', kusu: 2, castka: 1000, komu: 'paní z lékárny' }),
+    radek('pro-1', zam[0].id, 3, { druh: 'voucher1000', castka: 1000, cisla: ['61'] }),
+    radek('pro-2', zam[0].id, 27, { druh: 'voucher500', kusu: 2, castka: 1000, cisla: ['3', '4'], komu: 'paní z lékárny' }),
     radek('pro-3', (zam[1] || zam[0]).id, 50, { druh: 'qr', castka: 1500, platba: 'ucet', komu: 'Jan Ukázka' }),
     radek('pro-4', zam[0].id, 120, { druh: 'qr', castka: 500, komu: 'Petr Ukázka', vyuctovano: iso(72 * 3600e3), vyuctoval: spravce }),
   ] : [];
@@ -2552,7 +2559,8 @@ function ukazkaData(config) {
   d.prodejeZbyva = async () => ['voucher500', 'voucher1000'].map((druh) => ({ druh,
     celkem: Number(st.nastaveni.vouchery_pocty?.[druh] ?? 50),
     prodano: st.prodeje.filter((p) => p.druh === druh && !p.zruseno).reduce((a, p) => a + p.kusu, 0) }));
-  d.ulozProdej = async ({ druh, kusu = 1, castka, platba = 'hotove', komu = null, den, osoba_id = null }) => {
+  d.voucheryProdane = async () => st.prodeje.filter((p) => !p.zruseno).flatMap((p) => (p.cisla || []).map((cislo) => ({ druh: p.druh, cislo })));
+  d.ulozProdej = async ({ druh, kusu = 1, castka, platba = 'hotove', komu = null, cisla = [], den, osoba_id = null }) => {
     pracuje();
     const prodal = osoba_id || kdo();
     if (prodal !== kdo()) jenSpravce();
@@ -2560,8 +2568,13 @@ function ukazkaData(config) {
     const c = DRUHY_PRODEJE[druh]?.cena ? DRUHY_PRODEJE[druh].cena * k : Number(castka);
     if (!(c >= 50)) chyba('Napiš, kolik zákazník zaplatil (aspoň 50 Kč).');
     if (druh === 'qr' && !String(komu || '').trim()) chyba('U QR napiš, komu ho dobíjíš: jméno nebo číslo QR.');
+    const cis = druh === 'qr' ? [] : cisla.map(cisloVoucheru).filter(Boolean);
+    if (cis.length > k) chyba('Čísel je víc než prodaných voucherů.');
+    if (new Set(cis).size < cis.length) chyba('Stejné číslo voucheru je tam dvakrát.');
+    const prodana = (await d.voucheryProdane()).map((x) => x.cislo);
+    for (const x of cis) { const spatne = chybaCislaVoucheru(x, druh, prodana); if (spatne) chyba(spatne); }
     const spravcuv = st.osoby.find((o) => o.id === prodal)?.role === 'spravce';
-    const novy = { id: uuid(), osoba_id: prodal, druh, kusu: k, castka: c, platba, komu: String(komu || '').trim() || null, den: den || dnesISO(),
+    const novy = { id: uuid(), osoba_id: prodal, druh, kusu: k, cisla: cis.length ? cis : null, castka: c, platba, komu: String(komu || '').trim() || null, den: den || dnesISO(),
       zapsal: kdo(), zapsano: ted(), vyuctovano: spravcuv ? ted() : null, vyuctoval: spravcuv ? kdo() : null, zruseno: null, zrusil: null };
     st.prodeje.push(novy);
     ulozit();

@@ -1,10 +1,12 @@
 // Prodej QR a voucherů (Michal 19. 12.: „dodělej sekci prodej QR a voucherů kvůli vyúčtování se zaměstnanci, co prodají…
 // Každý, kdo něco prodá, musí zapsat, ať je vidět, zda je to vyúčtováno“). Nahoře tři velká tlačítka (vouchery podle
 // obrázku a dobití QR), pod nimi kolik má kdo u sebe. Zaměstnanec vidí svoje prodeje, správce všechny a vyúčtuje
-// člověka najednou. Zápis nejde přepsat: omyl se zruší a správci zůstane vidět (db/057).
+// člověka najednou. Zápis nejde přepsat: omyl se zruší a správci zůstane vidět (db/057). U voucheru se píše jeho číslo
+// („dodělej číslo voucheru“): stejné podruhé nejde, bez čísla se zapíše až na druhé ťuknutí, ať se prodej neztratí.
 import { h, ikona, nahrad, panel, potvrd, prazdne, toast, vyber } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
-import { DRUHY_PRODEJE, dnesISO, formatDatum, formatCas, formatKc, kreditQr, kVyuctovani, nazevProdeje, pridejDny, prodejZapnuty, vyuctovaniLidi } from '../logika.js';
+import { DRUHY_PRODEJE, chybaCislaVoucheru, cislaProdeje, cisloVoucheru, dnesISO, formatDatum, formatCas, formatKc, kreditQr, kVyuctovani, nazevProdeje, pridejDny,
+  prodejZapnuty, vyuctovaniLidi } from '../logika.js';
 
 const PLATBY = [['hotove', '💵 Hotově'], ['ucet', '🏦 Na účet']];
 const textPlatby = (p) => (p.platba === 'ucet' ? 'na účet' : 'hotově');
@@ -27,14 +29,32 @@ const nahledDruhu = (druh) => (DRUHY_PRODEJE[druh]?.obrazek
   ? h('img', { class: 'prodej-nahled', src: DRUHY_PRODEJE[druh].obrazek, alt: '', loading: 'lazy' })
   : h('span', { class: 'prodej-nahled qr', 'aria-hidden': 'true' }, '📱'));
 
-/** Panel zápisu. Voucher: kolik kusů. QR: za kolik a komu. Vrací true, když se zapsalo. */
-async function zapsatProdej(ctx, druh) {
+/** Panel zápisu. Voucher: kolik kusů a jejich čísla. QR: za kolik a komu. prodana = už prodaná čísla. Vrací true, když se zapsalo. */
+async function zapsatProdej(ctx, druh, prodana = []) {
   const co = DRUHY_PRODEJE[druh];
   const qr = druh === 'qr';
   let kusu = 1;
+  const cisla = [];   // políčka s čísly voucherů, přibývají s počtem kusů (napsané se neztratí, když se kus ubere a přidá)
+  const mistoCisel = h('div', { class: 'prodej-cisla' });
+  const chybaCisel = h('div', { class: 'chyba-text', role: 'alert' });
+  let bezCisla = false;   // druhé ťuknutí: zapsat, i když číslo chybí
+  const poleCisla = (i) => {
+    cisla[i] ??= h('input', { class: 'vstup', type: 'text', inputmode: 'numeric', maxlength: 20, autocomplete: 'off', 'aria-label': `Číslo ${i + 1}. voucheru`,
+      placeholder: druh === 'voucher500' ? 'Třeba 12' : 'Třeba 64', oninput: () => { bezCisla = false; zkontrolujCisla(); prekresli(); } });
+    return cisla[i];
+  };
+  const napsana = () => cisla.slice(0, kusu).map((p) => cisloVoucheru(p.value));
+  /** Ukáže, co je s čísly špatně. Vrátí true, když jsou v pořádku (chybějící nevadí, to řeší tlačítko). */
+  function zkontrolujCisla() {
+    const v = napsana();
+    const spatne = v.map((c) => chybaCislaVoucheru(c, druh, prodana)).find(Boolean)
+      || (new Set(v.filter(Boolean)).size < v.filter(Boolean).length ? 'Stejné číslo je tam dvakrát.' : null);
+    chybaCisel.textContent = spatne || '';
+    return !spatne;
+  }
   const castka = h('input', { class: 'vstup velky', type: 'number', inputmode: 'numeric', min: 50, step: 10, placeholder: 'Kolik zaplatil', 'aria-label': 'Kolik zákazník zaplatil (Kč)' });
   const komu = h('input', { class: 'vstup', type: 'text', maxlength: 200, autocomplete: 'off',
-    placeholder: qr ? 'Jméno nebo číslo QR' : 'Jméno nebo čísla voucherů', 'aria-label': 'Komu' });
+    placeholder: qr ? 'Jméno nebo číslo QR' : 'Jméno zákazníka', 'aria-label': 'Komu' });
   const platba = vyber(PLATBY, { vybrane: ['hotove'], jednaJedina: true });
   const den = vyber([['0', 'Dnes'], ['-1', 'Včera'], ['jiny', 'Jiný den']], { vybrane: ['0'], jednaJedina: true });
   const jinyDen = h('input', { class: 'vstup', type: 'date', max: ctx.dnes, 'aria-label': 'Den prodeje', hidden: true, style: { marginTop: '8px' } });
@@ -49,29 +69,43 @@ async function zapsatProdej(ctx, druh) {
     pocet.textContent = String(kusu);
     jinyDen.hidden = den.hodnoty()[0] !== 'jiny';
     const c = cena();
-    ulozit.textContent = c ? `Zapsat prodej za ${formatKc(c)}` : 'Zapsat prodej';
+    ulozit.textContent = bezCisla ? 'Zapsat bez čísla' : c ? `Zapsat prodej za ${formatKc(c)}` : 'Zapsat prodej';
+    if (!qr) {
+      while (mistoCisel.children.length > kusu) mistoCisel.lastChild.remove();
+      while (mistoCisel.children.length < kusu) mistoCisel.append(poleCisla(mistoCisel.children.length));
+    }
     nahrad(souhrn, qr
       ? (c >= 50 && platba.hodnoty()[0] === 'hotove' ? ['Na QR nabij ', h('b', null, formatKc(kreditQr(c))), ' (10 % navíc).'] : null)
       : ['Zákazník platí ', h('b', null, formatKc(c)), `, na mytí dostane ${formatKc(co.kredit * kusu)}.`]);
   };
   const krok = (o) => h('button', { class: 'tl svetle prodej-krok', type: 'button', 'aria-label': o > 0 ? 'Přidat kus' : 'Ubrat kus',
-    onclick: () => { kusu = Math.min(50, Math.max(1, kusu + o)); prekresli(); } }, o > 0 ? '+' : '−');
+    onclick: () => { kusu = Math.min(50, Math.max(1, kusu + o)); bezCisla = false; prekresli(); zkontrolujCisla(); } }, o > 0 ? '+' : '−');
   castka.addEventListener('input', prekresli);
   platba.uzel.addEventListener('change', prekresli);
   den.uzel.addEventListener('change', prekresli);
   prekresli();
   // Panel jinak sám skočí do prvního pole a klávesnice by zakryla tlačítka.
-  for (const pole of [castka, komu]) { pole.disabled = true; setTimeout(() => { pole.disabled = false; }, 0); }
+  for (const pole of [castka, komu, ...cisla]) { pole.disabled = true; setTimeout(() => { pole.disabled = false; }, 0); }
   const vysledek = await panel({
     titulek: qr ? '📱 Dobití QR' : `🎟️ ${co.nazev}`,
     obsah: (zavrit) => {
       ulozit.addEventListener('click', async () => {
         if (qr && cena() < 50) { toast('Napiš, kolik zákazník zaplatil (aspoň 50 Kč).', 'chyba'); castka.focus(); return; }
         if (qr && !komu.value.trim()) { toast('Napiš, komu QR dobíjíš: jméno nebo číslo QR.', 'chyba'); komu.focus(); return; }
+        if (!qr && !zkontrolujCisla()) { toast(chybaCisel.textContent, 'chyba'); return; }
+        const chybi = qr ? 0 : napsana().filter((c) => !c).length;
+        if (chybi && !bezCisla) {
+          bezCisla = true;
+          prekresli();
+          chybaCisel.textContent = kusu === 1 ? 'Napiš číslo voucheru. Když na něm žádné není, ťukni ještě jednou na Zapsat bez čísla.'
+            : `Chybí číslo u ${kusuText(chybi)}. Když na nich žádné není, ťukni ještě jednou na Zapsat bez čísla.`;
+          cisla.slice(0, kusu).find((p) => !cisloVoucheru(p.value))?.focus();
+          return;
+        }
         const d = den.hodnoty()[0];
         ulozit.disabled = true;
         try {
-          const r = await ctx.data.ulozProdej({ druh, kusu, castka: cena(), platba: platba.hodnoty()[0], komu: komu.value,
+          const r = await ctx.data.ulozProdej({ druh, kusu, castka: cena(), platba: platba.hodnoty()[0], komu: komu.value, cisla: qr ? [] : napsana(),
             den: d === 'jiny' ? jinyDen.value || ctx.dnes : pridejDny(ctx.dnes, Number(d)), osoba_id: ctx.spravce ? kdo.hodnoty()[0] : null });
           toast(r?.vFronte ? 'Zapsáno v telefonu, odešle se, až bude signál.' : '✓ Zapsáno');
           zavrit(true);
@@ -82,6 +116,7 @@ async function zapsatProdej(ctx, druh) {
           onclick: () => { castka.value = c; prekresli(); } }, formatKc(c)))))
           : [h('img', { class: 'prodej-velky', src: co.obrazek, alt: co.nazev }), h('div', { class: 'prodej-krokovac' }, krok(-1), pocet, krok(1))],
         souhrn,
+        qr ? null : h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Číslo voucheru'), mistoCisel, chybaCisel),
         h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Jak zaplatil'), platba.uzel),
         h('div', { class: 'pole' }, h('div', { class: 'label' }, qr ? 'Komu' : 'Komu (nepovinné)'), komu),
         h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Kdy'), den.uzel, jinyDen),
@@ -97,7 +132,7 @@ function radekProdeje(ctx, p, poZmene, { sJmenem = false } = {}) {
     nahledDruhu(p.druh),
     h('div', { class: 'hlavni' },
       h('div', { class: 'nazev' }, nazevProdeje(p)),
-      h('div', { class: 'vedlejsi' }, [sJmenem ? ctx.jmeno(p.osoba_id) : null, kdyProdano(p, ctx.dnes), textPlatby(p), p.komu].filter(Boolean).join(' · ')),
+      h('div', { class: 'vedlejsi' }, [sJmenem ? ctx.jmeno(p.osoba_id) : null, cislaProdeje(p), kdyProdano(p, ctx.dnes), textPlatby(p), p.komu].filter(Boolean).join(' · ')),
       h('div', { class: 'podnet-pata' }, stitekProdeje(p), p.vFronte ? h('span', { class: 'stitek' }, '⏳ čeká na signál') : null)),
     h('b', { class: 'prodej-cena' }, formatKc(p.castka))));
 }
@@ -110,6 +145,7 @@ async function detailProdeje(ctx, p, poZmene) {
     podtitulek: formatKc(p.castka),
     obsah: (zavrit) => h('div', null,
       radek('Prodal', ctx.jmeno(p.osoba_id)),
+      radek(p.kusu > 1 ? 'Čísla voucherů' : 'Číslo voucheru', cislaProdeje(p)?.replace(/^č\. /, '')),
       radek('Kdy', kdyProdano(p, ctx.dnes)),
       radek('Zaplaceno', textPlatby(p)),
       radek('Komu', p.komu),
@@ -159,7 +195,7 @@ async function vyuctovatCloveka(ctx, o, poZmene) {
         h('ul', { class: 'seznam prodej-vyuctovat' }, o.prodeje.map((p) => h('li', null, h('label', { class: 'radek' },
           h('input', { type: 'checkbox', class: 'zapis-hotovo', checked: true, onchange: (e) => { if (e.target.checked) vybrane.add(p.id); else vybrane.delete(p.id); prekresli(); } }),
           h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, nazevProdeje(p)),
-            h('div', { class: 'vedlejsi' }, [kdyProdano(p, ctx.dnes), textPlatby(p), p.komu].filter(Boolean).join(' · '))),
+            h('div', { class: 'vedlejsi' }, [cislaProdeje(p), kdyProdano(p, ctx.dnes), textPlatby(p), p.komu].filter(Boolean).join(' · '))),
           h('b', { class: 'prodej-cena' }, formatKc(p.castka)))))),
         potvrdit);
     },
@@ -193,14 +229,15 @@ export async function obrazovkaProdej(ctx) {
   }
   let prodeje = [];
   let zbyva = [];
+  let prodana = [];   // čísla voucherů, která už někdo z týmu prodal
   const nacti = async () => {
-    [prodeje, zbyva] = await Promise.all([ctx.data.prodeje(), ctx.data.prodejeZbyva().catch(() => zbyva)]);
+    [prodeje, zbyva, prodana] = await Promise.all([ctx.data.prodeje(), ctx.data.prodejeZbyva().catch(() => zbyva), ctx.data.voucheryProdane().catch(() => prodana)]);
   };
   await nacti();
   const telo = h('div');
   let vse = false;
   const obnov = async () => { try { await nacti(); } catch { /* zůstane, co bylo */ } vykresli(); };
-  const prodat = async (druh) => { if (await zapsatProdej(ctx, druh)) await obnov(); };
+  const prodat = async (druh) => { if (await zapsatProdej(ctx, druh, prodana.map((x) => x.cislo))) await obnov(); };
   const zbyvaKusu = (druh) => { const z = zbyva.find((x) => x.druh === druh); return z ? z.celkem - z.prodano : null; };
   const dlazdice = (druh) => h('button', { class: 'prodej-dlazdice', type: 'button', onclick: () => prodat(druh) },
     h('img', { src: DRUHY_PRODEJE[druh].obrazek, alt: 'Voucher' }),
@@ -232,9 +269,11 @@ export async function obrazovkaProdej(ctx) {
       h('h2', null, '🎟️ Kolik voucherů má zbývat'),
       zbyva.map((z) => {
         const n = z.celkem - z.prodano;
+        const cisla = prodana.filter((x) => x.druh === z.druh).map((x) => x.cislo).sort((a, b) => a.localeCompare(b, 'cs', { numeric: true }));
         return h('div', { class: 'prodej-zbyva' }, nahledDruhu(z.druh),
           h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, DRUHY_PRODEJE[z.druh].nazev),
             h('div', { class: 'vedlejsi' }, `prodáno ${z.prodano} z ${z.celkem}`),
+            cisla.length ? h('div', { class: 'vedlejsi' }, `prodaná čísla: ${cisla.join(', ')}`) : null,
             n < 0 ? h('div', { class: 'prodej-pozor' }, 'Prodáno víc, než je k prodeji. Uprav počty.') : null),
           h('b', { class: 'prodej-cena' }, kusuText(Math.max(0, n))));
       }),

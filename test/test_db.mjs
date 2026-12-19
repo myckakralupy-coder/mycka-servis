@@ -3430,8 +3430,27 @@ ok++;
   over(!r.chyba && zruseny.zrusil === A && zruseny.zruseno_proc === 'Omyl', 'omyl se zruší a správci zůstane vidět', JSON.stringify([r, zruseny]));
   over(await zbyva(A) === 'voucher1000:2/50,voucher500:1/50', 'zrušený se do prodaných nepočítá', await zbyva(A));
   over((await jako(S, 'select public.prodeje_vyuctuj($1) n', [[id(1)]])).rows[0].n === 0, 'zrušený se nevyúčtuje');
+  // Čísla voucherů (Michal 19. 12.: „dodělej číslo voucheru“)
+  const scisly = (kdo, n, druh, kusu, cisla) => jako(kdo, 'insert into public.prodej (id, druh, kusu, castka, cisla) values ($1, $2, $3, 1, $4) returning *', [id(n), druh, kusu, cisla]);
+  r = await scisly(A, 20, 'voucher500', 2, [' 012 ', '7']);
+  over(r.rows?.[0]?.cisla?.join() === '12,7' && Number(r.rows[0].castka) === 1000, 'čísla voucherů se uloží jednotně (012 = 12)', JSON.stringify(r));
+  over((await scisly(B, 21, 'voucher500', 1, ['12'])).chyba?.includes('č. 12 už je zapsaný'), 'stejný voucher podruhé neprodá ani kolega');
+  over((await scisly(B, 21, 'voucher500', 2, ['13', '013'])).chyba?.includes('dvakrát'), 'stejné číslo dvakrát v jednom prodeji nejde');
+  over((await scisly(B, 21, 'voucher500', 1, ['13', '14'])).chyba?.includes('víc než'), 'víc čísel než kusů nejde');
+  over((await scisly(B, 21, 'voucher500', 1, ['64'])).chyba?.includes('Číslo 64 má voucher za 1 000 Kč') && (await scisly(B, 21, 'voucher1000', 1, ['50'])).chyba?.includes('500 Kč'), 'číslo musí sedět k hodnotě voucheru');
+  over((await scisly(B, 21, 'voucher1000', 3, ['64', ' ', '65'])).rows?.[0]?.cisla?.join() === '64,65', 'chybějící číslo prodej nezastaví');
+  over((await scisly(B, 22, 'voucher500', 1, null)).rows?.[0]?.cisla === null && (await scisly(B, 23, 'voucher500', 1, ['', ' '])).rows?.[0]?.cisla === null, 'bez čísla se prodej zapíše taky');
+  over((await jako(A, "insert into public.prodej (id, druh, castka, komu, cisla) values ($1, 'qr', 500, 'Novák', array['5']) returning cisla", [id(24)])).rows?.[0]?.cisla === null, 'u QR se číslo voucheru nepoužije');
+  const prodana = async (kdo) => ((await jako(kdo, 'select * from public.vouchery_prodane()')).rows || []).map((x) => `${x.druh}:${x.cislo}`).sort().join();
+  over(await prodana(BR) === 'voucher1000:64,voucher1000:65,voucher500:12,voucher500:7' && await prodana(N) === '' && (await jako(null, 'select * from public.vouchery_prodane()')).chyba, 'prodaná čísla vidí celý tým (bez jmen), nahlížející ne', await prodana(BR));
+  over(!(await jako(A, 'select public.prodej_zrus($1)', [id(20)])).chyba && (await scisly(B, 25, 'voucher500', 1, ['12'])).rows?.length === 1, 'po zrušení omylu jde číslo prodat znovu');
+  // Telefon pošle tentýž prodej znovu (odpověď se ztratila): nesmí to skončit chybou „už je prodaný“.
+  r = await jako(B, "insert into public.prodej (id, druh, kusu, castka, cisla) values ($1, 'voucher500', 1, 1, array['12']) on conflict (id) do nothing returning id", [id(25)]);
+  over(!r.chyba && !r.rows?.length, 'znovu poslaný stejný prodej nevadí', JSON.stringify(r));
+  const predtim = (await db.query('select count(*)::int n from public.prodej')).rows[0].n;
+  await db.exec("update public.nastaveni set hodnota = '{\"voucher500\": 47, \"voucher1000\": 44}'::jsonb where klic = 'vouchery_pocty'");
   await db.exec(sql('db/057_prodeje.sql'));
-  over((await db.query('select count(*)::int n from public.prodej')).rows[0].n === 5, 'migrace puštěná znovu prodeje nechá být');
+  over((await db.query('select count(*)::int n from public.prodej')).rows[0].n === predtim && (await zbyva(A)).includes('/44') && (await zbyva(A)).includes('/47'), 'migrace puštěná znovu nechá prodeje i upravené počty být', await zbyva(A));
 }
 
 console.log(`Testy databáze: ${ok} v pořádku, ${chyby.length} chyb.`);

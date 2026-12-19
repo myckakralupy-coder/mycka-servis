@@ -2959,6 +2959,27 @@ export const DRUHY_PRODEJE = {
 export const prodejZapnuty = (nastaveni) => Boolean(nastaveni?.vouchery_pocty);
 /** Kolik nabít na QR při platbě hotově u obsluhy: 10 % navíc (web → Výhody). */
 export const kreditQr = (castka) => Math.round(Number(castka) * 1.1);
+/** Číslo voucheru jednotně: „012“ je „12“; delší čísla a kódy zůstanou, jak jsou (stejně db/057). */
+export function cisloVoucheru(x) {
+  const c = String(x ?? '').trim().toUpperCase();
+  return /^\d{1,4}$/.test(c) ? String(Number(c)) : c;
+}
+/** Co je s číslem voucheru špatně, nebo null. Vánoční 2026: 1–50 za 500 Kč, 51–100 za 1 000 Kč. prodana = už prodaná čísla. */
+export function chybaCislaVoucheru(cislo, druh, prodana = []) {
+  const c = cisloVoucheru(cislo);
+  const n = /^\d{1,3}$/.test(c) ? Number(c) : 0;
+  if (druh === 'voucher500' && n >= 51 && n <= 100) return `Číslo ${c} má voucher za 1 000 Kč.`;
+  if (druh === 'voucher1000' && n >= 1 && n <= 50) return `Číslo ${c} má voucher za 500 Kč.`;
+  if (c && prodana.includes(c)) return `Voucher č. ${c} už je zapsaný jako prodaný.`;
+  return null;
+}
+/** „č. 12, 13“, „č. 12 (u 2 ks číslo chybí)“, „bez čísla“; u QR null. */
+export function cislaProdeje(p) {
+  if (p.druh === 'qr') return null;
+  const chybi = p.kusu - (p.cisla?.length || 0);
+  if (!p.cisla?.length) return 'bez čísla';
+  return `č. ${p.cisla.join(', ')}${chybi > 0 ? ` (u ${chybi} ks číslo chybí)` : ''}`;
+}
 /** „2× Voucher 500 Kč“, „Dobití QR“ */
 export const nazevProdeje = (p) => `${p.kusu > 1 ? `${p.kusu}× ` : ''}${(DRUHY_PRODEJE[p.druh] || { nazev: p.druh }).nazev}`;
 export const kVyuctovani = (p) => !p.zruseno && !p.vyuctovano;

@@ -2,7 +2,7 @@
 // Soubory appky: rovnou z telefonu (uložené už při instalaci téhle verze), takže se appka otevře hned i na slabém signálu.
 // Ostatní soubory (počasí, návštěvnost): nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase a kamer se tu
 // neukládají (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = 'f669dc5eaf6c';
+const VERZE = '97c06cc880f0';
 const CACHE = `mycka-app-${VERZE}`;
 // Soubor → otisk obsahu. Appka se otevírá z téhle kopie, takže se při instalaci ověří každý soubor: kdyby server po
 // nahrání chvíli dával starý soubor k nové verzi, instalace se nepovede, telefon zůstane u staré a zkusí to znovu.
@@ -21,13 +21,13 @@ const SOUBORY = {
   "js/cteni_kolecek.js": "2212783f65dcd610",
   "js/cteni_meridla.js": "7d5071f50f20e5f8",
   "js/cteni_panelu.js": "9cff9a0d7f90608f",
-  "js/data.js": "2ec4bfbc9c0d99c4",
+  "js/data.js": "0dc2b1fb72ddb6fd",
   "js/fotky-fronta.js": "9e4d48048ef046bd",
   "js/fotky-navodu.js": "22e1bb0d4dda6cb7",
   "js/grafy.js": "b4aed4e371040fbc",
   "js/instalace.js": "ed86190fbd282cdc",
   "js/lide.js": "f20e76fc2cba4c5b",
-  "js/logika.js": "8726455727bdf136",
+  "js/logika.js": "ee192bdcc7da546f",
   "js/naklady.js": "8cbd850b2cdb597a",
   "js/obrazovky/ai.js": "97ab330a75c5606a",
   "js/obrazovky/chat.js": "de00ead6d7a948d7",
@@ -55,7 +55,7 @@ const SOUBORY = {
   "js/obrazovky/posyp.js": "6dd80abfed0f0572",
   "js/obrazovky/prihlaseni.js": "1096b0ef372a916e",
   "js/obrazovky/pripojovani.js": "be4f88e324cc33a2",
-  "js/obrazovky/prodej.js": "6f00795d18f18acf",
+  "js/obrazovky/prodej.js": "9b8bbd383e963927",
   "js/obrazovky/provoz.js": "1b9c32e25dd41d75",
   "js/obrazovky/rim.js": "5444ca9c1580f6a7",
   "js/obrazovky/rim_sud.js": "d207a2ed9faa65f4",
@@ -88,7 +88,7 @@ const SOUBORY = {
   "js/vychozi.js": "88665b40df86b8fb",
   "js/zima.js": "5e6ace68207311d7",
   "manifest.webmanifest": "1cd07c86c952c07f",
-  "styl.css": "7893fba99abd074a"
+  "styl.css": "d90d9876ab55c9ac"
 };
 const adresa = (s) => new URL(s, self.registration.scope).href;
 const APPKA = new Set(Object.keys(SOUBORY).map(adresa));

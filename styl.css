@@ -2146,6 +2146,9 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .prodej-kusu { font-size: 2.2rem; min-width: 1.6em; text-align: center; font-variant-numeric: tabular-nums; }
 .prodej-castky { margin-top: 10px; }
 .prodej-souhrn { text-align: center; margin: 4px 0 14px; }
+.prodej-cisla { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.prodej-cisla .vstup { font-size: 1.2rem; font-weight: 700; text-align: center; }
+.prodej-cisla + .chyba-text:empty { display: none; }
 .prodej-souhrn:empty { display: none; }
 .prodej-udaj { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--cara); }
 .prodej-udaj span { color: var(--text2); }
