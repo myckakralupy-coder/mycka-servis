@@ -489,6 +489,7 @@ Vážné pošle funkce `trh` ráno do telefonu, každou jen jednou.
 dělat líp. Vidí to celý tým i se jménem (Michal: „ať je vidět, kdo s čím přišel, ať se mohou předhánět“), nahoře je pořadí
 `poradiNapadu`: nejdřív podle uskutečněných nápadů, pak podle všech napsaných. Správce dá stav (nový, řešíme, hotovo,
 teď ne) a může odpovědět.
+Na úvodu má celý tým kartu 🏆 Nápady týmu (`kartaNapaduTymu`, Michal: „dej to viditelně“): kdo vede a poslední dva nápady.
 **🔒 Jen Michal** (Michal: „možnost dát podnět tak, aby to nikdo neviděl, jen mě“): soukromý podnět (`podnet.soukromy`)
 pošle databáze jen správci a autorovi, do pořadí se nepočítá. Viditelnost mění jen autor, dokud je podnět nový. Oznámení
 do telefonu ani karta na úvodu neukážou jméno ani text – přečetl by je každý, kdo stojí vedle.

@@ -18,7 +18,7 @@ import { kartaKalendare } from './kalendar.js';
 import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
 import { zimaDnes, zimaPodlePocasi } from '../zima.js';
 import { kartaInstalace } from '../instalace.js';
-import { kartaPodnetu } from './podnety.js';
+import { kartaNapaduTymu, kartaPodnetu } from './podnety.js';
 import { kartaPretazeniUvod, nactiPretazeni } from './pretazeni.js';
 import { kartaProdeje } from './prodej.js';
 import { kdyBeh, nazevChyby } from './panel.js';
@@ -150,6 +150,7 @@ export async function obrazovkaDnes(ctx) {
       posypani.misto,
       kartaInstalace(),
       ctx.nahled ? null : kartaDochazky,
+      kartaNapaduTymu(ctx, podnety),   // celý tým hned vidí, kdo vede a co kdo navrhl (Michal 19. 12.)
       vodaNaUvodu ? kartaVody(ctx, vodomer, testyUniku) : null,
       vidi('kalendar') ? kartaKalendare(ctx) : null,
       vidi('rutina') ? kartaRutiny : null,
@@ -164,9 +165,8 @@ export async function obrazovkaDnes(ctx) {
       ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka' },
         h('button', { class: 'tl svetle velke', type: 'button', onclick: () => pridatDoNakupu(ctx) }, '🛒 Co chybí'),
         h('a', { class: 'tl svetle velke', href: '#/navody' }, '📖 Návody')),
-      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
-        prodejZapnuty(ctx.zaklad.nastaveni) ? h('a', { class: 'tl svetle velke', href: '#/prodej' }, '🎟️ Zapsat prodej') : null,
-        h('a', { class: 'tl svetle velke', href: '#/podnety' }, '💡 Mám nápad')),
+      ctx.nahled || !prodejZapnuty(ctx.zaklad.nastaveni) ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+        h('a', { class: 'tl svetle velke', href: '#/prodej' }, '🎟️ Zapsat prodej')),
       // Zástupce pro rychlé vypnutí celé myčky, jen boxů nebo jednotlivých zařízení (Michal 30. 11.)
       ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke vypnout-provoz', type: 'button', onclick: () => panelVypnuti(ctx) }, '🚦 Vypnout provoz'))));

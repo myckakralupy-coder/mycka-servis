@@ -2,7 +2,7 @@
 // Soubory appky: rovnou z telefonu (uložené už při instalaci téhle verze), takže se appka otevře hned i na slabém signálu.
 // Ostatní soubory (počasí, návštěvnost): nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase a kamer se tu
 // neukládají (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = '333397259610';
+const VERZE = '1f838800c042';
 const CACHE = `mycka-app-${VERZE}`;
 // Soubor → otisk obsahu. Appka se otevírá z téhle kopie, takže se při instalaci ověří každý soubor: kdyby server po
 // nahrání chvíli dával starý soubor k nové verzi, instalace se nepovede, telefon zůstane u staré a zkusí to znovu.
@@ -31,7 +31,7 @@ const SOUBORY = {
   "js/naklady.js": "8cbd850b2cdb597a",
   "js/obrazovky/ai.js": "97ab330a75c5606a",
   "js/obrazovky/chat.js": "de00ead6d7a948d7",
-  "js/obrazovky/dnes.js": "ec25a88e0f489ce2",
+  "js/obrazovky/dnes.js": "51e591bf97502d85",
   "js/obrazovky/dochazka.js": "437bc0f094b3ff98",
   "js/obrazovky/dochazka_vsichni.js": "70ef2f3fcb57e6b2",
   "js/obrazovky/energie.js": "e06dfedd1a50f5af",
@@ -51,7 +51,7 @@ const SOUBORY = {
   "js/obrazovky/odstavky.js": "42551a477cb48e52",
   "js/obrazovky/panel.js": "dc76f052a3524e2a",
   "js/obrazovky/pocasi.js": "1575de0f619c530b",
-  "js/obrazovky/podnety.js": "f1cdebb169caf896",
+  "js/obrazovky/podnety.js": "3fd7740fd631738d",
   "js/obrazovky/posyp.js": "6dd80abfed0f0572",
   "js/obrazovky/pretazeni.js": "46438763d21ef5e6",
   "js/obrazovky/prihlaseni.js": "1096b0ef372a916e",
@@ -89,7 +89,7 @@ const SOUBORY = {
   "js/vychozi.js": "88665b40df86b8fb",
   "js/zima.js": "5e6ace68207311d7",
   "manifest.webmanifest": "1cd07c86c952c07f",
-  "styl.css": "4276ac6fe858725b"
+  "styl.css": "11c09c74d24743c2"
 };
 const adresa = (s) => new URL(s, self.registration.scope).href;
 const APPKA = new Set(Object.keys(SOUBORY).map(adresa));
