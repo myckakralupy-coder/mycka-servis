@@ -2949,6 +2949,72 @@ export function volbyPripominky(ted = new Date()) {
   return out;
 }
 
+// ---------- Prodej QR a voucherů s vyúčtováním (Michal 19. 12., db/057) ----------
+export const DRUHY_PRODEJE = {
+  voucher500: { nazev: 'Voucher 500 Kč', cena: 500, kredit: 550, obrazek: 'ikony/voucher-500.webp' },
+  voucher1000: { nazev: 'Voucher 1 000 Kč', cena: 1000, kredit: 1100, obrazek: 'ikony/voucher-1000.webp' },
+  qr: { nazev: 'Dobití QR', cena: null },
+};
+/** Sekce se ukáže, až je v databázi (db/057 zakládá i nastavení vouchery_pocty). Do té doby appka prodej nikde nenabízí. */
+export const prodejZapnuty = (nastaveni) => Boolean(nastaveni?.vouchery_pocty);
+/** Kolik nabít na QR při platbě hotově u obsluhy: 10 % navíc (web → Výhody). */
+export const kreditQr = (castka) => Math.round(Number(castka) * 1.1);
+/** „2× Voucher 500 Kč“, „Dobití QR“ */
+export const nazevProdeje = (p) => `${p.kusu > 1 ? `${p.kusu}× ` : ''}${(DRUHY_PRODEJE[p.druh] || { nazev: p.druh }).nazev}`;
+export const kVyuctovani = (p) => !p.zruseno && !p.vyuctovano;
+const soucetPlatby = (prodeje, platba) => prodeje.filter((p) => p.platba === platba).reduce((a, p) => a + Number(p.castka), 0);
+/** Nevyúčtované prodeje po lidech: kolik má kdo hotově u sebe a kolik šlo na účet. Nejvíc hotovosti první. */
+export function vyuctovaniLidi(prodeje) {
+  const lide = new Map();
+  for (const p of prodeje.filter(kVyuctovani)) lide.set(p.osoba_id, [...(lide.get(p.osoba_id) || []), p]);
+  return [...lide].map(([osoba_id, jeho]) => ({ osoba_id, prodeje: jeho.sort((a, b) => (a.den + a.zapsano < b.den + b.zapsano ? -1 : 1)),
+    hotove: soucetPlatby(jeho, 'hotove'), ucet: soucetPlatby(jeho, 'ucet') }))
+    .sort((a, b) => b.hotove - a.hotove || b.ucet - a.ucet);
+}
+
+// ---------- Podněty ke zlepšení a nápady (Michal 19. 12., db/056) ----------
+export const STAVY_PODNETU = [['novy', '🆕 Nový', 'modry'], ['resime', '🔧 Řešíme', 'oranzovy'], ['hotovo', '✅ Hotovo', 'zeleny'], ['ted_ne', '✋ Teď ne', '']];
+export const stavPodnetu = (stav) => STAVY_PODNETU.find(([k]) => k === stav) || STAVY_PODNETU[0];
+/** Podněty podle stavu: nové od nejstaršího (ať žádný nezapadne), ostatní od nejnovějšího. */
+export function roztridPodnety(podnety) {
+  const podle = (pole, smer) => (a, b) => (a[pole] === b[pole] ? 0 : (a[pole] || '') < (b[pole] || '') ? -smer : smer);
+  return {
+    nove: podnety.filter((p) => p.stav === 'novy').sort(podle('vytvoreno', 1)),
+    resime: podnety.filter((p) => p.stav === 'resime').sort(podle('vytvoreno', -1)),
+    vyrizene: podnety.filter((p) => p.stav === 'hotovo' || p.stav === 'ted_ne').sort(podle('vyrizeno', -1)),
+  };
+}
+/**
+ * Kdo přišel s nejvíc nápady (Michal 19. 12.: „ať je vidět, kdo s čím přišel, ať se mohou předhánět“): nejdřív rozhodují
+ * uskutečněné, pak všechny napsané. Správce o nápadech rozhoduje, proto v pořadí není. Stejný výsledek = stejné místo.
+ */
+export function poradiNapadu(podnety, osoby = []) {
+  const spravci = new Set(osoby.filter((o) => o.role === 'spravce').map((o) => o.id));
+  const lide = new Map();
+  for (const p of podnety) {
+    if (!p.osoba_id || spravci.has(p.osoba_id)) continue;
+    const c = lide.get(p.osoba_id) || { osoba_id: p.osoba_id, napadu: 0, hotovych: 0 };
+    c.napadu += 1;
+    if (p.stav === 'hotovo') c.hotovych += 1;
+    lide.set(p.osoba_id, c);
+  }
+  const poradi = [...lide.values()].sort((a, b) => b.hotovych - a.hotovych || b.napadu - a.napadu);
+  poradi.forEach((c, i) => {
+    const pred = poradi[i - 1];
+    c.misto = pred && pred.hotovych === c.hotovych && pred.napadu === c.napadu ? pred.misto : i + 1;
+  });
+  return poradi;
+}
+export const textNapadu = (n) => `${n} ${n === 1 ? 'nápad' : n >= 2 && n <= 4 ? 'nápady' : 'nápadů'}`;
+/** Co má člověk vidět na úvodu: správce nové podněty od ostatních, autor odpovědi, které ještě neviděl. */
+export function podnetyNaUvod(podnety, ja) {
+  if (!ja) return { nove: [], odpovedi: [] };
+  return {
+    nove: ja.role === 'spravce' ? roztridPodnety(podnety).nove.filter((p) => p.osoba_id !== ja.id) : [],
+    odpovedi: podnety.filter((p) => p.osoba_id === ja.id && p.vyrizeno && !p.videl_autor && p.vyridil !== ja.id),
+  };
+}
+
 /**
  * Zápisník po skupinách: otevřené úkoly (nejdřív s připomínkou podle času, pak nejnovější), poznámky (nejnovější),
  * hotové úkoly za posledních 30 dní (naposledy odškrtnuté nahoře, nejvýš 50).

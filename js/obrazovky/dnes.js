@@ -5,7 +5,7 @@ import { kartaZapisniku } from './zapisnik.js';
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
   polozkyDne, postupRutiny, odectyTymu, maOdecet, stavyPlanu, kReseni, minutyUseku, dnesniUseky,
-  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, textOdkladu, prahyServisu,
+  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, textOdkladu, prahyServisu, prodejZapnuty,
 } from '../logika.js';
 import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, teckaNarocnosti, nahledFotek } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
@@ -18,6 +18,8 @@ import { kartaKalendare } from './kalendar.js';
 import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
 import { zimaDnes, zimaPodlePocasi } from '../zima.js';
 import { kartaInstalace } from '../instalace.js';
+import { kartaPodnetu } from './podnety.js';
+import { kartaProdeje } from './prodej.js';
 import { kdyBeh, nazevChyby } from './panel.js';
 import { formularVodomeru } from './energie.js';
 
@@ -32,7 +34,7 @@ export async function obrazovkaDnes(ctx) {
   const tym = !ctx.nahled && !ctx.brigada;
   // Výzva k odečtu vodoměru: zatím jen správci (Michal 12. 12.), v Nastavení jde zapnout celému týmu.
   const vodaNaUvodu = ctx.spravce || (tym && ctx.zaklad.nastaveni.vodomer_vyzva === 'tym');
-  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac, vodomer, testyUniku] = await Promise.all([
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac, vodomer, testyUniku, podnety, prodeje] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
     nactiStavy(ctx),
@@ -50,6 +52,9 @@ export async function obrazovkaDnes(ctx) {
     // hlídání vody (db/044): denní odečet vodoměru a rozběhnutý test úniku – správce, v Nastavení i tým
     vodaNaUvodu && ctx.data.vodomer ? ctx.data.vodomer().catch(() => null) : null,
     vodaNaUvodu && ctx.data.testyUniku ? ctx.data.testyUniku().catch(() => []) : [],
+    // podněty a nevyúčtované prodeje (Michal 19. 12., db/056 a 057)
+    ctx.nahled ? [] : ctx.data.podnety().catch(() => []),
+    ctx.nahled || !prodejZapnuty(ctx.zaklad.nastaveni) ? [] : ctx.data.prodeje().catch(() => []),
   ]);
   const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
@@ -135,6 +140,8 @@ export async function obrazovkaDnes(ctx) {
       ctx.nahled || ctx.brigada ? null : kartaHlaseni(ctx, ukoly),
       kartaNovychZmen(ctx, zmenyDochazky),
       kartaZapisniku(ctx, zapisnik),
+      kartaPodnetu(ctx, podnety),
+      kartaProdeje(ctx, prodeje),
       kartaZapnoutOznameni(ctx),
       vidi('servis') || vidi('provoz') ? kartaMimoProvoz(ctx, odstavky) : null,
       posypani.misto,
@@ -154,6 +161,9 @@ export async function obrazovkaDnes(ctx) {
       ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka' },
         h('button', { class: 'tl svetle velke', type: 'button', onclick: () => pridatDoNakupu(ctx) }, '🛒 Co chybí'),
         h('a', { class: 'tl svetle velke', href: '#/navody' }, '📖 Návody')),
+      ctx.nahled ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
+        prodejZapnuty(ctx.zaklad.nastaveni) ? h('a', { class: 'tl svetle velke', href: '#/prodej' }, '🎟️ Zapsat prodej') : null,
+        h('a', { class: 'tl svetle velke', href: '#/podnety' }, '💡 Mám nápad')),
       // Zástupce pro rychlé vypnutí celé myčky, jen boxů nebo jednotlivých zařízení (Michal 30. 11.)
       ctx.nahled || ctx.brigada ? null : h('div', { class: 'tlacitka', style: { marginTop: '10px' } },
         h('button', { class: 'tl svetle velke vypnout-provoz', type: 'button', onclick: () => panelVypnuti(ctx) }, '🚦 Vypnout provoz'))));

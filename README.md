@@ -87,7 +87,12 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `051_podlahovka_mraz.sql` (podlahovka se v modelu počítá až s mrazem pod −2 °C),
   `052_trubka_z_kotelny.sql` (ztráty 100 m trubky z kotelny v zemi, klimatizace v boudě jen při směně),
   `053_modem_data.sql` (modem na myčce: `robot_modem` = online/offline, `robot_data` = kolik dat robot za měsíc protáhl;
-  při výpadku jen jeden pokus za 6 hodin a jedno oznámení, měsíční příděl dat pro pravidelnou kontrolu)
+  při výpadku jen jeden pokus za 6 hodin a jedno oznámení, měsíční příděl dat pro pravidelnou kontrolu),
+  `056_podnety.sql` (jen přidává: podněty ke zlepšení a nápady `podnet` – píše i vidí každý z týmu, i kdo s čím přišel;
+  stav a odpověď dává správce; oznámení do telefonu jde cestou připomínek ze zápisníku `zapisnik_pripominka`),
+  `057_prodeje.sql` (jen přidává: prodej voucherů a dobití QR `prodej` s vyúčtováním – cenu voucherů počítá databáze,
+  zápis nejde přepsat ani smazat, jen zrušit `prodej_zrus`; vyúčtuje správce `prodeje_vyuctuj`; kolik voucherů má zbývat
+  `prodeje_zbyva` = nastavení `vouchery_pocty` mínus prodané)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -464,6 +469,18 @@ dvakrát stejná faktura, faktura výrazně vyšší než obvykle, zdražená po
 faktura člověka, která nesedí s hodinami,
 a po 20. lednu ceník trhu, který je ještě loňský (voda z Vltavy, distribuce, teplo – mění se k 1. lednu, zadává se ručně).
 Vážné pošle funkce `trh` ráno do telefonu, každou jen jednou.
+
+## Podněty a prodej QR a voucherů (Michal 19. 12.)
+
+**💡 Podněty ke zlepšení, nápady** (`js/obrazovky/podnety.js`, `db/056`): zaměstnanec nebo brigádník napíše, co by šlo
+dělat líp. Vidí to celý tým i se jménem (Michal: „ať je vidět, kdo s čím přišel, ať se mohou předhánět“), nahoře je pořadí
+`poradiNapadu`: nejdřív podle uskutečněných nápadů, pak podle všech napsaných. Správce dá stav (nový, řešíme, hotovo,
+teď ne) a může odpovědět.
+
+**🎟️ Prodej QR a voucherů** (`js/obrazovky/prodej.js`, `db/057`): kdo prodá papírový voucher (500 Kč s kreditem 550,
+č. 1–50; 1 000 Kč s kreditem 1 100, č. 51–100) nebo dobije QR, zapíše to. Hotové peníze má u sebe, dokud je Michal
+nepřevezme tlačítkem Vyúčtovat. Vlastní prodej správce je vyúčtovaný hned. Náhledy voucherů `ikony/voucher-*.webp` mají
+QR kód zakrytý – repozitář je veřejný, skutečný kód sem nepatří.
 
 ## Flotily (kdo zaplatil a kdo dluží)
 

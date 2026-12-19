@@ -10,7 +10,7 @@ import {
   souhrnDneRutiny, limitDne, mistoZHlaseni, nazevZHlaseni, okamzikVPraze, pondeliTydne, hlidaniNarocnosti,
   skoncilPristup, datumPristupu, smiOblast, bezHesla, LIMIT_KNIHY, DNY_OPRAVY_DOCHAZKY,
   zacatekMinulehoMesice, kontrolaZalohy, smiUpravitZalohu, prekryvOdstavky, chybaOdstavky, NEDELANO_NEJVIC,
-  stavPoPohybu, kontrolaVodomeru, radaVodomeru, stavMeridlaKDatu,
+  stavPoPohybu, kontrolaVodomeru, radaVodomeru, stavMeridlaKDatu, DRUHY_PRODEJE, prodejZapnuty,
 } from './logika.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -37,7 +37,8 @@ export const JEN_CTENI = 'Máš jen nahlížecí přístup – zapisovat nemůž
 export const JEN_BRIGADA = 'Na brigádě tohle zapsat nemůžeš.';
 // Brigádník smí jen docházku, Denní rutinu a nahlásit závadu (i s fotkou).
 const BRIGADA_SMI = new Set(['dochazkaAkce', 'dochazkaDuvod', 'dochazkaUprav', 'dochazkaPridej', 'dochazkaSmaz', 'ulozRutinu', 'smazRutinu', 'ulozDenRutiny', 'ulozUkol', 'nahrajFotky',
-  'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno', 'ulozZalohu', 'smazZalohu']);
+  'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno', 'ulozZalohu', 'smazZalohu',
+  'ulozPodnet', 'zmenPodnet', 'smazPodnet', 'podnetVideno', 'ulozProdej', 'zrusProdej']);
 // Zápisy, které nahlížející nesmí: appka je odmítne hned (databáze by je odmítla taky) a nic nezařadí do fronty.
 const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozRimMichani', 'smazRimKalibraci', 'smazRimMichani',
   'zapisPosyp', 'zrusPosyp', 'vypniZarizeni', 'zapniZarizeni', 'ulozKontakt', 'smazKontakt', 'ulozDil', 'skladPohyb', 'zmenNakup',
@@ -47,6 +48,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'zmenyDochazkyVideno', 'ulozSazbu', 'ulozNastaveni', 'ulozNastaveniVic', 'nastavPropojeniWebu',
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno',
+  'ulozPodnet', 'zmenPodnet', 'smazPodnet', 'podnetVideno', 'ulozProdej', 'zrusProdej', 'vyuctujProdeje',
   'odlozitUkon', 'zrusitOdklad',
   'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu', 'intervalKontroly', 'limitDatRobota',
   'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit',
@@ -276,6 +278,9 @@ function supabaseData({ url, klic }) {
     hlaseni: { prazdne: true },
     dochazkaZmeny: { prazdne: true },
     zapisnik: { prazdne: true },   // kopie jsou podle člověka (zapisnik.<id>), cizí se nepoužije
+    podnety: { prazdne: true },   // kopie jsou podle člověka (podnety.<id>)
+    prodeje: { prazdne: true },   // taky podle člověka
+    prodejeZbyva: { prazdne: true },
     pohyby: { prazdne: true },
     trzbaHistorie: { prazdne: true },
   };
@@ -434,6 +439,28 @@ function supabaseData({ url, klic }) {
       .map((z) => (z.pri_odchodu && !(z.odchod_videli || []).includes(ja())
         && zFronty(fr, 'zapisnikOdchodVideno').some((p) => (p.args.idy || []).includes(z.id))
         ? { ...z, odchod_videli: [...(z.odchod_videli || []), ja()] } : z)),
+    // Prodej QR a voucherů (db/057): zapsané, zrušené i vyúčtované bez signálu se ukáže hned
+    prodeje: (v, fr) => podleId(v, fr, 'ulozProdej', null, (p) => ({ osoba_id: ja(), komu: null, zapsal: ja(), zapsano: p.cas,
+      vyuctovano: d.ja?.role === 'spravce' && (p.args.osoba_id || ja()) === ja() ? p.cas : null, vyuctoval: null, zruseno: null, zrusil: null }))
+      .map((x) => {
+        const z = zFronty(fr, 'zrusProdej').find((p) => p.args.id === x.id);
+        const u = zFronty(fr, 'vyuctujProdeje').filter((p) => p.args.idy.includes(x.id)).at(-1);
+        return { ...x, ...(z && !x.zruseno ? { zruseno: z.cas, zrusil: ja(), zruseno_proc: z.args.proc, vFronte: true } : {}),
+          ...(u ? { vyuctovano: u.args.zpet ? null : u.cas, vyuctoval: u.args.zpet ? null : ja(), vFronte: true } : {}) };
+      })
+      .sort((a, b) => sestupne('den')(a, b) || sestupne('zapsano')(a, b)),
+    prodejeZbyva: (v, fr) => v.map((x) => ({ ...x, prodano: x.prodano + zFronty(fr, 'ulozProdej').filter((p) => p.args.druh === x.druh)
+      .reduce((a, p) => a + (p.args.kusu || 1), 0) })),
+    // Podněty (db/056): napsané bez signálu jsou hned vidět, stejně změna stavu a „odpověď viděl“
+    podnety: (v, fr) => podleId(v, fr, 'ulozPodnet', 'smazPodnet', (p) => ({ osoba_id: ja(), stav: 'novy', odpoved: null, vyridil: null,
+      vyrizeno: null, videl_autor: null, vytvoreno: p.cas, upraveno: p.cas }))
+      .map((x) => {
+        const zmeny = zFronty(fr, 'zmenPodnet').filter((p) => p.args.id === x.id).map((p) => p.args.zmeny);
+        return zmeny.length ? Object.assign({ ...x, vFronte: true }, ...zmeny) : x;
+      })
+      .map((x) => (x.osoba_id === ja() && x.vyrizeno && !x.videl_autor && zFronty(fr, 'podnetVideno').length
+        ? { ...x, videl_autor: zFronty(fr, 'podnetVideno').at(-1).cas } : x))
+      .sort(sestupne('vytvoreno')),
     dily: (v, fr) => podleId(v, fr, 'ulozDil', null, () => ({ aktivni: true }))
       .map((x) => {
         const moje = zFronty(fr, 'skladPohyb').filter((p) => p.args.dil === x.id);
@@ -541,6 +568,13 @@ function supabaseData({ url, klic }) {
     zapisnikHotovo: ({ id, hotovo, kdy }) => sb.rpc('zapisnik_hotovo', { p_id: id, p_hotovo: hotovo, p_kdy: kdy || null }),
     zapisnikPrichodVideno: ({ idy }) => sb.rpc('zapisnik_prichod_videno', { p_idy: idy }),
     zapisnikOdchodVideno: ({ idy }) => sb.rpc('zapisnik_odchod_videno', { p_idy: idy }),
+    ulozPodnet: (p) => sb.insert('podnet', p, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    zmenPodnet: ({ id, zmeny }) => sb.update('podnet', `id=eq.${id}`, zmeny),
+    smazPodnet: ({ id }) => sb.delete('podnet', `id=eq.${id}`),
+    podnetVideno: () => sb.rpc('podnet_videno', {}),
+    ulozProdej: (p) => sb.insert('prodej', p, { upsert: true, naKonfliktu: 'id', ignorovat: true }),
+    zrusProdej: ({ id, proc }) => sb.rpc('prodej_zrus', { p_id: id, p_proc: proc || null }),
+    vyuctujProdeje: ({ idy, zpet }) => sb.rpc('prodeje_vyuctuj', { p_idy: idy, p_zpet: !!zpet }),
     ulozDil: (x) => sb.insert('dil', x, { upsert: true, naKonfliktu: 'id' }),
     ulozSmenu: (s) => sb.insert('smena', s, { upsert: true, naKonfliktu: 'id' }),
     smazSmenu: ({ id }) => sb.delete('smena', `id=eq.${id}`),
@@ -911,6 +945,24 @@ function supabaseData({ url, klic }) {
   d.zapisnikPrichodVideno = (idy) => zapis('zapisnikPrichodVideno', { idy: [...new Set(idy || [])] });
   // Připomínky při odchodu (Michal 10. 12.): tyhle už mi po ťuknutí ODCHOD vyskočily (db/040).
   d.zapisnikOdchodVideno = (idy) => zapis('zapisnikOdchodVideno', { idy: [...new Set(idy || [])] });
+
+  // ---------- Podněty ke zlepšení a nápady (Michal 19. 12., db/056): píše i vidí každý z týmu, i kdo s čím přišel ----------
+  d.podnety = () => cti(`podnety.${ja() || 'nikdo'}`, () => sb.select('podnet', 'select=*&order=vytvoreno.desc&limit=500'));
+  d.ulozPodnet = (text) => zapis('ulozPodnet', { id: uuid(), text: String(text).trim() });
+  // zmeny: autor { text } (jen u nového), správce { stav, odpoved }
+  d.zmenPodnet = (id, zmeny) => zapis('zmenPodnet', { id, zmeny });
+  d.smazPodnet = (id) => zapis('smazPodnet', { id });
+  d.podnetVideno = () => zapis('podnetVideno', {});
+
+  // ---------- Prodej QR a voucherů (Michal 19. 12., db/057): zaměstnanec vidí svoje, správce všechny ----------
+  d.prodeje = () => cti(`prodeje.${ja() || 'nikdo'}`, () => sb.select('prodej', 'select=*&order=den.desc,zapsano.desc&limit=1000'));
+  d.prodejeZbyva = () => cti('prodejeZbyva', () => sb.rpc('prodeje_zbyva', {}));
+  // castka jen u QR (vouchery počítá databáze, telefon ji posílá kvůli zobrazení bez signálu); osoba_id jen když správce zapisuje za jiného
+  d.ulozProdej = ({ druh, kusu = 1, castka, platba = 'hotove', komu = null, den, osoba_id = null }) => zapis('ulozProdej', {
+    id: uuid(), druh, kusu, castka: Number(castka), platba, komu: String(komu || '').trim() || null, den: den || dnesISO(), osoba_id: osoba_id || ja() });
+  d.zrusProdej = (id, proc = null) => zapis('zrusProdej', { id, proc });
+  d.vyuctujProdeje = (idy, zpet = false) => zapis('vyuctujProdeje', { idy, zpet });
+
   d.dily = () => cti('dily', () => sb.select('dil', 'select=*&aktivni=is.true&order=nazev'));
   d.ulozDil = (x) => zapis('ulozDil', { ...x, id: x.id || uuid() });
   d.pohybyDilu = (id) => cti(`pohyby.${id}`, () => sb.select('sklad_pohyb', `select=*&dil_id=eq.${id}&order=zapsano.desc&limit=15`));
@@ -1283,7 +1335,7 @@ function supabaseData({ url, klic }) {
       d.navody(), d.kontakty(), d.dily(), d.nakup(), d.odstavky(), d.posypy(pridejDny(dnes, -7)), d.pohybyChemie(), d.zarizeni(), d.vodomer(), d.bouda(),
       d.smeny(pridejDny(dnes, -14), pridejDny(dnes, 35)), d.akce(pridejDny(dnes, -60), pridejDny(dnes, 180)),
       d.dochazka({ osoba_id: d.ja.id, od: pridejDny(dnes, -62) }), d.rimKalibrace(), d.rimMichani(),
-      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
+      ...(d.ja.role === 'nahled' ? [] : [d.zapisnik(), d.podnety(), ...(prodejZapnuty(nacti('mycka.cache.zaklad')?.nastaveni) ? [d.prodeje(), d.prodejeZbyva()] : []), d.sazby(), d.zalohyVyplaty({ osoba_id: d.ja.id, od: zacatekMinulehoMesice(dnes) })]),
     ]);
     if (!d.offline && vysledky.every((r) => r.status === 'fulfilled')) uloz('mycka.offline.pripraveno', Date.now());
   };
@@ -1396,6 +1448,38 @@ function ukazkovyZapisnik(osoby) {
       komu: [], hotovo: null, hotovo_kdo: null, pripomenout: null, pripomenuto: null, pri_odchodu: true, odchod_videli: [],
       vytvoreno: iso(ted - 4 * 3600e3), upraveno: iso(ted - 4 * 3600e3) },
   ].filter((z) => z.osoba_id);
+}
+
+// Ukázkové prodeje: dva nevyúčtované od zaměstnance a jeden vyúčtovaný.
+function ukazkoveProdeje(osoby) {
+  const spravce = osoby.find((o) => o.role === 'spravce')?.id;
+  const zam = osoby.filter((o) => o.role === 'zamestnanec');
+  const iso = (ms) => new Date(Date.now() - ms).toISOString();
+  const radek = (id, osoba_id, h, x) => ({ id, osoba_id, kusu: 1, platba: 'hotove', komu: null, den: dnesISO(new Date(Date.now() - h * 3600e3)),
+    zapsal: osoba_id, zapsano: iso(h * 3600e3), vyuctovano: null, vyuctoval: null, zruseno: null, zrusil: null, ...x });
+  return zam.length ? [
+    radek('pro-1', zam[0].id, 3, { druh: 'voucher1000', castka: 1000 }),
+    radek('pro-2', zam[0].id, 27, { druh: 'voucher500', kusu: 2, castka: 1000, komu: 'paní z lékárny' }),
+    radek('pro-3', (zam[1] || zam[0]).id, 50, { druh: 'qr', castka: 1500, platba: 'ucet', komu: 'Jan Ukázka' }),
+    radek('pro-4', zam[0].id, 120, { druh: 'qr', castka: 500, komu: 'Petr Ukázka', vyuctovano: iso(72 * 3600e3), vyuctoval: spravce }),
+  ] : [];
+}
+// Ukázkové podněty: nový od zaměstnance, vyřízený s odpovědí a dva od kolegy.
+function ukazkovePodnety(osoby) {
+  const spravce = osoby.find((o) => o.role === 'spravce')?.id;
+  const [zam, kolega] = osoby.filter((o) => o.role === 'zamestnanec').map((o) => o.id);
+  const iso = (ms) => new Date(Date.now() - ms).toISOString();
+  if (!zam) return [];
+  return [
+    { id: 'pod-1', osoba_id: zam, text: 'Dát k vysavačům větší koš\nV sobotu odpoledne je vždycky plný a lidi to házejí vedle.', stav: 'novy',
+      odpoved: null, vyridil: null, vyrizeno: null, videl_autor: null, vytvoreno: iso(5 * 3600e3), upraveno: iso(5 * 3600e3) },
+    { id: 'pod-2', osoba_id: zam, text: 'Háček na hadici do technické místnosti', stav: 'hotovo', odpoved: 'Dobrý nápad, visí vedle kompresoru.',
+      vyridil: spravce, vyrizeno: iso(20 * 3600e3), videl_autor: null, vytvoreno: iso(70 * 3600e3), upraveno: iso(70 * 3600e3) },
+    { id: 'pod-3', osoba_id: kolega, text: 'Cedule s návodem i k měničce', stav: 'resime', odpoved: null, vyridil: spravce, vyrizeno: iso(30 * 3600e3),
+      videl_autor: iso(28 * 3600e3), vytvoreno: iso(50 * 3600e3), upraveno: iso(50 * 3600e3) },
+    { id: 'pod-4', osoba_id: kolega, text: 'Zásoba žárovek do boxů', stav: 'ted_ne', odpoved: 'Teď stačí to, co je ve skladu.', vyridil: spravce, vyrizeno: iso(90 * 3600e3),
+      videl_autor: iso(80 * 3600e3), vytvoreno: iso(120 * 3600e3), upraveno: iso(120 * 3600e3) },
+  ].filter((p) => p.osoba_id);
 }
 
 function ukazkoveAkce(osoby) {
@@ -1699,7 +1783,7 @@ function ukazkaData(config) {
 
   // Brigádník vidí jen zelené činnosti (jako pravidla v databázi).
   d.zaklad = async () => ({ mista: MISTA, plany: d.ja?.role === 'brigada' ? st.plany.filter((p) => (p.narocnost || 'zelena') === 'zelena') : st.plany,
-    rutina: RUTINA, nastaveni: { ...NASTAVENI, ...st.nastaveni }, osoby: st.osoby });
+    rutina: RUTINA, nastaveni: { ...NASTAVENI, vouchery_pocty: { voucher500: 50, voucher1000: 50 }, ...st.nastaveni }, osoby: st.osoby });
   // Žádosti o přístup (v ukázce bez účtů a hesel – schválený se objeví mezi lidmi k výběru).
   d.poslatZadost = async ({ jmeno, email, heslo, poznamka }) => {
     if (!String(jmeno || '').trim() || !/^\S+@\S+\.\S+$/.test(String(email || '').trim())) chyba('Vyplň jméno a platný e-mail.');
@@ -2343,6 +2427,91 @@ function ukazkaData(config) {
     }
     ulozit();
     return n;
+  };
+
+  // ---------- Podněty (stejná pravidla jako v databázi, db/056) ----------
+  st.podnety ??= ukazkovePodnety(st.osoby);
+  const smimPodnet = (p) => d.ja?.role === 'spravce' || p.osoba_id === kdo();   // měnit a mazat; číst smí celý tým
+  d.podnety = async () => (['spravce', 'zamestnanec', 'brigada'].includes(d.ja?.role) ? st.podnety : [])
+    .map((p) => structuredClone(p)).sort((a, b) => (a.vytvoreno < b.vytvoreno ? 1 : -1));
+  d.ulozPodnet = async (text) => {
+    pracuje();
+    const t = String(text || '').trim();
+    if (!t || t.length > 4000) chyba('Napiš text (nejvýš 4000 znaků).');
+    const novy = { id: uuid(), osoba_id: kdo(), text: t, stav: 'novy', odpoved: null, vyridil: null, vyrizeno: null, videl_autor: null,
+      vytvoreno: ted(), upraveno: ted() };
+    st.podnety.push(novy);
+    ulozit();
+    return [novy];
+  };
+  d.zmenPodnet = async (id, zmeny) => {
+    pracuje();
+    const p = st.podnety.find((x) => x.id === id && smimPodnet(x));
+    if (!p) chyba('Tenhle podnět už tu není.');
+    if (zmeny.text != null && zmeny.text.trim() !== p.text) {
+      if (p.osoba_id !== kdo()) chyba('Upravit podnět může jen ten, kdo ho napsal.');
+      if (p.stav !== 'novy' || p.odpoved) chyba('Podnět už se řeší, upravit nejde. Napiš nový.');
+      Object.assign(p, { text: zmeny.text.trim(), upraveno: ted() });
+    }
+    const stav = zmeny.stav ?? p.stav;
+    const odpoved = 'odpoved' in zmeny ? String(zmeny.odpoved || '').trim() || null : p.odpoved;
+    if (stav !== p.stav || odpoved !== p.odpoved) {
+      jenSpravce();
+      Object.assign(p, { stav, odpoved, vyridil: kdo(), vyrizeno: ted(), videl_autor: p.osoba_id === kdo() ? ted() : null });
+    }
+    ulozit();
+    return [p];
+  };
+  d.smazPodnet = async (id) => {
+    pracuje();
+    const p = st.podnety.find((x) => x.id === id && smimPodnet(x));
+    if (p && d.ja.role !== 'spravce' && (p.stav !== 'novy' || p.odpoved)) chyba('Podnět už se řeší, smazat ho může jen správce.');
+    st.podnety = st.podnety.filter((x) => x.id !== id || !smimPodnet(x));
+    ulozit();
+  };
+  d.podnetVideno = async () => {
+    pracuje();
+    for (const p of st.podnety) if (p.osoba_id === kdo() && p.vyrizeno && !p.videl_autor) p.videl_autor = ted();
+    ulozit();
+  };
+
+  // ---------- Prodej QR a voucherů (stejná pravidla jako v databázi, db/057) ----------
+  st.prodeje ??= ukazkoveProdeje(st.osoby);
+  const vidimProdej = (p) => d.ja?.role === 'spravce' || p.osoba_id === kdo();
+  d.prodeje = async () => (['spravce', 'zamestnanec', 'brigada'].includes(d.ja?.role) ? st.prodeje.filter(vidimProdej) : [])
+    .map((p) => structuredClone(p)).sort((a, b) => (a.den + a.zapsano < b.den + b.zapsano ? 1 : -1));
+  d.prodejeZbyva = async () => ['voucher500', 'voucher1000'].map((druh) => ({ druh,
+    celkem: Number(st.nastaveni.vouchery_pocty?.[druh] ?? 50),
+    prodano: st.prodeje.filter((p) => p.druh === druh && !p.zruseno).reduce((a, p) => a + p.kusu, 0) }));
+  d.ulozProdej = async ({ druh, kusu = 1, castka, platba = 'hotove', komu = null, den, osoba_id = null }) => {
+    pracuje();
+    const prodal = osoba_id || kdo();
+    if (prodal !== kdo()) jenSpravce();
+    const k = druh === 'qr' ? 1 : Math.max(1, Math.min(50, Number(kusu) || 1));
+    const c = DRUHY_PRODEJE[druh]?.cena ? DRUHY_PRODEJE[druh].cena * k : Number(castka);
+    if (!(c >= 50)) chyba('Napiš, kolik zákazník zaplatil (aspoň 50 Kč).');
+    if (druh === 'qr' && !String(komu || '').trim()) chyba('U QR napiš, komu ho dobíjíš: jméno nebo číslo QR.');
+    const spravcuv = st.osoby.find((o) => o.id === prodal)?.role === 'spravce';
+    const novy = { id: uuid(), osoba_id: prodal, druh, kusu: k, castka: c, platba, komu: String(komu || '').trim() || null, den: den || dnesISO(),
+      zapsal: kdo(), zapsano: ted(), vyuctovano: spravcuv ? ted() : null, vyuctoval: spravcuv ? kdo() : null, zruseno: null, zrusil: null };
+    st.prodeje.push(novy);
+    ulozit();
+    return [novy];
+  };
+  d.zrusProdej = async (id, proc = null) => {
+    pracuje();
+    const p = st.prodeje.find((x) => x.id === id && vidimProdej(x));
+    if (!p) chyba('Tenhle prodej tu není.');
+    if (p.vyuctovano && d.ja.role !== 'spravce') chyba('Prodej už je vyúčtovaný. Změnu udělá Michal.');
+    if (!p.zruseno) Object.assign(p, { zruseno: ted(), zrusil: kdo(), zruseno_proc: proc });
+    ulozit();
+  };
+  d.vyuctujProdeje = async (idy, zpet = false) => {
+    jenSpravce();
+    for (const p of st.prodeje) {
+      if (idy.includes(p.id) && !p.zruseno) Object.assign(p, zpet ? { vyuctovano: null, vyuctoval: null } : { vyuctovano: p.vyuctovano || ted(), vyuctoval: p.vyuctoval || kdo() });
+    }
+    ulozit();
   };
 
   d.kontakty = async () => st.kontakty.filter((k) => d.ja?.role === 'spravce' || k.kategorie !== 'lide')

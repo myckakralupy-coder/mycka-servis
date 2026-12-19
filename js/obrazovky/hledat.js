@@ -3,7 +3,7 @@
 // Dotaz je v adrese (…/hledat?q=sítko), takže se po návratu z výsledku zpátky ukáže totéž.
 import { h, ikona, prazdne } from '../ui.js';
 import { hlavicka, obrazovka, teckaNarocnosti } from './spolecne.js';
-import { slovaHledani, skoreHledani, textHledani, formatDatum, formatKc, LIMIT_KNIHY, SEKCE } from '../logika.js';
+import { slovaHledani, skoreHledani, textHledani, formatDatum, formatKc, LIMIT_KNIHY, SEKCE, prodejZapnuty } from '../logika.js';
 import { detailUkolu } from './servis.js';
 
 const NA_ZACATKU = 5;   // v každé skupině se napřed ukáže jen pár nejlepších výsledků
@@ -21,6 +21,8 @@ const STRANKY = [
   ['/motohodiny', 'Motohodiny', 'odečet počítadla mth', (c) => c.smi('servis') && !c.brigada],
   ['/dochazka', 'Docházka', 'příchod odchod hodiny směna', (c) => !c.nahled],
   ['/zapisnik', 'Zápisník / upomínky', 'zápisník úkolníček úkoly poznámky připomínka připomenout upomínka upomínky poznamenat příchod odchod', (c) => !c.nahled],
+  ['/prodej', 'Prodej QR a voucherů', 'voucher poukaz vánoční dobití kredit prodat prodal vyúčtování vyúčtovat peníze hotovost', (c) => !c.nahled && prodejZapnuty(c.zaklad?.nastaveni)],
+  ['/podnety', 'Podněty ke zlepšení, nápady', 'podnět nápad připomínka zlepšit návrh stížnost', (c) => !c.nahled],
   ['/kalendar', 'Kalendář', 'směny akce plán servisu', (c) => c.smi('kalendar') && !c.brigada],
   ['/navody', 'Návody', 'jak na to postup fotky', (c) => c.smi('navody') && !c.brigada],
   ['/kontakty', 'Kontakty', 'telefon servis havárie', (c) => c.smi('navody') && !c.brigada],

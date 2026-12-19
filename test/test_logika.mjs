@@ -1320,5 +1320,29 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('motohodiny jen části boxů nestačí', (({ text, cely }) => [text, cely])(dnesniOdecet('mth', { ...o, mth: o.mth.slice(0, 8) }, '2026-12-16')), ['zatím 3 z 5 boxů', false]);
 }
 
+// ---------- Podněty a prodej (Michal 19. 12.) ----------
+{
+  const { roztridPodnety, podnetyNaUvod, poradiNapadu, stavPodnetu, vyuctovaniLidi, nazevProdeje, kreditQr } = await import('../js/logika.js');
+  const p = (id, stav, x = {}) => ({ id, stav, osoba_id: 'a', vytvoreno: `2026-12-1${id}T10:00:00Z`, vyrizeno: null, videl_autor: null, vyridil: null, ...x });
+  const podnety = [p('3', 'novy'), p('1', 'novy', { osoba_id: 'sef' }), p('2', 'novy', { osoba_id: 'b' }), p('4', 'hotovo', { vyrizeno: '2026-12-18T10:00:00Z', vyridil: 'sef' }),
+    p('5', 'ted_ne', { vyrizeno: '2026-12-19T10:00:00Z', vyridil: 'sef', videl_autor: '2026-12-19T11:00:00Z' }), p('6', 'resime', { vyrizeno: '2026-12-19T09:00:00Z', vyridil: 'sef' })];
+  const r = roztridPodnety(podnety);
+  over('podněty: nové od nejstaršího, vyřízené od posledního', [r.nove.map((x) => x.id), r.resime.map((x) => x.id), r.vyrizene.map((x) => x.id)], [['1', '2', '3'], ['6'], ['5', '4']]);
+  over('na úvod: správci nové od ostatních', podnetyNaUvod(podnety, { id: 'sef', role: 'spravce' }).nove.map((x) => x.id), ['2', '3']);
+  over('na úvod: autorovi odpovědi, které neviděl', podnetyNaUvod(podnety, { id: 'a', role: 'zamestnanec' }).odpovedi.map((x) => x.id), ['4', '6']);
+  const osoby = [{ id: 'sef', role: 'spravce' }, { id: 'a', role: 'zamestnanec' }, { id: 'b', role: 'zamestnanec' }, { id: 'c', role: 'brigada' }, { id: 'e', role: 'zamestnanec' }];
+  const soutez = [p('1', 'novy'), p('2', 'novy'), p('3', 'ted_ne'), p('4', 'hotovo', { osoba_id: 'b' }), p('5', 'novy', { osoba_id: 'c' }), p('6', 'resime', { osoba_id: 'e' }), p('7', 'hotovo', { osoba_id: 'sef' })];
+  over('pořadí: jeden uskutečněný nápad je víc než tři napsané, shoda = stejné místo, správce nesoutěží',
+    poradiNapadu(soutez, osoby).map((c) => [c.misto, c.osoba_id, c.napadu, c.hotovych]), [[1, 'b', 1, 1], [2, 'a', 3, 0], [3, 'c', 1, 0], [3, 'e', 1, 0]]);
+  over('neznámý stav podnětu nespadne', stavPodnetu('neco')[0], 'novy');
+  const d = (id, osoba_id, castka, x = {}) => ({ id, osoba_id, druh: 'voucher500', kusu: 1, castka, platba: 'hotove', den: '2026-12-19', zapsano: `2026-12-19T1${id}:00:00Z`, vyuctovano: null, zruseno: null, ...x });
+  const v = vyuctovaniLidi([d('1', 'a', 500), d('2', 'b', '1000.00'), d('3', 'a', 800, { platba: 'ucet', den: '2026-12-18' }), d('4', 'a', 500, { zruseno: 'x' }), d('5', 'b', 500, { vyuctovano: 'x' }), d('6', 'b', 500)]);
+  over('k vyúčtování: po lidech, hotově zvlášť, bez zrušených a vyúčtovaných', v.map((o) => [o.osoba_id, o.hotove, o.ucet, o.prodeje.map((x) => x.id)]), [['b', 1500, 0, ['2', '6']], ['a', 500, 800, ['3', '1']]]);
+  over('název prodeje', [nazevProdeje({ druh: 'voucher1000', kusu: 2 }), nazevProdeje({ druh: 'qr', kusu: 1 })], ['2× Voucher 1 000 Kč', 'Dobití QR']);
+  const { prodejZapnuty } = await import('../js/logika.js');
+  over('prodej se ukáže, až je v databázi', [prodejZapnuty({}), prodejZapnuty(undefined), prodejZapnuty({ vouchery_pocty: { voucher500: 50 } })], [false, false, true]);
+  over('QR: 10 % navíc', [kreditQr(1000), kreditQr('600')], [1100, 660]);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

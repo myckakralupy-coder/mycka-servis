@@ -396,5 +396,31 @@ signal = true;
   over('prázdné nebo špatné = odjakživa', [hrisnikOd({ hrisnik_od: '' }), hrisnikOd({ hrisnik_od: 'pondělí' })], [null, null]);
 }
 
+// Podněty a prodej bez signálu (Michal 19. 12.): zápis je hned vidět, odejde po signálu a podruhé se nezdvojí.
+{
+  signal = true;
+  localStorage.setItem('mycka.relace', JSON.stringify({ access_token: 't', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 36000, user: { id: JA, email: 'ja@test' } }));
+  const d3 = vytvorData({ supabaseUrl: 'https://test.supabase.co', supabaseKlic: 'anon' });
+  await d3.obnovit();
+  tabulky.podnet = [{ id: 'po1', osoba_id: JA, text: 'Starý podnět', stav: 'hotovo', odpoved: 'Hotovo', vyridil: 'sef', vyrizeno: '2026-12-18T10:00:00Z', videl_autor: null, vytvoreno: '2026-12-10T10:00:00Z' }];
+  tabulky.prodej = [{ id: 'pr1', osoba_id: JA, druh: 'voucher500', kusu: 1, castka: 500, komu: null, platba: 'hotove', den: '2026-12-18', zapsano: '2026-12-18T10:00:00Z', vyuctovano: null, zruseno: null }];
+  await d3.podnety(); await d3.prodeje();
+  const predtim = d3.fronta.pocet();
+  signal = false;
+  const a = await d3.ulozPodnet('  Háček na hadici ');
+  await d3.podnetVideno();
+  await d3.ulozProdej({ druh: 'voucher1000', kusu: 2, castka: 2000, komu: ' Novák ', den: '2026-12-19' });
+  await d3.zrusProdej('pr1', 'Omyl');
+  over('bez signálu: podnět i prodej čekají ve frontě', [a, d3.fronta.pocet() - predtim], [{ vFronte: true }, 4]);
+  over('podnět je hned vidět, odpověď už autor viděl', (await d3.podnety()).map((x) => [x.text, x.stav, !!x.videl_autor, !!x.vFronte]), [['Háček na hadici', 'novy', false, true], ['Starý podnět', 'hotovo', true, false]]);
+  over('prodej je hned vidět jako nevyúčtovaný, zrušený jako zrušený', (await d3.prodeje()).map((x) => [x.druh, x.castka, x.komu, x.vyuctovano, !!x.zruseno]),
+    [['voucher1000', 2000, 'Novák', null, false], ['voucher500', 500, null, null, true]]);
+  prijato.length = 0;
+  signal = true;
+  await d3.fronta.odesli();
+  over('po signálu: všechno odejde ve stejném pořadí', prijato.slice(-4), ['POST /rest/v1/podnet', 'POST /rest/v1/rpc/podnet_videno', 'POST /rest/v1/prodej', 'POST /rest/v1/rpc/prodej_zrus']);
+  over('prodej nese člověka a den prodeje', tabulky.prodej.filter((x) => x.druh === 'voucher1000').map((x) => [x.osoba_id, x.den, x.kusu, x.platba]), [[JA, '2026-12-19', 2, 'hotove']]);
+}
+
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

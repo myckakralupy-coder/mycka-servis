@@ -368,9 +368,11 @@ export async function obrazovkaZapisnik(ctx) {
   const otevrit = ctx.parametry().get('polozka');
   if (otevrit) {
     try { history.replaceState(null, '', '#/zapisnik'); } catch { /* bez historie */ }
-    setTimeout(() => {
+    setTimeout(async () => {
       const z = polozky.find((x) => x.id === otevrit);
       if (z) otevriZapis(ctx, z, nactiZnovu);
+      // oznámení o podnětu chodí stejnou cestou jako připomínka ze zápisníku (db/056)
+      else if (await ctx.data.podnety().then((p) => p.some((x) => x.id === otevrit)).catch(() => false)) ctx.prejdi(`/podnety?podnet=${otevrit}`);
       else toast('Tahle položka už v zápisníku není (smazaná nebo už ti není ukázaná).');
     }, 300);
   }

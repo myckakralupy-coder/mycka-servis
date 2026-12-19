@@ -1,7 +1,7 @@
 // Více: návody, nákup a sklad, kontakty, ředění RIMu a (pro správce) správa.
 import { h } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
-import { zasobaDilu, formatTeplota, formatRozsah, pridejDny, okamzikVPraze, formatDatum } from '../logika.js';
+import { zasobaDilu, formatTeplota, formatRozsah, pridejDny, okamzikVPraze, formatDatum, formatKc, podnetyNaUvod, poradiNapadu, prodejZapnuty, textNapadu, vyuctovaniLidi } from '../logika.js';
 import { nactiSud, kratkyRecept } from './rim_sud.js';
 import { kdyDen } from './kalendar.js';
 import { SPRAVA_KLUBU, otevriSpravuKlubu } from './sprava.js';
@@ -11,14 +11,19 @@ import { rezimTady } from '../oznameni.js';
 const litru = (x) => `${String(x).replace('.', ',')} l`;
 
 export async function obrazovkaVice(ctx) {
-  const [nakup, dily, navody, smeny, zadosti, zapisnik, zarizeni, vodomer] = await Promise.all([
+  const [nakup, dily, navody, smeny, zadosti, zapisnik, zarizeni, vodomer, podnety, prodeje] = await Promise.all([
     ctx.data.nakup().catch(() => []), ctx.data.dily().catch(() => []), ctx.data.navody().catch(() => []),
     ctx.data.smeny(ctx.dnes, pridejDny(ctx.dnes, 14)).catch(() => []),
     ctx.spravce ? ctx.data.zadosti().catch(() => []) : [],
     ctx.nahled ? [] : ctx.data.zapisnik().catch(() => []),
     ctx.brigada ? [] : ctx.data.zarizeni().catch(() => []),
     ctx.brigada ? [] : ctx.data.vodomer().catch(() => []),
+    ctx.nahled ? [] : ctx.data.podnety().catch(() => []),
+    ctx.nahled || !prodejZapnuty(ctx.zaklad.nastaveni) ? [] : ctx.data.prodeje().catch(() => []),
   ]);
+  const { nove: novePodnety, odpovedi } = podnetyNaUvod(podnety, ctx.ja);
+  const vede = poradiNapadu(podnety, ctx.zaklad?.osoby)[0];
+  const kVyuctovani = vyuctovaniLidi(prodeje).filter((o) => ctx.spravce || o.osoba_id === ctx.ja.id).reduce((a, o) => a + (o.hotove || o.ucet), 0);
   const otevreneUkoly = zapisnik.filter((z) => z.ukol && !z.hotovo);
   const zmeskane = otevreneUkoly.filter((z) => z.pripomenout && new Date(z.pripomenout) <= new Date()).length;
   const mojeDalsi = smeny.filter((s) => s.osoba_id === ctx.ja.id
@@ -43,7 +48,12 @@ export async function obrazovkaVice(ctx) {
     // Zápisník (3. 12.): úkoly a poznámky každého, vidí ho všichni kromě nahlížejících
     ...(ctx.nahled ? [] : [['#/zapisnik', '📝', 'Zápisník / upomínky',
       otevreneUkoly.length ? `${otevreneUkoly.length} ${otevreneUkoly.length === 1 ? 'úkol' : otevreneUkoly.length < 5 ? 'úkoly' : 'úkolů'}`
-        + (zmeskane ? ` · ${zmeskane} po čase` : '') : 'Úkoly a poznámky, s připomínkou', zmeskane ? 'cervena' : 'modra', null]]),
+        + (zmeskane ? ` · ${zmeskane} po čase` : '') : 'Úkoly a poznámky, s připomínkou', zmeskane ? 'cervena' : 'modra', null],
+    // Prodej QR a voucherů s vyúčtováním, podněty od týmu (Michal 19. 12., db/056 a 057)
+    ...(prodejZapnuty(ctx.zaklad.nastaveni) ? [['#/prodej', '🎟️', 'Prodej QR a voucherů', kVyuctovani ? `K vyúčtování ${formatKc(kVyuctovani)}` : ctx.spravce ? 'Všechno je vyúčtované' : 'Zapiš každý prodej',
+      kVyuctovani ? 'oranzova' : 'zelena', null]] : []),
+    ['#/podnety', '💡', 'Podněty ke zlepšení, nápady', novePodnety.length ? `${novePodnety.length} ${novePodnety.length === 1 ? 'nový' : novePodnety.length < 5 ? 'nové' : 'nových'}`
+      : odpovedi.length ? 'Máš odpověď' : vede ? `${vede.osoba_id === ctx.ja.id ? 'Vedeš ty' : `Vede ${ctx.jmeno(vede.osoba_id)}`}: ${textNapadu(vede.napadu)}` : ctx.spravce ? 'Co píše tým' : 'Napiš, co by šlo dělat líp', novePodnety.length || odpovedi.length ? 'cervena' : 'modra', null]]),
     ['#/kalendar', '📅', 'Kalendář', mojeDalsi ? `Tvoje směna: ${kdyDen(mojeDalsi.den, ctx.dnes)} ${formatRozsah(mojeDalsi.zacatek, mojeDalsi.konec)}`
       : 'Směny, akce a servis', 'tyrkysova', 'kalendar'],
     ['#/navody', '📖', 'Návody', `${navody.length} ${navody.length >= 2 && navody.length <= 4 ? 'postupy' : 'postupů'} s fotkami`, 'modra', 'navody'],

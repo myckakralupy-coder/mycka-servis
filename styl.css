@@ -2104,3 +2104,56 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .mer-stav { margin: 10px 0 0; padding: 9px 12px; border-radius: 11px; background: var(--bg); font-size: .95rem; }
 .mer-stav.ok { background: var(--zelena-bg); color: #14532d; }
 .mer-stav.pozor { background: var(--oranzova-bg); color: #7c3a06; }
+
+/* ---------- Podněty ke zlepšení, nápady a Prodej QR a voucherů (19. 12.) ---------- */
+.podnet { align-items: flex-start; }
+.podnet-text { overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.podnet-cely { white-space: pre-line; overflow-wrap: anywhere; margin: 0 0 14px; font-size: 1.05rem; }
+.podnet-odpoved { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--bg); white-space: pre-line; overflow-wrap: anywhere; }
+.podnet-pata { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
+.podnet-pata .vedlejsi { margin: 0; }
+.podnety-vyrizene summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.podnety-dnes { border-left: 4px solid var(--modra); }
+.prodej-dnes { border-left: 4px solid var(--oranzova); }
+.prodej-mrizka { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.prodej-dlazdice { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 12px; text-align: left; background: var(--karta); border: 1.5px solid var(--cara); border-radius: 14px; box-shadow: var(--stin); }
+.prodej-dlazdice:active { transform: scale(.985); }
+.prodej-dlazdice img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: left; border-radius: 8px; margin-bottom: 6px; }
+.prodej-dlazdice b { font-size: 1.15rem; }
+.prodej-dlazdice span { color: var(--text2); font-size: .9rem; }
+.prodej-dlazdice.siroka { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 14px; padding: 14px; }
+.prodej-qr { font-size: 1.9rem !important; }
+.prodej-qr-text { display: flex; flex-direction: column; }
+.prodej-qr-text b { color: var(--text); }
+.prodej-stav { border-left: 4px solid var(--oranzova); }
+.prodej-stav.hotovo { border-left-color: var(--zelena); }
+.prodej-velka-castka { font-size: 2.1rem; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.prodej-cena { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.prodej-nahled { width: 58px; aspect-ratio: 16 / 9; object-fit: cover; object-position: left; border-radius: 6px; flex: none; }
+.prodej-nahled.qr { display: grid; place-items: center; font-size: 1.3rem; background: var(--bg); }
+.prodej-radek { gap: 12px; }
+.prodej-radek.zruseny .nazev, .prodej-radek.zruseny .prodej-cena { text-decoration: line-through; color: var(--text3); }
+.prodej-zbyva { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--cara); }
+.prodej-zbyva .hlavni { flex: 1; min-width: 0; }
+.prodej-zbyva .nazev { font-weight: 600; }
+.prodej-zbyva .vedlejsi { color: var(--text2); font-size: .9rem; }
+.prodej-pozor { color: var(--cervena); font-size: .9rem; font-weight: 600; }
+.prodej-velky { display: block; width: 100%; height: 132px; object-fit: cover; object-position: top; border-radius: 12px; }
+.prodej-krokovac { display: flex; align-items: center; justify-content: center; gap: 22px; margin: 14px 0 6px; }
+.prodej-krok { width: 58px; min-height: 58px; font-size: 1.7rem; padding: 0; }
+.prodej-kusu { font-size: 2.2rem; min-width: 1.6em; text-align: center; font-variant-numeric: tabular-nums; }
+.prodej-castky { margin-top: 10px; }
+.prodej-souhrn { text-align: center; margin: 4px 0 14px; }
+.prodej-souhrn:empty { display: none; }
+.prodej-udaj { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--cara); }
+.prodej-udaj span { color: var(--text2); }
+.prodej-udaj b { text-align: right; overflow-wrap: anywhere; }
+.prodej-vyuctovat { margin-bottom: 14px; }
+.prodej-vyuctovat label { cursor: pointer; }
+.podnet-autor { color: var(--text); }
+.podnety-poradi ol { list-style: none; margin: 8px 0; padding: 0; }
+.podnety-poradi li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 10px; }
+.podnety-poradi li.ja { background: var(--modra-bg); }
+.podnety-poradi .misto { width: 1.8em; text-align: center; font-size: 1.15rem; font-weight: 700; flex: none; }
+.podnety-poradi b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.podnety-poradi .vedlejsi { color: var(--text2); font-size: .92rem; white-space: nowrap; }
