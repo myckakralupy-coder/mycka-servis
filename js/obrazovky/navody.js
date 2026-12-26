@@ -1,6 +1,6 @@
 // Návody: postupy po krocích s fotkami (z Notionu). Fotky se otevřou přes celou obrazovku, listuje se tažením.
 // Správce je upravuje a přidává nové (navod-editor.js) a vidí i skryté.
-import { h, prazdne } from '../ui.js';
+import { h, prazdne, hlidejZavreni } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { KATEGORIE_NAVODU } from '../vychozi.js';
 import { bezDiakritiky } from '../logika.js';
@@ -166,8 +166,7 @@ export function prohlizec(ctx, fotky, index = 0) {
   };
   const posun = (k) => { i = (i + k + fotky.length) % fotky.length; ukaz(); };
   const klavesy = (e) => {
-    if (e.key === 'Escape') zavrit();
-    else if (e.key === 'ArrowRight') posun(1);
+    if (e.key === 'ArrowRight') posun(1);
     else if (e.key === 'ArrowLeft') posun(-1);
   };
   const okno = h('div', {
@@ -187,6 +186,7 @@ export function prohlizec(ctx, fotky, index = 0) {
     h('div', { class: 'prohlizec-info' }, pocet, popis),
     fotky.length > 1 ? h('button', { class: 'prohlizec-sipka', type: 'button', 'aria-label': 'Další fotka', onclick: () => posun(1) }, '›') : null));
   function zavrit() {
+    prestanHlidat();
     okno.remove();
     document.removeEventListener('keydown', klavesy);
     document.body.style.overflow = '';
@@ -194,5 +194,6 @@ export function prohlizec(ctx, fotky, index = 0) {
   document.addEventListener('keydown', klavesy);
   document.body.style.overflow = 'hidden';
   document.body.append(okno);
+  const prestanHlidat = hlidejZavreni(okno, zavrit);   // Esc a Zpět v telefonu
   ukaz();
 }

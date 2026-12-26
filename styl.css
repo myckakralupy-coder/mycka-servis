@@ -102,6 +102,8 @@ a { color: var(--modra); }
   font-size: .76rem; font-weight: 600; position: relative;
 }
 .nav a svg { width: 22px; height: 22px; }
+.nav-vnitrek > a { min-width: 0; }
+@media (max-width: 374px) { .nav a { font-size: .66rem; letter-spacing: -.01em; } }
 .nav a.aktivni { color: var(--znacka); }
 .nav a.aktivni::before {
   content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 3px; border-radius: 0 0 3px 3px;
@@ -1062,7 +1064,8 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .ucet-ceka { color: var(--text2); font-weight: 500; }
 
 /* ---------- Tržby (jen správce) ---------- */
-.trzby-velke { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.trzby-velke { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 374px) { .trzby-velke > div { padding: 10px 9px; } .trzby-velke b, .ucet-rok .trzby-velke b { font-size: 1rem; } }
 .trzby-velke > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--zelena-bg); }
 .trzby-velke > div + div { background: var(--modra-bg); }
 .trzby-velke span { font-size: .8rem; color: var(--text2); font-weight: 600; }
@@ -1102,7 +1105,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-oddil > .popis { margin-top: -4px; margin-bottom: 8px; font-size: .86rem; }
 .trzby-oddil h3 { font-size: .92rem; margin: 12px 0 6px; }
 .trzby-tabulka { display: grid; gap: 6px; }
-.trzby-radek { display: grid; grid-template-columns: 78px 1fr 96px; align-items: start; gap: 8px; }
+.trzby-radek { display: grid; grid-template-columns: 78px minmax(0, 1fr) 96px; align-items: start; gap: 8px; }
 .trzby-nominal { font-weight: 700; padding-top: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trzby-vysledek { text-align: right; padding-top: 11px; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; gap: 2px; }
 .trzby-vysledek span { font-size: .76rem; color: var(--text2); font-weight: 600; }
@@ -1119,7 +1122,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-mince-hlava .trzby-nominal { padding-top: 0; }
 .trzby-mince-hlava .trzby-vysledek { padding-top: 0; flex-direction: row; align-items: baseline; gap: 8px; }
 .trzby-mince-pole { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
-.trzby-oddil-jednoduchy .trzby-radek { grid-template-columns: 1fr 140px; }
+.trzby-oddil-jednoduchy .trzby-radek { grid-template-columns: minmax(0, 1fr) 140px; }
 .trzby-oddil-jednoduchy .trzby-radek .trzby-pole-popis { position: static; width: auto; height: auto; clip: auto; display: none; }
 .trzby-vydaje { display: grid; gap: 10px; margin-bottom: 10px; }
 .trzby-vydaj { display: grid; gap: 6px; padding: 10px; border-radius: 12px; background: var(--bg); }
@@ -1143,7 +1146,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-lista-akce { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .trzby-lista-akce .tl { min-height: 44px; padding: 0 18px; }
 .trzby-zmeny { font-size: .72rem; color: var(--text3); }
-.trzby-mince-pole { grid-template-columns: 1fr 1fr; }
+.trzby-mince-pole { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .trzby-mince-pole .trzby-pole.siroke { grid-column: 1 / -1; }
 
 /* ---------- Tržby: sekce, náklady, rozdělení, banka, srovnání ---------- */
@@ -1525,6 +1528,11 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   box-shadow: 0 6px 18px rgba(17, 24, 39, .28);
 }
 .chat-fab:active { transform: scale(.95); }
+/* Při posouvání dolů uhne, ať nezakrývá částky a tlačítka; posunutím nahoru se vrátí (app.js). */
+@media (max-width: 1099px) {
+  .chat-fab { transition: transform .2s, opacity .2s; }
+  .chat-fab.uhnul { transform: translateY(110px); opacity: 0; pointer-events: none; }
+}
 .chat-fab.bezi::after {
   content: ''; position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--zelena); border: 2px solid #fff; animation: chat-tecky 1.2s infinite;
@@ -1809,6 +1817,36 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .odkaz-vsichni h2 { margin-bottom: 2px; }
 .sipka-odkaz { font-size: 1.6rem; color: var(--text3); line-height: 1; flex: none; }
 
+/* ---------- Upravit docházku komukoli (Michal 23. 12. 2026) ---------- */
+.uprav-dochazku { margin-bottom: 10px; }
+.ostatni-dnes .nazev, .uprava-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ostatni-dnes .tl { flex: none; padding: 0 12px; }
+.chybi-odchod { border-left: 4px solid var(--cervena); }
+.uprava-volba .label, .uprava-dne .label { font-weight: 600; margin-bottom: 6px; }
+.uprava-den { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 8px; }
+.uprava-den .tl { padding: 0; font-size: 1.5rem; }
+.uprava-den .vstup { text-align: center; font-weight: 700; }
+.uprava-den-popis { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 10px; min-height: 30px; margin-top: 6px; color: var(--text2); }
+.uprava-hlava { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.uprava-hlava h2 { margin: 0; }
+.uprava-radky { display: grid; gap: 10px; }
+.uprava-radek { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 6px 8px; align-items: end; padding: 10px; border-radius: 12px; background: var(--bg); }
+.uprava-radek.chybi { background: var(--cervena-bg); }
+.uprava-radek.smazat .vstup { text-decoration: line-through; opacity: .45; }
+.uprava-radek label > span { display: block; font-size: .82rem; font-weight: 600; color: var(--text2); margin-bottom: 3px; }
+.uprava-radek .vstup { font-size: 1.25rem; font-weight: 700; text-align: center; padding: 8px 6px; font-variant-numeric: tabular-nums; }
+/* Na telefonu otevře výběr času ťuknutí kamkoli do políčka; bez ikony hodin se vejde i čas s AM/PM. */
+@media (max-width: 699px) { .uprava-radek .vstup::-webkit-calendar-picker-indicator { display: none; } }
+.uprava-smazat { width: 44px; height: 47px; border: 0; border-radius: 11px; background: var(--karta); color: var(--text2); font-size: 1.05rem; box-shadow: inset 0 0 0 1.5px var(--cara); }
+.uprava-info { grid-column: 1 / -1; font-size: .88rem; color: var(--text2); }
+.uprava-info .uprava-delka:empty { display: none; }
+.uprava-info:not(:has(> :not(:empty))) { display: none; }
+.uprava-info .odkaz-jmeno { margin-left: auto; font-size: .88rem; font-weight: 600; }
+@media (min-width: 1100px) {
+  .uprava-den, .uprava-den-popis, .uprava-hlava, .uprava-radky, .uprava-dne > .tlacitka, .uprava-dne > .pole, .uprava-dne > .tl { max-width: 560px; }
+}
+.neodeslane-pruh { display: block; width: 100%; min-height: 40px; border: 0; background: #6f0d17; cursor: pointer; }   /* tmavší než červená hlavička úvodu */
+
 /* Výplaty všech */
 .vyplaty-vsech .seznam { margin-top: 8px; }
 .vyplaty-vsech .seznam > li { padding: 12px 0; }
@@ -1840,8 +1878,10 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .tabulka-obal { overflow-x: auto; margin: 12px 0 2px; }
 .soucty-mesice { font-size: .9rem; }
 .soucty-mesice td:first-child { white-space: normal; }
-.soucty-mesice td .stitek { margin-top: 3px; font-size: .74rem; padding: 1px 7px; }
+.soucty-mesice td .stitek { margin-top: 3px; font-size: .74rem; padding: 1px 7px; white-space: normal; border-radius: 9px; line-height: 1.25; }
 .soucty-mesice .cislo { padding-left: 8px; }
+.soucty-mesice .cislo small { white-space: normal; display: block; max-width: 7.5em; margin-left: auto; }
+@media (max-width: 420px) { .soucty-mesice { font-size: .85rem; } .soucty-mesice .cislo { padding-left: 5px; } }
 .soucty-mesice tfoot th { color: var(--text); font-size: .95rem; border-top: 2px solid var(--cara); }
 .odkaz-jmeno { border: 0; background: none; padding: 0; font-weight: 700; color: var(--modra); text-align: left; cursor: pointer; }
 .dny-vsech { display: grid; gap: 10px; margin-top: 12px; }

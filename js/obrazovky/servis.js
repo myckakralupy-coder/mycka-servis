@@ -3,7 +3,7 @@ import { h, ikona, panel, toast, vyber, fotky, prazdne, potvrd } from '../ui.js'
 import {
   kReseni, bezDiakritiky, formatDatum, formatPred, rozdilDni, pridejDny, formatKc, BOXY, terminMth, radyOdectu, chybejiciOdecty,
   posledniDenOdectu, odDne, formatCas, hotovyServis, formatRozsah, NAROCNOSTI, narocnost, hlidaniNarocnosti, dnesISO,
-  LIMIT_KNIHY, zaznamProMisto, zbyvaMthText, textOdkladu, formatZbyva,
+  LIMIT_KNIHY, zaznamProMisto, zbyvaMthText, textOdkladu, formatZbyva, denVPraze,
 } from '../logika.js';
 import {
   hlavicka, obrazovka, stitekStavu, pruhUkazky, dnyOdectu, teckaNarocnosti, stitekNarocnosti, odkazNavodu,
@@ -318,7 +318,7 @@ async function zavady(ctx) {
     h('button', { class: 'radek radek-tl', onclick: () => detailUkolu(ctx, u) },
       h('div', { class: 'hlavni' },
         h('div', { class: 'nazev' }, u.nazev),
-        h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes)),
+        h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(denVPraze(u.zalozeno), ctx.dnes)),
           u.od_zakaznika ? 'zákazník' : u.zalozil ? ctx.jmeno(u.zalozil) : null].filter(Boolean).join(' · ')),
         h('div', { class: 'stitky', style: { marginTop: '6px' } },
           u.od_zakaznika ? h('span', { class: 'stitek zakaznik' }, '🔔 od zákazníka') : null,
@@ -344,7 +344,7 @@ function hlaseniZakaznika(ctx, u) {
   ctx.data.hlaseniKUkolu(u.id).then((hlaseni) => {
     for (const x of hlaseni || []) {
       blok.append(h('p', null,
-        h('b', null, `Nahlásil zákazník ${formatDatum(x.prijato.slice(0, 10))} v ${formatCas(x.prijato)}`),
+        h('b', null, `Nahlásil zákazník ${formatDatum(denVPraze(x.prijato))} v ${formatCas(x.prijato)}`),
         x.misto ? ` · místo: ${x.misto}` : null, h('br'),
         x.kontakt ? ['Kontakt: ', odkazKontaktu(x.kontakt)] : 'Kontakt nenechal.'));
     }
@@ -407,7 +407,7 @@ export async function detailUkolu(ctx, u) {
   }
   const akce = await panel({
     titulek: u.nazev,
-    podtitulek: [ctx.mistaText(u.mista), `zapsáno ${formatDatum(u.zalozeno.slice(0, 10), true)}`,
+    podtitulek: [ctx.mistaText(u.mista), `zapsáno ${formatDatum(denVPraze(u.zalozeno), true)}`,
       u.od_zakaznika ? 'od zákazníka' : u.zalozil ? ctx.jmeno(u.zalozil) : 'z Notionu'].filter(Boolean).join(' · '),
     obsah: (zavrit) => h('div', null,
       u.popis ? h('p', { style: { whiteSpace: 'pre-wrap', marginTop: 0 } }, u.popis) : null,
@@ -561,7 +561,7 @@ function souhrnMista(ctx, misto, zaznamy) {
       h('b', null, `⚠️ Otevřené závady (${otevrene.length})`),
       h('ul', { class: 'seznam' }, otevrene.map((u) => h('li', null, h('button', { class: 'radek radek-tl', type: 'button', onclick: () => detailUkolu(ctx, u) },
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, u.nazev),
-          h('div', { class: 'vedlejsi' }, formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes)))),
+          h('div', { class: 'vedlejsi' }, formatPred(rozdilDni(denVPraze(u.zalozeno), ctx.dnes)))),
         u.urgentni ? h('span', { class: 'stitek cerveny' }, 'urgentní') : null, ikona('sipka', 20)))))));
   }).catch(() => {});
   nactiStavy(ctx).then(({ stavy }) => {

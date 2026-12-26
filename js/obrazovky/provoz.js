@@ -1,5 +1,5 @@
 // Karta „Provoz teď“: obsazenost boxů z kamer (MyckaCam), vidí ji všichni.
-// Síla provozu podle aut za den (velmi slabý do 50 … velmi silný 141+): dnes (odhad celého dne) a včera vedle sebe,
+// Síla provozu podle aut za den (velmi slabý do 60 … velmi silný 175+): dnes (odhad celého dne) a včera vedle sebe,
 // pro správce pod tím trend za 7 a 30 dní s grafem. Odkaz na podrobný report provozu dostane jen správce.
 // Odhad dne bere v úvahu předpověď počasí a den v týdnu (model z provoz_pocasi.json, viz scripts/provoz_pocasi.py).
 import { h, nahrad } from '../ui.js';

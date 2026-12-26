@@ -3,7 +3,7 @@
 const KLIC_RELACE = 'mycka.relace';
 
 export class ChybaSite extends Error {
-  constructor() { super('Není signál. Zkus to za chvíli.'); this.name = 'ChybaSite'; }
+  constructor(zprava = 'Není signál. Zkus to za chvíli.') { super(zprava); this.name = 'ChybaSite'; }
 }
 export class ChybaApi extends Error {
   constructor(zprava, status, kod) { super(zprava); this.name = 'ChybaApi'; this.status = status; this.kod = kod; }
@@ -23,6 +23,10 @@ function prelozit(zprava) {
   for (const [re, cz] of PREKLADY) if (re.test(zprava)) return cz;
   return zprava;
 }
+
+// Dočasný výpadek nebo přetížení databáze: chová se jako bez signálu – čtení se vezme z telefonu, zápis počká ve frontě
+// a nikdo se neodhlásí. Skutečné chyby (400, 403, 409, 500…) zůstávají chybou s vlastní hláškou.
+const VYPADEK = new Set([408, 425, 429, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530]);
 
 function nactiRelaci() {
   try { return JSON.parse(localStorage.getItem(KLIC_RELACE)) || null; } catch { return null; }
@@ -77,17 +81,38 @@ export function klient(url, klic) {
     if (!relace) return null;
     if (relace.expires_at - 60 > Date.now() / 1000) return relace.access_token;
     if (!obnova) {
-      obnova = auth('token?grant_type=refresh_token', { refresh_token: relace.refresh_token })
-        .then(nastavRelaci)
-        .catch((e) => {
-          if (e instanceof ChybaApi) { relace = null; ulozRelaci(null); }
-          throw e;
-        })
-        .finally(() => { obnova = null; });
+      obnova = obnovRelaci().finally(() => { obnova = null; });
     }
     await obnova;
     return relace?.access_token;
   }
+  /**
+   * Obnoví přihlášení. Obnovovací klíč jde použít jen jednou, takže když ho mezitím použilo jiné okno appky, vezme se
+   * novější přihlášení z telefonu. Odhlásí jen odmítnutí klíče (400, 401, 403) – výpadek nebo přetížení serveru se bere
+   * jako „bez signálu“: člověk zůstane přihlášený a zkusí se to příště (23. 12. 2026).
+   */
+  async function obnovRelaci() {
+    const zTelefonu = () => {
+      const r = nactiRelaci();
+      return r?.refresh_token && r.refresh_token !== relace?.refresh_token && r.user?.id === relace?.user?.id ? r : null;
+    };
+    relace = zTelefonu() || relace;
+    if (relace.expires_at - 60 > Date.now() / 1000) return;
+    try {
+      nastavRelaci(await auth('token?grant_type=refresh_token', { refresh_token: relace.refresh_token }));
+    } catch (e) {
+      if (!(e instanceof ChybaApi)) throw e;
+      if (![400, 401, 403].includes(e.status)) throw new ChybaSite('Přihlašování teď neodpovídá. Zkus to za chvíli.');
+      const novejsi = zTelefonu();
+      if (novejsi) { relace = novejsi; return; }
+      relace = null;
+      ulozRelaci(null);
+      throw new ChybaApi('Přihlášení vypršelo, přihlas se znovu.', 401);
+    }
+  }
+  // Bez přihlášení: starý klíč (JWT) se posílá i jako Authorization, nový veřejný klíč (sb_publishable_…) JWT není a smí
+  // být jen v hlavičce apikey. Appka tak po výměně klíče v config.js funguje bez další úpravy.
+  const opravneni = (t) => (t ? { Authorization: `Bearer ${t}` } : /^sb_/.test(klic) ? {} : { Authorization: `Bearer ${klic}` });
 
   async function rest(cesta, { metoda = 'GET', telo, prefer } = {}) {
     const t = await token();
@@ -95,12 +120,13 @@ export function klient(url, klic) {
       method: metoda,
       headers: {
         apikey: klic,
-        Authorization: `Bearer ${t || klic}`,
+        ...opravneni(t),
         'Content-Type': 'application/json',
         ...(prefer ? { Prefer: prefer } : {}),
       },
       body: telo === undefined ? undefined : JSON.stringify(telo),
     });
+    if (VYPADEK.has(res.status)) throw new ChybaSite('Databáze teď neodpovídá. Zkus to za chvíli.');
     return vysledek(res);
   }
 
@@ -138,6 +164,7 @@ export function klient(url, klic) {
         headers: { apikey: klic, Authorization: `Bearer ${t}`, 'Content-Type': blob.type || 'image/jpeg' },
         body: blob,
       });
+      if (VYPADEK.has(res.status)) throw new ChybaSite('Úložiště fotek teď neodpovídá. Zkus to za chvíli.');
       await vysledek(res);
       return cesta;
     },
@@ -168,7 +195,7 @@ export function klient(url, klic) {
       // Bez přihlášení (žádost o přístup) jde veřejný klíč – funkce si sama hlídá, co smí kdo.
       const res = await fetchSit(`${url}/functions/v1/${nazev}`, {
         method: 'POST',
-        headers: { apikey: klic, Authorization: `Bearer ${t || klic}`, 'Content-Type': 'application/json' },
+        headers: { apikey: klic, ...opravneni(t), 'Content-Type': 'application/json' },
         body: JSON.stringify(telo),
       });
       return vysledek(res);

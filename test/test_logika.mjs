@@ -300,6 +300,7 @@ over('posun předpovědi: model hlásí méně jasna, než bývá → jasno se o
 over('starý model (přes 14 dní) se nepoužije', korekceProvozu({ kalibrace: KAL, den: '2026-12-20', cas: '07:00', ted: new Date('2026-12-20T06:00:00Z') }), null);
 over('bez modelu žádná korekce', [korekceProvozu({ kalibrace: null, den: '2026-11-30' }), korekceProvozu({ kalibrace: { ...KAL, uroven: null }, den: '2026-11-30' })], [null, null]);
 const rovne = Array(24).fill(1);
+over('stupně provozu: hranice, velmi silný od 175', [60, 61, 100, 101, 140, 141, 174, 175, 186].map((n) => urovenOdhadu(n).stupen), [1, 2, 2, 3, 3, 4, 4, 5, 5]);
 over('odhad bez korekce jako dřív (poledne)', silaProvozu({ aut: 40, cas: '12:00', hodiny: rovne, prumer: 78 }).dnes.odhad, 80);
 over('odhad bez korekce ráno (mix s průměrem)', silaProvozu({ aut: 5, cas: '03:00', hodiny: rovne, prumer: 78 }).dnes, {
   aut: 5, odhad: 57, druh: 'odhad', podil: 0.125, hruby: true, uroven: urovenOdhadu(57), korekce: null });
@@ -1381,6 +1382,38 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   const { prodejZapnuty } = await import('../js/logika.js');
   over('prodej se ukáže, až je v databázi', [prodejZapnuty({}), prodejZapnuty(undefined), prodejZapnuty({ vouchery_pocty: { voucher500: 50 } })], [false, false, true]);
   over('QR: 10 % navíc', [kreditQr(1000), kreditQr('600')], [1100, 660]);
+}
+
+// ---------- Kontrola appky 23. 12. 2026: hodiny bez „60 min“, den podle Prahy, úprava docházky po dnech ----------
+{
+  const { formatHodiny, denVPraze, zmenyDne, okamzikVPraze } = await import('../js/logika.js');
+  over('hodiny: zaokrouhlí se celek, nikdy „60 min“', [239.6, 0, 59.7, 479.99, 125, null].map(formatHodiny),
+    ['4 h 00 min', '0 h 00 min', '1 h 00 min', '8 h 00 min', '2 h 05 min', '0 h 00 min']);
+  over('hodiny: záporné mají jedno mínus vpředu', [-30, -90.2, -0.2].map(formatHodiny), ['−0 h 30 min', '−1 h 30 min', '0 h 00 min']);
+  over('den okamžiku podle Prahy, i těsně po půlnoci v zimě a v létě', [denVPraze('2026-12-22T23:30:00Z'), denVPraze('2026-07-01T22:15:00Z'), denVPraze('2026-12-22T22:59:00Z')],
+    ['2026-12-23', '2026-07-02', '2026-12-22']);
+
+  const den = '2026-12-10';
+  const cas = (hhmm, d = den) => okamzikVPraze(d, hhmm);
+  const u1 = { id: 'u1', osoba_id: 'J', den, prichod: '2026-12-10T07:13:42.000Z', odchod: '2026-12-10T11:00:05.000Z' };
+  const u2 = { id: 'u2', osoba_id: 'J', den, prichod: cas('13:00'), odchod: cas('16:00') };
+  const radek = (u, zmena = {}) => ({ u, den: u?.den || den, prichod: '', odchod: '', smazat: false,
+    ...(u ? { prichod: '08:13', odchod: '12:00', ...(u === u2 ? { prichod: '13:00', odchod: '16:00' } : {}) } : {}), ...zmena });
+  const co = (radky, volby = { dnes: '2026-12-23' }) => { const v = zmenyDne(radky, volby); return v.chyba ? [v.chyba, v.radek] : v.zmeny.map((z) => [z.akce, z.u?.id || null, z.prichod || null, z.odchod || null]); };
+  over('úprava dne: beze změny není co ukládat', co([radek(u1), radek(u2)]), []);
+  over('úprava dne: na příchod nikdo nesáhl, zůstane i se sekundami', co([radek(u1, { odchod: '12:30' })]), [['upravit', 'u1', u1.prichod, cas('12:30')]]);
+  over('úprava dne: nový úsek a prázdný řádek navíc', co([radek(u1), radek(null, { prichod: '18:00', odchod: '19:00' }), radek(null)]), [['pridat', null, cas('18:00'), cas('19:00')]]);
+  over('úprava dne: odchod po půlnoci je druhý den', co([radek(null, { prichod: '22:00', odchod: '01:30' })]), [['pridat', null, cas('22:00'), cas('01:30', '2026-12-11')]]);
+  over('úprava dne: minulý den bez odchodu nejde', co([radek(null, { prichod: '08:00' })]), ['Vyplň i odchod, den už skončil.', 0]);
+  over('úprava dne: dnes jde zapsat jen příchod', co([radek(null, { prichod: '08:00' })], { dnes: den, ted: Date.parse(cas('09:00')) }), [['pridat', null, cas('08:00'), null]]);
+  over('úprava dne: starý úsek bez odchodu ostatním úpravám nevadí', co([radek({ ...u1, odchod: null }, { odchod: '' }), radek(u2, { odchod: '17:00' })]), [['upravit', 'u2', u2.prichod, cas('17:00')]]);
+  over('úprava dne: chybí příchod', co([radek(u1), radek(null, { odchod: '19:00' })]), ['Vyplň čas příchodu.', 1]);
+  over('úprava dne: dnes odchod před příchodem', co([radek(null, { prichod: '08:00', odchod: '07:00' })], { dnes: den, ted: Date.parse(cas('09:00')) }), ['Odchod je dřív než příchod.', 0]);
+  over('úprava dne: čas v budoucnosti', co([radek(null, { prichod: '10:00' })], { dnes: den, ted: Date.parse(cas('09:00')) }), ['Čas nemůže být v budoucnosti.', 0]);
+  over('úprava dne: křížící se časy ukáže u řádku, který se mění', co([radek(u1), radek(u2, { prichod: '11:30' })])[1], 1);
+  over('úprava dne: smazaný úsek už nepřekáží', co([radek(u1, { smazat: true }), radek(u2, { prichod: '11:30' })]), [['smazat', 'u1', null, null], ['upravit', 'u2', cas('11:30'), u2.odchod]]);
+  over('úprava dne: nejdelší úsek kvůli dotazu na překlep', zmenyDne([radek(null, { prichod: '08:00', odchod: '07:30' })], { dnes: '2026-12-23' }).nejdelsi, 23.5 * 60);
+  over('úprava dne: úsek přes půlnoc beze změny zůstane', co([radek({ id: 'n', den, prichod: cas('22:00'), odchod: cas('02:00', '2026-12-11') }, { prichod: '22:00', odchod: '02:00' })]), []);
 }
 
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);

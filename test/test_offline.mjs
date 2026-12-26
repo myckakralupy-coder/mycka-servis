@@ -536,5 +536,116 @@ signal = true;
   over('rychlá databáze: obrazovka se podruhé nenačítá', zbytecne, 0);
 }
 
+// ---------- Kontrola appky 23. 12. 2026: výpadek databáze nesmí odhlásit ani ztratit zápis ----------
+{
+  const { klient, ChybaSite, ChybaApi } = await import('../js/supabase.js');
+  const puvodniFetch = globalThis.fetch;
+  let odpovedi = {};            // cesta → stav HTTP, který server vrátí místo skutečné odpovědi
+  let telaAuth = [];
+  globalThis.fetch = async (adresa, moznosti = {}) => {
+    const { pathname } = new URL(adresa);
+    const klic = Object.keys(odpovedi).find((k) => pathname.includes(k));
+    if (pathname.includes('/auth/v1/token')) telaAuth.push(JSON.parse(moznosti.body));
+    if (klic) {
+      const [stav, telo] = [].concat(odpovedi[klic]);
+      return new Response(JSON.stringify(telo || { message: `chyba ${stav}` }), { status: stav, headers: { 'Content-Type': 'application/json' } });
+    }
+    return puvodniFetch(adresa, moznosti);
+  };
+  const cekej = async (f) => { try { return await f(); } catch (e) { return e; } };
+  const relace = (navic = {}) => ({ access_token: 'stary', refresh_token: 'r1', expires_at: Math.floor(Date.now() / 1000) - 10, user: { id: JA, email: 'ja@test' }, ...navic });
+  const ulozena = () => JSON.parse(localStorage.getItem('mycka.relace') || 'null');
+  const puvodniRelace = localStorage.getItem('mycka.relace');
+
+  // a) vypršelý token a přihlašování zrovna nejede: zůstat přihlášený
+  localStorage.setItem('mycka.relace', JSON.stringify(relace()));
+  let k = klient('https://test.supabase.co', 'anon');
+  odpovedi = { '/auth/v1/token': 503 };
+  let e = await cekej(() => k.select('ukol'));
+  over('výpadek přihlašování: chová se jako bez signálu', [e instanceof ChybaSite, ulozena()?.refresh_token], [true, 'r1']);
+  odpovedi = { '/auth/v1/token': 429 };
+  e = await cekej(() => k.select('ukol'));
+  over('příliš mnoho dotazů na přihlášení neodhlásí', [e instanceof ChybaSite, ulozena()?.refresh_token], [true, 'r1']);
+  // b) jiné okno appky mezitím přihlášení obnovilo: vezme se z telefonu, starý klíč se znovu nepoužije
+  telaAuth = [];
+  localStorage.setItem('mycka.relace', JSON.stringify(relace({ access_token: 'novy', refresh_token: 'r2', expires_at: Math.floor(Date.now() / 1000) + 3600 })));
+  odpovedi = { '/auth/v1/token': [400, { msg: 'Invalid Refresh Token: Already Used' }] };
+  over('obnovené v jiném okně: použije se novější přihlášení', [await k.token(), telaAuth.length], ['novy', 0]);
+  // c) odmítnutý klíč opravdu odhlásí
+  localStorage.setItem('mycka.relace', JSON.stringify(relace()));
+  k = klient('https://test.supabase.co', 'anon');
+  e = await cekej(() => k.token());
+  over('odmítnutý klíč odhlásí a řekne proč', [e instanceof ChybaApi, e.status, e.message, ulozena()], [true, 401, 'Přihlášení vypršelo, přihlas se znovu.', null]);
+  // d) nový veřejný klíč není JWT: bez přihlášení jen v hlavičce apikey, starý klíč jako dřív
+  const hlavicky = [];
+  const fetchTed = globalThis.fetch;
+  globalThis.fetch = async (adresa, moznosti = {}) => { hlavicky.push([moznosti.headers.apikey, moznosti.headers.Authorization || null]); return fetchTed(adresa, moznosti); };
+  odpovedi = {};
+  await klient('https://test.supabase.co', 'sb_publishable_x').select('ukol');
+  await klient('https://test.supabase.co', 'anon').select('ukol');
+  over('klíč bez přihlášení: nový jen apikey, starý i Authorization', hlavicky, [['sb_publishable_x', null], ['anon', 'Bearer anon']]);
+  globalThis.fetch = fetchTed;
+
+  // e) databáze má výpadek (503): čtení z kopie, zápis do fronty, nikdo se neodhlásí
+  localStorage.setItem('mycka.relace', puvodniRelace);
+  for (const x of ['mycka.fronta', 'mycka.fronta.chyby']) localStorage.removeItem(x);
+  const db = vytvorData({ supabaseUrl: 'https://test.supabase.co', supabaseKlic: 'anon' });
+  await db.obnovit();
+  await db.ukoly();
+  odpovedi = { '/rest/v1/': 503 };
+  over('výpadek databáze: přihlášený zůstane', (await db.obnovit())?.id, JA);
+  over('výpadek databáze: seznam je z kopie', [(await db.ukoly()).length > 0, db.offline], [true, true]);
+  over('výpadek databáze: příchod počká ve frontě', [await db.dochazkaAkce('prichod'), db.fronta.pocet()], [{ vFronte: true }, 1]);
+  await db.fronta.odesli();
+  over('dokud výpadek trvá, zápis zůstává ve frontě', [db.fronta.pocet(), db.fronta.chyby().length], [1, 0]);
+  odpovedi = { '/rest/v1/': 401 };
+  await db.fronta.odesli();
+  over('vypršelé přihlášení zápis nezahodí', [db.fronta.pocet(), db.fronta.chyby().length], [1, 0]);
+  odpovedi = { '/rpc/dochazka_akce': 500 };
+  await db.fronta.odesli();
+  over('chyba serveru 500: zkusí se to příště znovu', [db.fronta.pocet(), db.fronta.chyby().length], [1, 0]);
+  odpovedi = { '/rpc/dochazka_akce': [400, { message: 'Čas je moc starý.' }] };
+  await db.fronta.odesli();
+  const [neprijaty] = db.fronta.chyby();
+  over('server zápis odmítl: nezmizí, je mezi nepřijatými i s důvodem', [db.fronta.pocet(), neprijaty?.typ, neprijaty?.args.akce, neprijaty?.chyba], [0, 'dochazkaAkce', 'prichod', 'Čas je moc starý.']);
+  const { popisZapisu, pocetNeodeslanych } = await import('../js/obrazovky/neodeslane.js');
+  over('nepřijatý zápis je popsaný srozumitelně', [/^Příchod v \d{1,2}:\d{2}$/.test(popisZapisu(neprijaty)), popisZapisu({ typ: 'ulozUkol', args: { nazev: 'Box 3 kape' } }), popisZapisu({ typ: 'cosi' }),
+    [1, 3, 5].map(pocetNeodeslanych)], [true, 'Závada: Box 3 kape', 'Zápis', ['1 zápis server nepřijal', '3 zápisy server nepřijal', '5 zápisů server nepřijal']]);
+  odpovedi = {};
+  await db.fronta.zkusChybuZnovu(neprijaty.id);
+  over('„Zkusit znovu“ ho odešle', [db.fronta.pocet(), db.fronta.chyby().length], [0, 0]);
+  // f) zápis bez signálu patří tomu, kdo ho udělal – po přihlášení někoho jiného se za něj neodešle
+  signal = false;
+  await db.dochazkaAkce('odchod');
+  signal = true;
+  const puvodniJa = db.ja;
+  db.ja = { ...puvodniJa, id: '00000000-0000-4000-8000-000000000099' };
+  await db.fronta.odesli();
+  over('cizí čekající zápis se neodešle za jiného člověka', [db.fronta.pocet(), JSON.parse(localStorage.getItem('mycka.fronta')).length], [0, 1]);
+  db.ja = puvodniJa;
+  await db.fronta.odesli();
+  over('odešle se, až je zpátky ten, kdo ho udělal', JSON.parse(localStorage.getItem('mycka.fronta')).length, 0);
+  // g) oprava docházky do fronty nejde: bez signálu musí skončit chybou, ne tvářit se jako uložená
+  signal = false;
+  e = await cekej(() => db.dochazkaUprav({ id: 'u1', prichod: '2026-12-10T07:00:00Z', odchod: '2026-12-10T15:00:00Z' }));
+  over('oprava docházky bez signálu je chyba a ve frontě nic není', [e instanceof ChybaSite, db.fronta.pocet()], [true, 0]);
+  signal = true;
+  globalThis.fetch = puvodniFetch;
+
+  // h) víc než 1000 řádků: Supabase vrátí najednou nejvýš tisíc, zbytek se musí dočíst (motohodiny přibývají denně)
+  const velka = Array.from({ length: 2300 }, (_, i) => ({ misto_id: `box${(i % 5) + 1}`, datum: `r${String(i).padStart(4, '0')}`, mth: i }));
+  const dotazy = [];
+  globalThis.fetch = async (adresa, moznosti = {}) => {
+    const u = new URL(adresa);
+    if (!u.pathname.endsWith('/odecet')) return puvodniFetch(adresa, moznosti);
+    const posun = Number(u.searchParams.get('offset') || 0);
+    dotazy.push(posun);
+    return new Response(JSON.stringify(velka.slice(posun, posun + Math.min(1000, Number(u.searchParams.get('limit') || 1000)))), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const odecty = await db.odecty();
+  over('motohodiny nad 1000 řádků: přečtou se všechny, i nejnovější', [odecty.length, odecty.at(-1).mth, dotazy], [2300, 2299, [0, 1000, 2000]]);
+  globalThis.fetch = puvodniFetch;
+}
+
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

@@ -73,9 +73,37 @@ export function toast(text, typ = '') {
   toastCasovac = setTimeout(() => t.remove(), typ === 'chyba' ? 5000 : 2600);
 }
 
+/**
+ * Okno přes obrazovku se zavře i tlačítkem Zpět v telefonu a klávesou Esc (CloseWatcher, jinde aspoň Esc) a když se pod
+ * ním změní obrazovka – dřív po „Zpět“ zůstalo viset nad jinou stránkou (23. 12. 2026). Vrací funkci, která hlídání zruší.
+ */
+export function hlidejZavreni(uzel, zavrit) {
+  let hlidac = null;
+  const klavesa = (e) => {
+    if (e.key !== 'Escape' || [...document.querySelectorAll('[aria-modal=true]')].at(-1)?.contains(uzel) === false) return;
+    e.preventDefault();
+    zavrit();
+  };
+  try {
+    hlidac = new window.CloseWatcher();
+    hlidac.onclose = () => zavrit();
+  } catch {
+    document.addEventListener('keydown', klavesa);
+  }
+  const jinam = () => zavrit();
+  window.addEventListener('hashchange', jinam);
+  return () => {
+    window.removeEventListener('hashchange', jinam);
+    document.removeEventListener('keydown', klavesa);
+    hlidac?.destroy();
+  };
+}
+
 /** Spodní panel. obsah(zavrit) vrací uzel. Vrací Promise s hodnotou předanou do zavrit(). */
 export function panel({ titulek, podtitulek, obsah }) {
   return new Promise((resolve) => {
+    let zavreno = false;
+    let prestanHlidat = null;
     // Klávesnice v telefonu zakryje spodek obrazovky. Panel proto držíme ve viditelné části (visualViewport),
     // takže sedí nad klávesnicí a pole, do kterého se píše, je vidět (Michal 30. 11.).
     const vv = window.visualViewport;
@@ -88,20 +116,24 @@ export function panel({ titulek, podtitulek, obsah }) {
       if (pole && zaclona.contains(pole) && pole.matches('input, textarea, select')) pole.scrollIntoView({ block: 'nearest' });
     };
     const zavrit = (hodnota) => {
+      if (zavreno) return;
+      zavreno = true;
+      prestanHlidat?.();
       vv?.removeEventListener('resize', nadKlavesnici);
       vv?.removeEventListener('scroll', nadKlavesnici);
       zaclona.remove();
-      document.body.style.overflow = '';
+      if (!document.querySelector('.zaclona')) document.body.style.overflow = '';   // pod ním může být ještě jedno okno
       resolve(hodnota);
     };
     const zaclona = h('div', { class: 'zaclona', onclick: (e) => { if (e.target === zaclona) zavrit(null); } },
-      h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof titulek === 'string' ? titulek : null },
         h('div', { class: 'uchyt' }),
         titulek && h('h2', null, titulek),
         podtitulek && h('p', { class: 'podtitulek' }, podtitulek),
         obsah(zavrit)));
     document.body.style.overflow = 'hidden';
     document.body.append(zaclona);
+    prestanHlidat = hlidejZavreni(zaclona.querySelector('.panel'), () => zavrit(null));
     vv?.addEventListener('resize', nadKlavesnici);
     vv?.addEventListener('scroll', nadKlavesnici);
     nadKlavesnici();

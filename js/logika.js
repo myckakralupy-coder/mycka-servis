@@ -8,6 +8,8 @@ const DEN_MS = 86400000;
 const fmtPraha = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit',
 });
+/** Den (YYYY-MM-DD) okamžiku v Praze. Ne z textu času – ten je světový a po půlnoci by dal včerejšek. */
+export const denVPraze = (ts) => dnesISO(new Date(ts));
 export function dnesISO(ted = new Date()) { return fmtPraha.format(ted); }
 const utc = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
 export function rozdilDni(od, do_) { return Math.round((utc(do_) - utc(od)) / DEN_MS); }
@@ -731,6 +733,46 @@ export function kontrolaUseku(u, ostatni) {
   return null;
 }
 
+/**
+ * Úprava docházky jednoho dne v políčkách (Michal 23. 12. 2026: „mít možnost přepisovat ostatním docházku“): porovná
+ * políčka s uloženými úseky a řekne, co se má uložit.
+ * radky: [{ u: uložený úsek nebo null, den, prichod: 'HH:MM', odchod: 'HH:MM' nebo '', smazat }]
+ * Vrací { zmeny: [{ akce: 'smazat' | 'upravit' | 'pridat', u, prichod, odchod }], nejdelsi (min) }, nebo { chyba, radek }.
+ * Čas, na který nikdo nesáhl, zůstane i se sekundami. Odchod dřív než příchod = odchod po půlnoci.
+ */
+export function zmenyDne(radky, { dnes = dnesISO(), ted = Date.now() } = {}) {
+  const zmeny = [];
+  const platne = [];
+  let nejdelsi = 0;
+  for (const [radek, r] of (radky || []).entries()) {
+    const u = r.u || null;
+    if (r.smazat) { if (u) zmeny.push({ akce: 'smazat', u }); continue; }
+    if (!u && !r.prichod && !r.odchod) continue;   // prázdný nový řádek
+    if (!r.prichod) return { chyba: 'Vyplň čas příchodu.', radek };
+    const stejnyPrichod = Boolean(u) && r.prichod === casPole(u.prichod);
+    const prichod = stejnyPrichod ? u.prichod : okamzikVPraze(r.den, r.prichod);
+    const stejnyOdchod = Boolean(u) && (r.odchod || '') === casPole(u.odchod);
+    let odchod = null;
+    if (r.odchod) {
+      odchod = stejnyOdchod && stejnyPrichod ? u.odchod : okamzikVPraze(r.den, r.odchod);
+      if (Date.parse(odchod) <= Date.parse(prichod)) odchod = okamzikVPraze(pridejDny(r.den, 1), r.odchod);
+    }
+    const usek = { id: u?.id || `novy-${radek}`, osoba_id: 'kdo', den: r.den, prichod, odchod };
+    if (stejnyPrichod && stejnyOdchod) { platne.push({ usek, radek, zmena: false }); continue; }
+    if (!odchod && r.den < dnes) return { chyba: 'Vyplň i odchod, den už skončil.', radek };
+    const budouci = (t) => Boolean(t) && Date.parse(t) > ted + 5 * 60000;
+    if (budouci(prichod) || budouci(odchod)) return { chyba: !budouci(prichod) && r.odchod <= r.prichod ? 'Odchod je dřív než příchod.' : 'Čas nemůže být v budoucnosti.', radek };
+    if (odchod) nejdelsi = Math.max(nejdelsi, (Date.parse(odchod) - Date.parse(prichod)) / 60000);
+    platne.push({ usek, radek, zmena: true });
+    zmeny.push({ akce: u ? 'upravit' : 'pridat', u, prichod, odchod });
+  }
+  for (const x of platne) {
+    const chyba = x.zmena ? kontrolaUseku(x.usek, platne.map((y) => y.usek)) : null;
+    if (chyba) return { chyba, radek: x.radek };
+  }
+  return { zmeny, nejdelsi };
+}
+
 /** Výplatní den pro daný den práce: nejbližší den v týdnu „tydenKonci“ (5 = pátek) od tohoto dne. */
 export function vyplatniDen(den, tydenKonci = 5) {
   return pridejDny(den, (tydenKonci - denVTydnu(den) + 7) % 7);
@@ -1016,9 +1058,9 @@ export function formatCas(ts) {
   return new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', hour: 'numeric', minute: '2-digit' }).format(new Date(ts));
 }
 export function formatHodiny(minut) {
-  const h = Math.floor(minut / 60);
-  const m = Math.round(minut % 60);
-  return `${h} h ${String(m).padStart(2, '0')} min`;
+  // Zaokrouhluje se celek, ne jen zbytek minut – jinak z 239,6 min vyšlo „3 h 60 min“ (23. 12. 2026).
+  const celkem = Math.round(Math.abs(Number(minut) || 0));
+  return `${minut < 0 && celkem ? '−' : ''}${Math.floor(celkem / 60)} h ${String(celkem % 60).padStart(2, '0')} min`;
 }
 export function formatKc(n) {
   return n == null ? '–' : `${new Intl.NumberFormat('cs-CZ').format(Math.round(n))} Kč`;
@@ -2091,15 +2133,16 @@ export function rimNavrhSpotreby({ kalibrace = [], michani = [], navstevnost = n
   return { naAuto: Math.round((spotreba / aut) * 1000) / 1000, spotreba, aut, od: a.cas, do: b.cas };
 }
 
-// ---------- Síla provozu podle aut za celý den (Michal 29. 11. 2026) ----------
+// ---------- Síla provozu podle aut za celý den (Michal 29. 11. 2026, hranice zvednuté 23. 12. 2026) ----------
+// Velmi silný je od 175 aut (Michal 23. 12. 2026, kdy jich přijelo 177).
 export const UROVNE_PROVOZU = [
-  { max: 50, stupen: 1, nazev: 'Velmi slabý provoz', kratce: 'Velmi slabý' },
-  { max: 80, stupen: 2, nazev: 'Slabý provoz', kratce: 'Slabý' },
-  { max: 110, stupen: 3, nazev: 'Střední provoz', kratce: 'Střední' },
-  { max: 140, stupen: 4, nazev: 'Silný provoz', kratce: 'Silný' },
+  { max: 60, stupen: 1, nazev: 'Velmi slabý provoz', kratce: 'Velmi slabý' },
+  { max: 100, stupen: 2, nazev: 'Slabý provoz', kratce: 'Slabý' },
+  { max: 140, stupen: 3, nazev: 'Střední provoz', kratce: 'Střední' },
+  { max: 174, stupen: 4, nazev: 'Silný provoz', kratce: 'Silný' },
   { max: Infinity, stupen: 5, nazev: 'Velmi silný provoz', kratce: 'Velmi silný' },
 ];
-/** Úroveň provozu pro počet aut za celý den (nebo průměr za den): do 50, 51–80, 81–110, 111–140, 141 a víc. */
+/** Úroveň provozu pro počet aut za celý den (nebo průměr za den): do 60, 61–100, 101–140, 141–174, 175 a víc. */
 export function urovenProvozu(aut) {
   const n = Math.round(Number(aut));
   if (aut == null || !Number.isFinite(n) || n < 0) return null;

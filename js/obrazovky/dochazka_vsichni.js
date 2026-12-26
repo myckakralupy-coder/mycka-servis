@@ -14,10 +14,13 @@ import {
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { kartaNovychZmen, zaznamZmen } from './zmeny_dochazky.js';
 import { obrazovkaDochazka, upravUsek, limitDochazky, stavDne, rozsah } from './dochazka.js';
+import { adresaUpravy, chybejiciOdchody, kartaChybejicich } from './dochazka_uprava.js';
 import { pravidlaVyplaty, zadejZalohu, oznacVyplaceno, kc, pretazeniDneText } from './vyplaty.js';
 import { delkaPretazeni, kartaPretazeniVsech, nactiPretazeni, zmenRozhodnuti } from './pretazeni.js';
 
 const velke = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Do úzké tabulky: „36 h 30“ místo „36 h 30 min“, ať je na telefonu vidět i mzda. */
+const hodinyKratce = (m) => formatHodiny(m).replace(' min', '');
 const hodinyLimitu = (m) => (m % 60 ? formatHodiny(m) : `${m / 60} h`);
 
 export async function obrazovkaDochazkaVsech(ctx) {
@@ -25,12 +28,13 @@ export async function obrazovkaDochazkaVsech(ctx) {
   const pravidla = pravidlaVyplaty(ctx);
   // Minulé a toto výplatní období každého leží vždycky od začátku minulého měsíce dál (týden i měsíc).
   const odVyplat = zacatekMinulehoMesice(ctx.dnes);
-  const [useky, zalohy, sazby, zmeny, pretazeni] = await Promise.all([
+  const [useky, zalohy, sazby, zmeny, pretazeni, bezOdchodu] = await Promise.all([
     ctx.data.dochazka({ od: odVyplat }),
     ctx.data.zalohyVyplaty({ od: odVyplat }).catch(() => []),
     ctx.data.sazby(),
     ctx.data.zmenyDochazky({ od: pridejDny(ctx.dnes, -30) }).catch(() => []),
     nactiPretazeni(ctx),
+    ctx.data.dochazkaBezOdchodu().catch(() => []),
   ]);
   // Lidé, kteří chodí do práce, a kdokoli, kdo v načtené době docházku má (i když už je vypnutý).
   const lide = ctx.zaklad.osoby
@@ -40,6 +44,8 @@ export async function obrazovkaDochazkaVsech(ctx) {
     hlavicka(ctx, 'Docházka a výplaty', { pod: 'všichni', zpet: '/dochazka' }),
     obrazovka(
       pruhUkazky(ctx),
+      h('a', { class: 'tl plne velke uprav-dochazku', href: adresaUpravy() }, '✎ Upravit docházku komukoli'),
+      kartaChybejicich(ctx, chybejiciOdchody(ctx, bezOdchodu)),
       kartaNovychZmen(ctx, zmeny, { odkaz: false }),
       pretazeniZapnuto(ctx.zaklad.nastaveni) ? kartaPretazeniVsech(ctx, pretazeni, { sazby, poZmene: () => ctx.obnov() }) : null,
       kartaVyplat(ctx, { lide, useky, zalohy, sazby, pravidla, pretazeni }),
@@ -192,9 +198,9 @@ function sekceMesice(ctx, { lide, nactene, odNactenych, sazby, pravidla, zmeny, 
         h('td', null, h('button', { type: 'button', class: 'odkaz-jmeno', onclick: () => prepni({ osoba: stav.osoba === r.osoba_id ? '' : r.osoba_id }) }, ctx.jmeno(r.osoba_id)),
           r.chybiOdchod ? h('div', null, h('span', { class: 'stitek cerveny' }, `⚠️ ${r.chybiOdchod}× bez odchodu`)) : null),
         h('td', { class: 'cislo' }, String(r.dni)),
-        h('td', { class: 'cislo' }, formatHodiny(r.minut), r.neproplaceno >= 1 ? h('small', { class: 'pretazeni-den ceka' }, `z toho ${delkaPretazeni(r.neproplaceno)} neproplaceno`) : null),
+        h('td', { class: 'cislo' }, hodinyKratce(r.minut), r.neproplaceno >= 1 ? h('small', { class: 'pretazeni-den ceka' }, `z toho ${delkaPretazeni(r.neproplaceno)} neproplaceno`) : null),
         h('td', { class: 'cislo' }, kc(r) == null ? '–' : formatKc(kc(r)))))),
-      zobrazene.length > 1 ? h('tfoot', null, h('tr', null, h('th', null, 'Celkem'), h('th', null), h('th', { class: 'cislo' }, formatHodiny(celkem.minut)),
+      zobrazene.length > 1 ? h('tfoot', null, h('tr', null, h('th', null, 'Celkem'), h('th', null), h('th', { class: 'cislo' }, hodinyKratce(celkem.minut)),
         h('th', { class: 'cislo' }, formatKc(celkem.kc)))) : null)) : null;
 
     const denBlok = (d) => {

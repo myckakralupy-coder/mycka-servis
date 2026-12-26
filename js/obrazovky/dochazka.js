@@ -16,6 +16,7 @@ import { pravidlaVyplaty, kartaObdobi, popisSazby } from './vyplaty.js';
 import { kartaMehoPretazeni, nactiPretazeni, napisDuvod, zeptejSePoOdchodu } from './pretazeni.js';
 import { posypPredOdchodem } from './posyp.js';
 import { pripominkyPredOdchodem } from './zapisnik.js';
+import { adresaUpravy, chybejiciOdchody, kartaChybejicich, kartaOstatnich } from './dochazka_uprava.js';
 
 /** Které období otevřít: první, ve kterém něco je (týdenní výplata v sobotu: právě skončený týden), jinak to nejnovější. */
 const otevrit = (obdobi) => Math.max(0, obdobi.findIndex((t) => !t.prazdne));
@@ -197,12 +198,15 @@ export async function obrazovkaDochazka(ctx, pohled) {
   const mesicu = ctx.spravce ? Math.min(36, Math.max(2, Number(ctx.parametry().get('mesicu')) || 2)) : 2;
   const od = obdobiVyplaty(pridejMesice(ctx.dnes, -(mesicu - 1)), { obdobi: 'tyden', tydenKonci: pravidla.tydenKonci }).od;
   const odCelych = ctx.spravce ? od : [od, zacatekMinulehoMesice(ctx.dnes)].sort().at(-1);
-  const [useky, sazby, zalohy, zmeny, vsePretazeni] = await Promise.all([
+  const [useky, sazby, zalohy, zmeny, vsePretazeni, dnesVsichni, bezOdchodu] = await Promise.all([
     ctx.data.dochazka({ osoba_id: osobaId, od }),
     ctx.data.sazby().catch(() => []),
     ctx.data.zalohyVyplaty({ osoba_id: osobaId, od }).catch(() => []),
     ctx.data.zmenyDochazky({ osoba_id: osobaId, od: pridejDny(ctx.dnes, ctx.spravce ? -60 : -DNY_OPRAVY_DOCHAZKY) }).catch(() => []),
     nactiPretazeni(ctx, ctx.spravce ? { od } : {}),
+    // správce na své docházce vidí i ostatní: kdo je dnes v práci a komu chybí odchod (Michal 23. 12. 2026)
+    ctx.spravce && jaSam ? ctx.data.dochazka({ od: pridejDny(ctx.dnes, -1) }).catch(() => []) : [],
+    ctx.spravce ? ctx.data.dochazkaBezOdchodu().catch(() => null) : null,
   ]);
   const pretazeni = vsePretazeni.filter((p) => p.osoba_id === osobaId);
   const smi = (u) => smiOpravitUsek(u, { ja: ctx.ja.id, spravce: ctx.spravce, dnes: ctx.dnes });
@@ -226,13 +230,14 @@ export async function obrazovkaDochazka(ctx, pohled) {
   };
   vykresliDnes();
 
-  // Zapomenuté odchody: zaměstnanec jen ty, které si ještě opraví sám (7 dní), správce všechny.
-  const zapomenute = chybiOdchod(useky, { dnes: ctx.dnes }).filter((u) => ctx.spravce || smi(u));
+  // Zapomenuté odchody: zaměstnanec jen ty, které si ještě opraví sám (7 dní).
+  const zapomenute = ctx.spravce ? [] : chybiOdchod(useky, { dnes: ctx.dnes }).filter(smi);
+  // Správce vidí i staré, které už v načtených obdobích nejsou: na své docházce všech, u člověka jen jeho.
+  const chybejici = chybejiciOdchody(ctx, bezOdchodu || useky).filter((u) => jaSam || u.osoba_id === osobaId);
   const pruhyZapomenutych = zapomenute.map((u) => h('div', { class: 'pruh varovani' }, '⚠️',
     h('div', { style: { flex: 1 } },
-      h('b', null, `${nazevDne(u.den)} ${formatDatum(u.den)}: chybí odchod`), ` (příchod ${formatCas(u.prichod)}). `,
-      jaSam ? 'Doplň, kdy jsi odešel/odešla.' : 'Zeptej se, kdy odešel/a, a doplň to.'),
-    smi(u) ? h('button', { class: 'tl svetle', onclick: () => upravUsek(ctx, { den: u.den, osobaId, u, jenOdchod: true, zmeny }) }, 'Doplnit') : null));
+      h('b', null, `${nazevDne(u.den)} ${formatDatum(u.den)}: chybí odchod`), ` (příchod ${formatCas(u.prichod)}). `, 'Doplň, kdy jsi odešel/odešla.'),
+    h('button', { class: 'tl svetle', onclick: () => upravUsek(ctx, { den: u.den, osobaId, u, jenOdchod: true, zmeny }) }, 'Doplnit')));
 
   // Výplatní období (nejnovější první): toto období je vždycky, i když v něm zatím nic není.
   const vsechnaObdobi = souhrnVyplat(useky, { sazba, obdobi, ...pravidla, dnes: ctx.dnes, zalohy, vcetne: [ctx.dnes], pretazeni })
@@ -277,14 +282,11 @@ export async function obrazovkaDochazka(ctx, pohled) {
     }),
     obrazovka(
       pruhUkazky(ctx),
-      pruhyZapomenutych,
+      kartaChybejicich(ctx, chybejici),
       jaSam || dnesni.length ? kartaDnes : null,
-      jaSam ? h('a', { class: 'karta karta-odkaz odkaz-vsichni', href: '#/dochazka/vsichni' },
-        h('div', { class: 'radek' },
-          h('div', { class: 'hlavni' },
-            h('h2', null, '👥 Docházka a výplaty všech'),
-            h('p', { class: 'popis' }, 'Kdo kdy byl po dnech, úpravy, zálohy a kolik komu vyplatit.')),
-          h('span', { class: 'sipka-odkaz', 'aria-hidden': 'true' }, '›'))) : null,
+      h('a', { class: 'tl plne velke uprav-dochazku', href: adresaUpravy(jaSam ? '' : osobaId, jaSam ? '' : ctx.dnes) },
+        jaSam ? '✎ Upravit docházku komukoli' : `✎ Upravit docházku: ${osoba?.jmeno || ''}`),
+      jaSam ? kartaOstatnich(ctx, dnesVsichni) : null,
       h('h2', { class: 'sekce-titulek' }, obdobi === 'mesic' ? '💰 Výplatní měsíce' : '💰 Výplatní týdny'),
       h('p', { class: 'vyplata-sazba' }, popisSazby(sazba, obdobi, pravidla.tydenKonci),
         h('a', { href: '#/sprava/lide', class: 'vyplata-zmenit' }, 'změnit')),
@@ -326,6 +328,7 @@ function kartaPoslednichDni(ctx, { useky, dnesni, oprav, smi, osobaId, zmeny }) 
  */
 export async function upravUsek(ctx, { den, osobaId, u = null, jenOdchod = false, volbaDne = false, zmeny = [], lide = null }) {
   const spravce = ctx.spravce;
+  const sDnem = volbaDne || Boolean(spravce && u && !jenOdchod);   // správce přesune i uložený úsek na jiný den
   const volbaKomu = !u && !osobaId && lide?.length ? vyber(lide.map((o) => [o.id, o.jmeno]), { jednaJedina: true }) : null;
   const ciziJmeno = (() => {
     const kdo = u?.osoba_id || osobaId;
@@ -347,8 +350,9 @@ export async function upravUsek(ctx, { den, osobaId, u = null, jenOdchod = false
   const spatne = (text) => { chyba.textContent = text; return null; };
   /** Zkontroluje pole a vrátí { p, o }, nebo vypíše chybu do okna a vrátí null. */
   const casy = () => {
-    const den2 = volbaDne ? datum.value : den;
-    const p = jenOdchod ? u.prichod : (den2 && prichod.value ? okamzikVPraze(den2, prichod.value) : null);
+    const den2 = sDnem ? datum.value : den;
+    const beze = jenOdchod || (u && den2 === u.den && prichod.value === casPole(u.prichod));   // na příchod nikdo nesáhl
+    const p = beze ? u.prichod : (den2 && prichod.value ? okamzikVPraze(den2, prichod.value) : null);
     if (!den2 || !p) return spatne('Vyplň den a čas příchodu.');
     if (!odchod.value && (jenOdchod || !bezOdchodu)) return spatne('Vyplň čas odchodu.');
     const denP = jenOdchod ? u.den : den2;
@@ -368,12 +372,12 @@ export async function upravUsek(ctx, { den, osobaId, u = null, jenOdchod = false
 
   const vysledek = await panel({
     titulek: `${jenOdchod ? 'Doplnit odchod' : u ? 'Upravit úsek' : 'Přidat úsek'}${ciziJmeno}`,
-    podtitulek: `${volbaDne ? '' : `${nazevDne(den)} ${formatDatum(den)}. `}${spravce
+    podtitulek: `${sDnem ? '' : `${nazevDne(den)} ${formatDatum(den)}. `}${spravce
       ? 'Ruční změna se u úseku označí a zapíše do záznamu změn.'
       : 'Oprava se zapíše do záznamu změn a Michal ji uvidí.'}`,
     obsah: (zavrit) => h('div', null,
       volbaKomu ? h('div', { class: 'pole' }, h('div', { class: 'label' }, 'Komu'), volbaKomu.uzel) : null,
-      volbaDne ? pole('Den', datum) : null,
+      sDnem ? pole('Den', datum) : null,
       jenOdchod ? h('p', { class: 'popis' }, `Příchod ${formatCas(u.prichod)}`) : pole('Příchod', prichod),
       pole(jenOdchod || !bezOdchodu ? 'Odchod' : spravce ? 'Odchod (prázdné = ještě je v práci)' : 'Odchod (prázdné = ještě jsem v práci)', odchod),
       pole(spravce ? 'Poznámka ke změně (nepovinné)' : 'Proč to opravuješ? (Michal to uvidí)', duvod),

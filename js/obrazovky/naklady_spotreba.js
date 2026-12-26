@@ -1,7 +1,7 @@
 // 🔬 Spotřeba, 📈 Trh a 🎛️ Proměnné (Náklady, Michal 15. 12.): kolik vody, elektřiny a tepla by myčka měla spotřebovat podle
 // motohodin, počasí a štítků proti faktuře, ceny proti trhu a místo, kde se všechna čísla modelu mění a přidávají.
 import { h, panel, potvrd, toast, prazdne, nahrad, vyber } from '../ui.js';
-import { formatKc, formatDatum, formatCas, dnesISO, nazevMesice, pridejDny, radaVodomeru } from '../logika.js';
+import { formatKc, formatDatum, formatCas, formatHodiny, dnesISO, nazevMesice, pridejDny, radaVodomeru } from '../logika.js';
 import { MEDIA, SKUPINY_SPOTREBY, ZAKLADY, JEDNOTKY, ZDROJE_HODNOT, VYCHOZI_SPOTREBA, spocitejSpotrebu, spocitejVzorec, ctiPromenne, promennaNebo, dopocitejHodnotu, hledejTopeni, vodaNaDen, cenaKDni, vykonTopeni, ztrataTrubky, bilanceTeple, chybeloTepla, hledejMrazoveTeplo } from '../spotreba.js';
 import { sloupce, cary, legenda, zkratka, BARVY, SEDA } from '../grafy.js';
 import { kartaNalezu } from './naklady.js';
@@ -94,7 +94,7 @@ function rozpadSpotreby(ctx, n, m, k) {
   const radekT = (nazev, mn, trida = '', pozn = null) => h('tr', { class: trida }, h('td', null, nazev, pozn ? h('small', { class: 'jednotka' }, pozn) : null), h('td', null, cz(mn, M.des)), h('td', null, kc(mn)));
   return h('div', { class: 'rozpad' },
     h('h3', { class: 'podnadpis' }, `${nazevMesice(m.obdobi)}${m.bezi ? ' (zatím)' : ''}`, m.mth != null ? h('small', null, `${cz(m.mth, 0)} motohodin${m.mthZdroj === 'trzba' ? ' podle tržby' : m.mthZdroj === 'odhad' ? ' (odhad)' : ''}`) : null),
-    h('table', { class: 'tabulka-energii rozpad-tabulka' },
+    h('div', { class: 'tabulka-posuv' }, h('table', { class: 'tabulka-energii rozpad-tabulka' },
       h('thead', null, h('tr', null, h('th', null, ''), h('th', null, M.jednotka), h('th', null, 'Kč'))),
       h('tbody', null,
         polozky.map((p) => h('tr', null,
@@ -102,7 +102,7 @@ function rozpadSpotreby(ctx, n, m, k) {
           h('td', null, cz(p.mnozstvi, M.des)), h('td', null, kc(p.mnozstvi)))),
         radekT(h('b', null, 'Podle modelu'), m.model[k], 'soucet'),
         x.faktura != null ? radekT(h('b', null, 'Faktura'), x.faktura, 'soucet') : null,
-        x.rozdil != null ? radekT(h('b', null, x.rozdil >= 0 ? 'Navíc' : 'Míň'), x.rozdil, x.uroven || '', `${procent(x.podil)}${k === 'elektrina' ? ` · jako ${cz(m.prikonNavic, 1)} kW pořád` : ''}`) : null)),
+        x.rozdil != null ? radekT(h('b', null, x.rozdil >= 0 ? 'Navíc' : 'Míň'), x.rozdil, x.uroven || '', `${procent(x.podil)}${k === 'elektrina' ? ` · jako ${cz(m.prikonNavic, 1)} kW pořád` : ''}`) : null))),
     k === 'teplo' && x.faktura != null ? h('p', { class: 'napoveda' }, 'Teplo na faktuře je všechno dohromady: voda na mytí, podlahovka, která se hřeje z téže teplé vody přes výměník, i ztráty cestou.') : null);
 }
 
@@ -151,15 +151,15 @@ function kartaTepleVody(ctx, n) {
 /** 🫧 Osmóza a teplá voda na den: kolik, jak dlouho se vyrábí, nejvytíženější den. */
 function kartaVodyNaDen(n, m) {
   const v = vodaNaDen(m, n.p.radky, n.nav);
-  const hod = (x) => `${Math.floor(x)} h ${Math.round((x % 1) * 60)} min`;
+  const hod = (x) => formatHodiny(x * 60);
   const radek = (nazev, o, l, pod = null) => h('tr', null, h('td', null, nazev, pod ? h('small', { class: 'jednotka' }, pod) : null), h('td', null, `${cz(o.osmoza, 0)} l`), h('td', null, hod(o.vyroba)), h('td', null, `${cz(o.tepla, 0)} l`));
   const regeneraci = promennaNebo(n.p.radky, 'zmek_kapacita', 0) ? (m.model.druhy.zmekcena * promennaNebo(n.p.radky, 'tvrdost', 0)) / promennaNebo(n.p.radky, 'zmek_kapacita', 1) : null;
   return h('section', { class: 'karta' },
     h('h2', null, '🫧 Osmóza a teplá voda'),
-    h('table', { class: 'tabulka-energii' },
+    h('div', { class: 'tabulka-posuv' }, h('table', { class: 'tabulka-energii' },
       h('thead', null, h('tr', null, [nazevMesice(m.obdobi), 'Osmóza', 'Vyrábí se', 'Teplá voda'].map((x) => h('th', null, x)))),
       h('tbody', null, radek('Průměrný den', v.prumer), v.nejvic ? radek('Nejvytíženější den', v.nejvic, null, `${formatDatum(v.nejvic.den)}, ${cz(v.nejvic.aut, 0)} aut`) : null,
-        v.velkyDen ? h('tr', null, h('td', null, 'Tvůj odhad', h('small', { class: 'jednotka' }, 'velmi vytížený den')), h('td', null, `${cz(v.velkyDen, 0)} l`), h('td', null, hod(v.velkyDen / promennaNebo(n.p.radky, 'osm_vykon', 300))), h('td', null, '')) : null)),
+        v.velkyDen ? h('tr', null, h('td', null, 'Tvůj odhad', h('small', { class: 'jednotka' }, 'velmi vytížený den')), h('td', null, `${cz(v.velkyDen, 0)} l`), h('td', null, hod(v.velkyDen / promennaNebo(n.p.radky, 'osm_vykon', 300))), h('td', null, '')) : null))),
     h('p', { class: 'napoveda' }, [v.nadrz ? `Zásobník ${cz(v.nadrz, 0)} l stačí na ${cz(v.nadrz / v.prumer.osmoza, 1)} průměrného dne.` : null, v.naAuto ? `Na auto vychází ${cz(v.naAuto, 1)} l osmózy.` : null,
       regeneraci ? `Změkčovač se za měsíc regeneruje asi ${cz(regeneraci, 0)}× a spotřebuje ${cz(regeneraci * promennaNebo(n.p.radky, 'regen_sul', 5), 0)} kg soli.` : null].filter(Boolean).join(' ')));
 }

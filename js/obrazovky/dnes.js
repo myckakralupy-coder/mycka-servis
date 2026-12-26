@@ -5,7 +5,7 @@ import { kartaZapisniku } from './zapisnik.js';
 import { h, ikona, nahrad, panel, zapamatovano, zapamatuj } from '../ui.js';
 import {
   polozkyDne, postupRutiny, odectyTymu, maOdecet, stavyPlanu, kReseni, minutyUseku, dnesniUseky,
-  formatHodiny, pridejDny, formatPred, rozdilDni, terminMth, probihajiciUsek, textOdkladu, prahyServisu, prodejZapnuty,
+  formatHodiny, pridejDny, denVPraze, formatPred, rozdilDni, terminMth, probihajiciUsek, textOdkladu, prahyServisu, prodejZapnuty,
 } from '../logika.js';
 import { hlavickaDomu, obrazovkaKaret, stitekStavu, pruhUkazky, teckaNarocnosti, nahledFotek } from './spolecne.js';
 import { tlacitkaDochazky, stavDne, pravidlaVyplaty, limitDochazky } from './dochazka.js';
@@ -74,7 +74,8 @@ export async function obrazovkaDnes(ctx) {
           h('p', { class: 'popis' }, [cas, minut ? formatHodiny(minut) : ''].filter(Boolean).join(' · ') || 'Docházka')),
         h('a', { class: 'tl text', href: '#/dochazka', 'aria-label': 'Docházka' }, ikona('sipka'))),
       tlacitkaDochazky(ctx, dnesni, (nove) => { dnesni = nove; vykresliDochazku(); }),
-      limitDochazky(ctx, { vPraci: () => Boolean(probihajiciUsek(dnesni, { dnes: ctx.dnes })) }));
+      limitDochazky(ctx, { vPraci: () => Boolean(probihajiciUsek(dnesni, { dnes: ctx.dnes })) }),
+      ctx.spravce ? h('a', { class: 'tl svetle plne', href: '#/dochazka/upravit', style: { marginTop: '10px' } }, '✎ Upravit docházku ostatním') : null);
   };
   if (!ctx.nahled) vykresliDochazku();   // nahlížející docházku nemá
 
@@ -114,7 +115,7 @@ export async function obrazovkaDnes(ctx) {
     skupiny.length || urgentni.length ? h('div', { class: 'rolovaci' }, h('ul', { class: 'seznam' },
       urgentni.map((u) => h('li', null, h('a', { class: 'radek karta-odkaz', href: '#/servis/zavady' },
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, u.nazev),
-          h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(u.zalozeno.slice(0, 10), ctx.dnes))].filter(Boolean).join(' · '))),
+          h('div', { class: 'vedlejsi' }, [ctx.mistaText(u.mista), formatPred(rozdilDni(denVPraze(u.zalozeno), ctx.dnes))].filter(Boolean).join(' · '))),
         h('span', { class: 'stitek cerveny' }, 'urgentní')))),
       skupiny.map((g) => h('li', null, h('a', { class: 'radek karta-odkaz', href: ctx.nahled || ctx.brigada ? '#/servis'
         : `#/servis/zapsat?plan=${g.plan.id}&mista=${g.polozky.map((s) => s.misto_id).join(',')}` },

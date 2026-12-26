@@ -62,7 +62,7 @@ export function hlavickaDomu(ctx) {
 async function menuUctu(ctx) {
   const akce = await panel({
     titulek: ctx.ja.jmeno,
-    podtitulek: ctx.spravce ? 'Správce – vidíš všechno' : 'Zaměstnanec',
+    podtitulek: ctx.spravce ? 'Správce – vidíš všechno' : ctx.brigada ? 'Brigáda' : ctx.nahled ? 'Jen nahlížení' : 'Zaměstnanec',
     obsah: (zavrit) => h('div', null,
       ctx.data.rezim === 'ukazka' ? h('div', { class: 'pruh ukazka' }, 'Ukázkový režim: data jsou jen v tomhle telefonu.') : null,
       // Brigádník bez hesla heslo nemá – účet je jen jeho telefon.

@@ -385,7 +385,7 @@ export async function posypPredOdchodem(ctx) {
     const v = p ? { ...(pocasiNa24h(p) || {}), namereno: namerenoCerstve(p) } : null;
     const pravidlo = pravidloPosypu(v, { kamery: pocasiZKamer(provoz?.pocasi) });
     if (!pravidlo?.treba) return true;
-    const vyzva = dnes.sloty?.odchod || await ctx.data.posypVyzvat('odchod', { teplota: teplotaZapisu(pravidlo.teplota), duvod: popisPravidlaPosypu(pravidlo) });
+    const vyzva = dnes.sloty?.odchod || await sLimitem(() => ctx.data.posypVyzvat('odchod', { teplota: teplotaZapisu(pravidlo.teplota), duvod: popisPravidlaPosypu(pravidlo) }));
     if (vyzva?.stav !== 'ceka') return true;   // posypáno před chvílí – vyřízeno
     const akce = await panel({
       titulek: '🧂 Než odejdeš: posyp',

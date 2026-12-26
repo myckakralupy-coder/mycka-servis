@@ -3,7 +3,7 @@
 // Dotaz je v adrese (…/hledat?q=sítko), takže se po návratu z výsledku zpátky ukáže totéž.
 import { h, ikona, prazdne } from '../ui.js';
 import { hlavicka, obrazovka, teckaNarocnosti } from './spolecne.js';
-import { slovaHledani, skoreHledani, textHledani, formatDatum, formatKc, LIMIT_KNIHY, SEKCE, prodejZapnuty } from '../logika.js';
+import { slovaHledani, skoreHledani, textHledani, formatDatum, denVPraze, formatKc, LIMIT_KNIHY, SEKCE, prodejZapnuty } from '../logika.js';
 import { detailUkolu } from './servis.js';
 
 const NA_ZACATKU = 5;   // v každé skupině se napřed ukáže jen pár nejlepších výsledků
@@ -20,6 +20,7 @@ const STRANKY = [
   ['/servis/zavada', 'Nahlásit závadu', 'závada porucha úkol', (c) => c.smi('servis') && !c.nahled],
   ['/motohodiny', 'Motohodiny', 'odečet počítadla mth', (c) => c.smi('servis') && !c.brigada],
   ['/dochazka', 'Docházka', 'příchod odchod hodiny směna přetažení přesčas důvod schválit proplatit', (c) => !c.nahled],
+  ['/dochazka/upravit', 'Upravit docházku', 'přepsat opravit doplnit chybí odchod příchod ostatní lidi zaměstnanci hodiny zpětně', (c) => c.spravce],
   ['/zapisnik', 'Zápisník / upomínky', 'zápisník úkolníček úkoly poznámky připomínka připomenout upomínka upomínky poznamenat příchod odchod', (c) => !c.nahled],
   ['/prodej', 'Prodej QR a voucherů', 'voucher poukaz vánoční dobití kredit prodat prodal vyúčtování vyúčtovat peníze hotovost', (c) => !c.nahled && prodejZapnuty(c.zaklad?.nastaveni)],
   ['/podnety', 'Podněty ke zlepšení, nápady', 'podnět nápad připomínka zlepšit návrh stížnost soukromě Michalovi', (c) => !c.nahled],
@@ -93,7 +94,7 @@ async function nactiPolozky(ctx) {
       const hotovo = u.stav === 'hotovo';
       out.push({
         skupina: 'Závady a úkoly', nazev: u.nazev, text: `${mistaNazvy(u.mista)} ${u.popis || ''} ${u.druh === 'ukol' ? 'úkol' : 'závada'}`,
-        popis: [ctx.mistaText(u.mista), formatDatum(u.zalozeno.slice(0, 10), true)].filter(Boolean).join(' · '),
+        popis: [ctx.mistaText(u.mista), formatDatum(denVPraze(u.zalozeno), true)].filter(Boolean).join(' · '),
         stitek: hotovo ? ['zeleny', 'vyřešeno'] : u.urgentni ? ['cerveny', 'urgentní'] : ['oranzovy', 'otevřená'],
         poradi: hotovo ? 1 : 0,
         ...(hotovo ? { href: u.mista?.[0] ? `#/servis/kniha?misto=${u.mista[0]}` : '#/servis/kniha' } : { akce: () => detailUkolu(ctx, u) }),

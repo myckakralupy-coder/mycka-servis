@@ -96,7 +96,9 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   `prodeje_zbyva` = nastavení `vouchery_pocty` mínus prodané; čísla prodaných voucherů `cisla`, `vouchery_prodane`),
   `058_pretazeni.sql` (přetažení přes denní strop: proplácí se nejvýš `limit_hodin_den` hodin za den pro všechny
   dohromady od `pretazeni_od`, víc jen schválené – výpočet `pretazeni_minuty`, přehled `pretazeni_prehled`, důvod
-  `pretazeni_duvod`, rozhodnutí `pretazeni_rozhodni`; `dochazka_duvod` píše důvod stejně)
+  `pretazeni_duvod`, rozhodnutí `pretazeni_rozhodni`; `dochazka_duvod` píše důvod stejně),
+  `059_a5_prohozene_boxy.sql` (A5 má prohozené názvy Boxu 4 a 5: `flotily_z_a5` data srovná podle uložené historie;
+  v ostré databázi je od 18. 12. 2026, po případném puštění 030 pustit znovu)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
@@ -141,6 +143,9 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
 - `vendor/tesseract` – čtení čísel z fotek panelu přímo v telefonu (Apache 2.0).
+- `js/data.js` – zápisy bez signálu čekají ve frontě telefonu. Výpadek databáze (502, 503, 504, 429…) se bere stejně jako
+  chybějící signál: čte se z kopie, zápis počká a nikdo se neodhlásí. Co server po odeslání odmítne, ukáže červený pruh
+  nahoře (`js/obrazovky/neodeslane.js`) i s důvodem, jde to zkusit znovu, nebo zahodit.
 - `sw.js` – appka se otevírá rovnou z kopie v telefonu, i bez signálu nebo na slabém. Po každé změně appky přegenerovat:
   `npm run sw` (jinak se změna do telefonů nedostane; hlídá to `test/test_sw.mjs`).
 - `docs/` – [spuštění zkušebního provozu](docs/spusteni.md), [propojení s webem a Klubem](docs/hlaseni-zavad.md).
@@ -199,6 +204,14 @@ Správce má Docházka → Všichni (`#/dochazka/vsichni`): výplaty všech (min
 jedním ťuknutím za celé období – úseky i zálohy), zálohy, které si lidi zapsali, docházku všech po dnech za libovolný
 měsíc (filtr na člověka, ťuknutím na úsek oprava nebo smazání, přidání úseku komukoli, součty za měsíc, chybějící
 odchody a dny nad denním limitem). U každého člověka jsou všechna výplatní období i starší („Starší období“).
+
+**Upravit docházku komukoli** (`#/dochazka/upravit?osoba=…&den=…`, `js/obrazovky/dochazka_uprava.js`, jen správce;
+Michal 23. 12.: „potřebuju ještě mít možnost přepisovat ostatním docházku“): vybere člověka a den a časy přepíše rovnou
+v políčkách, přidá nebo smaže úsek, změní mu den, dnes zapíše příchod nebo odchod za něj. Co se má uložit, spočítá
+`zmenyDne` (logika.js); ukládá se přes `dochazka_uprav/pridej/smaz` (db/018), takže každá změna je v záznamu změn. Vede sem
+tlačítko na úvodu, v Docházce, u člověka i v přehledu všech. Karta „Chybí odchod“ ukazuje úseky bez odchodu všech lidí bez
+ohledu na stáří (`dochazkaBezOdchodu`), protože se počítají jako 0 h; upozorní na ně i „Vyplaceno“. Bez signálu se oprava
+neuloží (do fronty nejde) a appka to řekne.
 
 Po ťuknutí PŘÍCHOD vyskočí okno se zápisníkem „📍 Při příchodu do práce“ (Michal 7. 12.: „Když si píchnu, vyskočí to
 na mě.“): úkoly a poznámky, které ten člověk vidí, nejsou hotové a ještě mu nevyskočily. Úkol jde v okně rovnou

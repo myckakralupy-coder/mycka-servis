@@ -102,6 +102,7 @@ export function kartaObdobi(ctx, t, { osobaId, sazba, otevrena = false, oprav = 
           h('td', null, d.useky.map((u) => h('div', { class: 'usek-v-tabulce' },
             h('span', null, rozsah(u)),
             u.rucne_upraveno ? h('span', { class: 'stitek oranzovy' }, 'upraveno') : null,
+            !u.odchod && u.den < ctx.dnes ? h('span', { class: 'stitek cerveny' }, 'chybí odchod') : null,
             oprav && smi(u) ? h('button', { type: 'button', class: 'tl-upravit', 'aria-label': 'Upravit čas', onclick: () => oprav(u) }, '✎') : null,
             bezSignalu(u).length ? h('small', null, `bez signálu, dorazilo ${bezSignalu(u).map((v) => formatCas(v)).join(', ')}`) : null))),
           h('td', { class: 'cislo' }, formatHodiny(d.minut), pretazeniDneText(d.pretazeni))))))
@@ -119,8 +120,11 @@ export async function oznacVyplaceno(ctx, t, osobaId) {
   const jmeno = ctx.jmeno(osobaId);
   const bezi = t.do >= ctx.dnes;
   const ceka = t.dny.filter((d) => d.pretazeni?.stav === 'ceka').reduce((s, d) => s + d.neproplaceno, 0);
+  // Úsek bez odchodu se počítá jako 0 h – před vyplacením na něj upozornit (23. 12. 2026).
+  const bezOdchodu = nove ? t.dny.flatMap((d) => d.useky).filter((u) => !u.odchod && u.den < ctx.dnes) : [];
   const text = nove
-    ? `${t.nazev}: ${formatHodiny(t.minut)}${t.kProplaceni != null ? `, k výplatě ${kc(t.kProplaceni)}` : ''}.`
+    ? `${bezOdchodu.length ? `⚠️ Chybí odchod: ${bezOdchodu.map((u) => `${formatDatum(u.den)} (příchod ${formatCas(u.prichod)})`).join(', ')}. Počítá se jako 0 h, nejdřív ho doplň. ` : ''}`
+      + `${t.nazev}: ${formatHodiny(t.minut)}${t.kProplaceni != null ? `, k výplatě ${kc(t.kProplaceni)}` : ''}.`
       + `${ceka >= 1 ? ` Přetažení ${delkaPretazeni(ceka)} ještě čeká na tvoje schválení, v částce není.` : ''}`
       + `${bezi ? ` Období ještě běží (do ${formatDatum(t.do)}).` : ''} Docházka i zálohy v tomhle období se zamknou.`
     : `${t.nazev} půjde znovu upravit.`;

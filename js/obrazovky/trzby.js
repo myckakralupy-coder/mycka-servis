@@ -324,9 +324,11 @@ async function nastaveniGoogle(ctx) {
         class: 'tl text', type: 'button', style: { marginTop: '8px', color: 'var(--cervena)' },
         onclick: async () => {
           if (!await potvrd('Odpojit Google tabulky?', 'Appka do nich přestane propisovat. Tabulky samy zůstanou.', { ano: 'Odpojit', nebezpecne: true })) return;
-          await ctx.data.ulozNastaveni('spravce_trzby_google', { tabulky: ulozene.tabulky || {} });
-          ctx.zaklad.nastaveni.spravce_trzby_google = { tabulky: ulozene.tabulky || {} };
-          zavrit(true);
+          try {
+            await ctx.data.ulozNastaveni('spravce_trzby_google', { tabulky: ulozene.tabulky || {} });
+            ctx.zaklad.nastaveni.spravce_trzby_google = { tabulky: ulozene.tabulky || {} };
+            zavrit(true);
+          } catch (e) { ctx.chyba(e); }
         },
       }, 'Odpojit') : null),
   });

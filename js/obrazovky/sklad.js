@@ -387,7 +387,7 @@ function skladChemie(ctx, chemie, pohyby, nakup, vsechny) {
   };
 
   return h('div', null,
-    pise && chemie.length ? h('button', { class: `tl velke plne${kSpocitani.length ? ' oranzove' : ''}`, onclick: () => inventuraChemie(ctx, chemie) },
+    pise && chemie.length ? h('button', { class: `tl velke plne${kSpocitani.length ? ' oranzove' : ''}`, onclick: () => inventuraChemie(ctx, chemie).catch((e) => ctx.chyba(e)) },
       '📋 Inventura – spočítat chemii') : null,
     chemie.length ? h('p', { class: 'sklad-souhrn' }, posledni ? `Naposledy spočítáno ${formatDatum(posledni, true)}` : 'Chemie se v appce ještě nepočítala',
       kSpocitani.length && posledni ? ` · ${kSpocitani.length === chemie.length ? 'je čas spočítat znovu' : `${kSpocitani.length} ${kSpocitani.length < 5 ? 'položky' : 'položek'} spočítat`}` : '') : null,

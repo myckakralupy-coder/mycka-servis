@@ -9,6 +9,7 @@ import { obrazovkaMotohodiny } from './obrazovky/motohodiny.js';
 import { obrazovkaServis, obrazovkaZapsat, obrazovkaZavada } from './obrazovky/servis.js';
 import { obrazovkaDochazka } from './obrazovky/dochazka.js';
 import { obrazovkaDochazkaVsech } from './obrazovky/dochazka_vsichni.js';
+import { obrazovkaUpravDochazku } from './obrazovky/dochazka_uprava.js';
 import { obrazovkaSprava } from './obrazovky/sprava.js';
 import { zkontrolujHlaseni as kontrolaHlaseni, priZmenePoctu } from './obrazovky/hlaseni.js';
 import { zkontrolujUpozorneni, obrazovkaUpozorneni } from './obrazovky/upozorneni.js';
@@ -17,6 +18,7 @@ import { obrazovkaZapisnik, zkontrolujPripominky, pripominkyPoPrichodu } from '.
 import { obrazovkaChat, tlacitkoChatu } from './obrazovky/chat.js';
 import { obrazovkaPodnety } from './obrazovky/podnety.js';
 import { obrazovkaProdej } from './obrazovky/prodej.js';
+import { pruhNeodeslanych } from './obrazovky/neodeslane.js';
 // Hlášení zákazníků, po nich upozornění z webu (nové firmy, členové Klubu), správci opravy docházky
 // (Michal 2. 12.) a připomínky ze zápisníku (3. 12.) – nikdy dvě okna přes sebe.
 const zkontrolujHlaseni = (ctx, volby) => kontrolaHlaseni(ctx, volby)
@@ -52,6 +54,7 @@ const TRASY = [
   [/^\/servis\/zavada$/, obrazovkaZavada],
   [/^\/servis(?:\/(\w+))?$/, obrazovkaServis],
   [/^\/dochazka\/vsichni$/, obrazovkaDochazkaVsech],
+  [/^\/dochazka\/upravit$/, obrazovkaUpravDochazku],
   [/^\/dochazka(?:\/([\w-]+))?$/, obrazovkaDochazka],
   [/^\/sprava(?:\/(\w+))?$/, obrazovkaSprava],
   [/^\/vice$/, obrazovkaVice],
@@ -139,7 +142,8 @@ const ctx = {
   },
   chyba(e) {
     console.error(e);
-    toast(e instanceof ChybaSite ? 'Není signál. Zápis se uložil v telefonu.' : (e.message || 'Něco se nepovedlo.'), 'chyba');
+    // Zápis, který počká v telefonu, chybou nekončí (vrací vFronte). Sem se dostane jen ten, který se neuložil nikam.
+    toast(e instanceof ChybaSite ? `${e.message.split('. ')[0]}. Neuložilo se to, zkus to za chvíli znovu.` : (e.message || 'Něco se nepovedlo.'), 'chyba');
   },
 };
 
@@ -249,7 +253,7 @@ async function vykresli(vynechat = null) {
     if (moje !== vykreslovani || vynechat?.()) return;
     const chat = tlacitkoChatu(ctx, c);   // 💬 chat s AI z každé stránky (kdo ho má zapnutý)
     koren.classList.toggle('s-chatem', !!chat);
-    koren.replaceChildren(offlinePruh() || '', pruhNahledu() || '', obsah, navigace(), chat || '');
+    koren.replaceChildren(pruhNeodeslanych(ctx) || '', offlinePruh() || '', pruhNahledu() || '', obsah, navigace(), chat || '');
     data.nastartovano?.();   // zkrácené čekání na databázi platí jen při otevírání appky
     zkontrolujHlaseni(ctx);
   } catch (e) {
@@ -265,6 +269,14 @@ async function nactiZaklad() {
 }
 
 window.addEventListener('hashchange', () => { vykresli(); window.scrollTo(0, 0); });
+// Plovoucí 💬 při posouvání dolů uhne, ať nezakrývá částky a tlačítka; posunutím nahoru se vrátí (23. 12. 2026).
+let posledniY = 0;
+window.addEventListener('scroll', () => {
+  const y = Math.max(0, window.scrollY);
+  if (Math.abs(y - posledniY) < 12) return;
+  document.querySelector('.chat-fab')?.classList.toggle('uhnul', y > posledniY && y > 40);
+  posledniY = y;
+}, { passive: true });
 // Hledání v celé appce: na počítači klávesa „/“ nebo Ctrl+K (⌘K), když se zrovna nepíše do pole.
 document.addEventListener('keydown', (e) => {
   if (!data.ja || e.defaultPrevented || document.querySelector('.zaclona')) return;
@@ -276,11 +288,8 @@ document.addEventListener('keydown', (e) => {
   ctx.prejdi('/hledat');
 });
 data.priZmene(() => {
-  const pruh = document.querySelector('.offline-pruh');
-  const novy = offlinePruh();
-  if (pruh && novy) pruh.replaceWith(novy);
-  else if (pruh) pruh.remove();
-  else if (novy) koren.prepend(novy);
+  document.querySelectorAll('.offline-pruh').forEach((p) => p.remove());
+  if (data.ja) koren.prepend(...[pruhNeodeslanych(ctx), offlinePruh()].filter(Boolean));
 });
 // Bez signálu: po startu a po návratu signálu stáhnout do telefonu vše potřebné (nejvýš jednou za 30 minut).
 function pripravOffline() {

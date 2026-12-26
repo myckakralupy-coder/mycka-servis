@@ -512,7 +512,7 @@ function supabaseData({ url, klic }) {
   };
   function prekryj(klic, v) {
     if (!Array.isArray(v)) return v;
-    const fronta = nacti('mycka.fronta', []);
+    const fronta = nacti('mycka.fronta', []).filter((p) => !p.kdo || p.kdo === d.ja?.id);
     if (!fronta.length) return v;
     const [rodina, ...par] = klic.split('.');
     const f = PREKRYTI[rodina];
@@ -560,6 +560,19 @@ function supabaseData({ url, klic }) {
     const v = await doLimitu(slib);
     if (v === VYPRSELO) { pozdeji(slib); throw new ChybaSite(); }
     return v;
+  }
+
+  // Supabase vrátí najednou nejvýš 1000 řádků a nic neřekne. Co jich časem může mít víc (motohodiny a platby z A5 přibývají
+  // každý den), se dočte po tisících – jinak by potichu chyběly nejnovější nebo nejstarší dny (kontrola 23. 12. 2026).
+  // Dotaz musí mít jednoznačné řazení, ať se řádky mezi stránkami neopakují ani neztratí.
+  async function vsechny(tabulka, dotaz) {
+    const out = [];
+    for (let posun = 0; posun < 50000; posun += 1000) {
+      const davka = await sb.select(tabulka, `${dotaz}&limit=1000&offset=${posun}`);
+      out.push(...(davka || []));
+      if (!davka || davka.length < 1000) break;
+    }
+    return out;
   }
 
   // Čtení: ze sítě, bez signálu z uložené kopie (případně náhrady); čekající zápisy se promítnou vždy.
@@ -666,7 +679,7 @@ function supabaseData({ url, klic }) {
     } catch (e) {
       if (!(e instanceof ChybaSite)) throw e;
       const fronta = nacti('mycka.fronta', []);
-      fronta.push({ id: uuid(), typ, args, cas: new Date().toISOString() });
+      fronta.push({ id: uuid(), typ, args, cas: new Date().toISOString(), kdo: d.ja?.id || null });
       uloz('mycka.fronta', fronta);
       d.offline = true;
       oznam();
@@ -674,11 +687,26 @@ function supabaseData({ url, klic }) {
     }
   }
 
+  // Čekající zápisy toho, kdo je přihlášený: na sdíleném telefonu se příchod jednoho člověka nesmí odeslat za druhého.
+  const moje = (p) => !p.kdo || p.kdo === d.ja?.id;
+  const mojeFronta = () => nacti('mycka.fronta', []).filter(moje);
+  const SAMOCINNE = new Set(['ulozDenRutiny', 'podnetVideno', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno']);   // nikdo je nedělal rukou
+  const POKUSU = 20;   // chyba 500: zkouší se asi 10 minut, pak zápis přejde mezi nepřijaté a nezdržuje ostatní
   let synchronizuji = false;
   d.fronta = {
-    pocet: () => nacti('mycka.fronta', []).length + nacti('mycka.fronta.fotky', []).length,
-    chyby: () => nacti('mycka.fronta.chyby', []),
-    zahodChyby: () => uloz('mycka.fronta.chyby', []),
+    pocet: () => mojeFronta().length + nacti('mycka.fronta.fotky', []).length,
+    // Zápisy, které server nepřijal. Appka je ukáže nahoře (neodeslane.js), ať se žádný neztratí potichu.
+    chyby: () => nacti('mycka.fronta.chyby', []).filter(moje),
+    zahodChybu(id) { uloz('mycka.fronta.chyby', nacti('mycka.fronta.chyby', []).filter((p) => p.id !== id)); oznam(); },
+    async zkusChybuZnovu(id) {
+      const chyby = nacti('mycka.fronta.chyby', []);
+      const p = chyby.find((x) => x.id === id);
+      if (!p || !ZAPISY[p.typ]) return;
+      const { chyba, pokusu, ...polozka } = p;
+      uloz('mycka.fronta', [...nacti('mycka.fronta', []), polozka]);
+      uloz('mycka.fronta.chyby', chyby.filter((x) => x.id !== id));
+      await d.fronta.odesli();
+    },
     async odesli() {
       if (synchronizuji || !d.ja) return;
       synchronizuji = true;
@@ -695,8 +723,9 @@ function supabaseData({ url, klic }) {
               if (e instanceof ChybaSite) break;
               // Už nahraná (odpověď se předtím ztratila) není chyba.
               if (!/exist|duplicate/i.test(e.message)) {
+                if (e.status === 401) break;   // přihlášení vypršelo: počká na nové přihlášení
                 uloz('mycka.fronta.chyby', [...nacti('mycka.fronta.chyby', []),
-                  { id: uuid(), typ: 'fotka', args: { cesta }, cas: new Date().toISOString(), chyba: e.message }]);
+                  { id: uuid(), typ: 'fotka', args: { cesta }, cas: new Date().toISOString(), kdo: d.ja?.id || null, chyba: e.message }]);
               }
             }
           }
@@ -705,20 +734,26 @@ function supabaseData({ url, klic }) {
           uloz('mycka.fronta.fotky', fotky);
         }
         if (fotky.length) { d.offline = true; return; }
-        let fronta = nacti('mycka.fronta', []);
+        let fronta = mojeFronta();
         while (fronta.length) {
           const polozka = fronta[0];
           try {
             await ZAPISY[polozka.typ](polozka.args);
           } catch (e) {
-            if (e instanceof ChybaSite) break;
+            // Bez signálu, výpadek databáze nebo vypršelé přihlášení: zápis zůstane ve frontě a zkusí se znovu.
+            if (e instanceof ChybaSite || e.status === 401) break;
+            const pokusu = (polozka.pokusu || 0) + 1;
+            if (e.status >= 500 && pokusu < POKUSU) {
+              uloz('mycka.fronta', nacti('mycka.fronta', []).map((p) => (p.id === polozka.id ? { ...p, pokusu } : p)));
+              break;
+            }
             // Docházka už zapsaná (např. dvojí odeslání) není chyba.
-            if (!/už je zapsan/i.test(e.message)) {
+            if (!/už je zapsan/i.test(e.message) && !SAMOCINNE.has(polozka.typ)) {
               uloz('mycka.fronta.chyby', [...nacti('mycka.fronta.chyby', []), { ...polozka, chyba: e.message }]);
             }
           }
-          fronta = nacti('mycka.fronta', []).filter((p) => p.id !== polozka.id);
-          uloz('mycka.fronta', fronta);
+          uloz('mycka.fronta', nacti('mycka.fronta', []).filter((p) => p.id !== polozka.id));
+          fronta = mojeFronta();
         }
         d.offline = fronta.length > 0;
       } finally {
@@ -819,7 +854,7 @@ function supabaseData({ url, klic }) {
     return { mista, plany, rutina, nastaveni: Object.fromEntries(nastaveni.map((n) => [n.klic, n.hodnota])), osoby };
   });
   d.odecty = ({ od } = {}) => cti(`odecty.${od || ''}`, () =>
-    sb.select('odecet', `select=misto_id,datum,mth,zapsal,fotky,zdroj&order=datum${od ? `&datum=gte.${od}` : ''}`));
+    vsechny('odecet', `select=misto_id,datum,mth,zapsal,fotky,zdroj&order=datum,misto_id${od ? `&datum=gte.${od}` : ''}`));
   d.posledni = () => cti('posledni', () => sb.select('plan_posledni', 'select=*'));
   // Odložit servisní úkon na vybraných místech o dny / motohodiny (jen správce, db/022) a zrušit odklad.
   d.odlozitUkon = ({ plan_id, mista, o_dni = null, o_mth = null, duvod = null }) =>
@@ -1088,13 +1123,13 @@ function supabaseData({ url, klic }) {
     const od = `${Number(dnesISO().slice(0, 4)) - 2}-01-01`;
     const t = (tabulka, dotaz) => sb.select(tabulka, dotaz);
     const [vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet, hotovost, nalezy, trhStav, osoby, sazby, dochazka, pretazeni] = await Promise.all([
-      t('vyuctovani', `select=*&obdobi=gte.${od}&order=obdobi`), t('odecet', `select=misto_id,datum,mth&datum=gte.${od}&order=datum.desc&limit=1000`),
+      t('vyuctovani', `select=*&obdobi=gte.${od}&order=obdobi`), vsechny('odecet', `select=misto_id,datum,mth&datum=gte.${od}&order=datum.desc,misto_id`),
       t('meridlo_odecet', 'select=datum,stav&meridlo=eq.voda&order=datum.desc&limit=1000'), t('meridlo_odecet', 'select=id,datum,stav,poznamka,zapsal,fotky&meridlo=eq.bouda&order=datum.desc&limit=1000'),
-      t('trzba', 'select=rok,mesic,vstup'), t('trh_den', `select=den,spot_kc,kurz,teploty&den=gte.${od}&order=den.desc&limit=1000`), t('trh_cena', 'select=*&order=klic,plati_od'), t('spotreba', 'select=*&order=poradi,nazev'),
+      t('trzba', 'select=rok,mesic,vstup'), vsechny('trh_den', `select=den,spot_kc,kurz,teploty&den=gte.${od}&order=den.desc`), t('trh_cena', 'select=*&order=klic,plati_od'), t('spotreba', 'select=*&order=poradi,nazev'),
       t('zaznam', 'select=nazev,datum&nazev=ilike.*zimn*provoz*'), t('faktura', `select=${FAKTURA}&order=vystaveno.desc.nullslast&limit=1000`), t('dodavatel', 'select=*&order=nazev'),
-      t('ucet_pohyb', `select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${od}&order=datum.desc&limit=1000`), t('platba_zarazeni', 'select=*'),
+      vsechny('ucet_pohyb', `select=id,datum,castka,typ,protiucet,vs,nazev_protiuctu,zprava,identifikace,komentar&castka=lt.0&datum=gte.${od}&order=datum.desc,id.desc`), t('platba_zarazeni', 'select=*'),
       t('ucet_fio', 'select=historie_od,stazeno_do'), t('naklad', 'select=id,rok,mesic,datum,druh,castka,popis,komu'), t('nalez', 'select=*'), t('trh_stav', 'select=*'),
-      t('osoba', 'select=id,jmeno,role,aktivni&order=jmeno'), t('osoba_sazba', 'select=osoba_id,sazba_kc_h'), t('dochazka', `select=osoba_id,den,prichod,odchod&odchod=not.is.null&den=gte.${od}&order=den.desc&limit=1000`),
+      t('osoba', 'select=id,jmeno,role,aktivni&order=jmeno'), t('osoba_sazba', 'select=osoba_id,sazba_kc_h'), vsechny('dochazka', `select=osoba_id,den,prichod,odchod&odchod=not.is.null&den=gte.${od}&order=den.desc,id`),
       pretazeniZapnuto(nacti('mycka.cache.zaklad')?.nastaveni) ? sb.rpc('pretazeni_prehled', { p_od: od, p_do: null }) : [],
     ]);
     return { vyuctovani, odecty, vodomer, bouda, vycetky, trhDny, ceny, radky, zaznamy, faktury, dodavatele, pohyby, zarazeni, ucet: ucet[0] || null, hotovost, nalezy, trhStav: trhStav[0] || null, lide: { osoby, sazby, dochazka, pretazeni } };
@@ -1172,7 +1207,7 @@ function supabaseData({ url, klic }) {
     return { stav: stav[0] || null, mesice, zustatky: [...predRokem, ...zustatky] };
   });
   d.pohybyUctu = (od, do_) => cti(`ucetPohyby.${od}.${do_}`, () =>
-    sb.select('ucet_pohyb', `select=*&datum=gte.${od}&datum=lte.${do_}&order=datum.desc,id.desc`));
+    vsechny('ucet_pohyb', `select=*&datum=gte.${od}&datum=lte.${do_}&order=datum.desc,id.desc`));
   d.zustatekUctu = (den) => cti(`ucetZustatek.${den}`, async () =>
     (await sb.select('ucet_zustatek', `select=datum,zustatek&datum=eq.${den}`))[0] || null);
   d.pripojFio = (token) => sb.funkce('fio', { akce: 'pripojit', token });
@@ -1200,7 +1235,7 @@ function supabaseData({ url, klic }) {
   d.flotilyDruh = (firma, druh) => sb.rpc('flotily_druh', { p_firma: firma, p_druh: druh });
   d.flotilyPojmenuj = (osobni, jmeno, druh = null) => sb.rpc('flotily_pojmenuj', { p_osobni: osobni, p_jmeno: jmeno, p_druh: druh });
   // Platby z A5 po dnech a zařízeních (vysavače kartou), posílá je server webu ve 20:00 s útratou karet (db/029).
-  d.a5Dny = (od, doDne) => cti(`a5Dny.${od}.${doDne}`, () => sb.select('a5_den', `select=*&den=gte.${od}&den=lte.${doDne}&order=den`));
+  d.a5Dny = (od, doDne) => cti(`a5Dny.${od}.${doDne}`, () => vsechny('a5_den', `select=*&den=gte.${od}&den=lte.${doDne}&order=den,zarizeni`));
   // Platby kartami s osobním číslem jednotlivě (db/030, server webu 1.39): mytí po dnech, pracovní QR kódy vs. docházka.
   // Supabase vrátí najednou nejvýš 1000 řádků, proto po tisících.
   d.a5Pouziti = (od) => cti(`a5Pouziti.${od}`, async () => {
@@ -1236,6 +1271,8 @@ function supabaseData({ url, klic }) {
     uloz(klic, otisk);
     return v;
   };
+  // Úseky bez odchodu bez ohledu na stáří (správce): staré v přehledu měsíce nejsou vidět a počítají se jako 0 h.
+  d.dochazkaBezOdchodu = () => cti('dochazkaBezOdchodu', () => sb.select('dochazka', 'select=*&odchod=is.null&order=prichod.asc'));
   d.dochazkaAkce = (akce) => zapis('dochazkaAkce', { akce, cas: new Date().toISOString() });
   d.dochazkaDuvod = (duvod) => zapis('dochazkaDuvod', { duvod });
   // Denní limit pro všechny dohromady: jen součet a důvody, bez časů jednotlivých lidí. Bez signálu null.
@@ -1826,7 +1863,7 @@ function ukazkaData(config) {
   const ted = () => new Date().toISOString();
   const chyba = (text) => { throw new ChybaApi(text, 400); };
 
-  d.fronta = { pocet: () => 0, chyby: () => [], zahodChyby() {}, async odesli() {} };
+  d.fronta = { pocet: () => 0, chyby: () => [], zahodChybu() {}, async zkusChybuZnovu() {}, async odesli() {} };
   d.priZmene = () => () => {};
   d.osobyKVyberu = () => st.osoby.filter((o) => smiSe(o.id) && !skoncilPristup(o));
   d.obnovit = async () => {
@@ -2072,6 +2109,8 @@ function ukazkaData(config) {
     ulozit();
   };
   // Tlačítka jako v databázi: PŘÍCHOD otevře úsek, ODCHOD ho uzavře.
+  d.dochazkaBezOdchodu = async () => st.dochazka.filter((u) => !u.odchod && (d.ja.role === 'spravce' || u.osoba_id === kdo()))
+    .sort((a, b) => Date.parse(a.prichod) - Date.parse(b.prichod));
   d.dochazkaAkce = async (akce) => {
     const bezi = probihajiciUsek(st.dochazka.filter((u) => u.osoba_id === kdo()), { dnes: dnesISO() });
     if (akce === 'prichod') {
@@ -2202,7 +2241,7 @@ function ukazkaData(config) {
     ulozit();
   };
   d.limitDne = async () => limitDne(st.dochazka, {
-    zamestnanci: new Set(st.osoby.filter((o) => o.role === 'zamestnanec').map((o) => o.id)),
+    zamestnanci: new Set(st.osoby.filter((o) => ['zamestnanec', 'brigada'].includes(o.role)).map((o) => o.id)),   // jako dochazka_limit_dnes()
     limitMin: Math.round(Number(st.nastaveni.limit_hodin_den ?? 8) * 60), dnes: dnesISO(),
   });
   d.dochazkaDuvod = async (duvod) => {
