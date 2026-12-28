@@ -12,6 +12,7 @@ import { hlavicka, obrazovka, pruhUkazky, nahledFotek } from './spolecne.js';
 import { fotoMeridla } from './foto_meridla.js';
 import { odskrtniOdecet } from './odecty.js';
 import { zimaPodlePocasi } from '../zima.js';
+import { bezPrekryvu, krokPopisku, uOkraje } from '../grafy.js';
 import {
   radaVodomeru, kontrolaVodomeru, neobvyklyVodomer, vodaPoMesicich, rozborVyuctovani, nazevMesice, formatKc, formatDatum, formatCas,
   dnesISO, pridejDny, prehledEnergii, vykyvyEnergii, intervalyVodomeru, trzbaPodlePocitadel, median,
@@ -363,7 +364,7 @@ function kartaBilance(ctx, bilance) {
 
 /** Graf vody po intervalech (m³ za den): spodek mytí, vršek mimo mytí; bez motohodin šedě. */
 function grafVody(intervaly, model) {
-  const W = 340; const V = 180; const L = 30; const P = 6; const T = 12; const D = 26;
+  const W = 340; const V = 188; const L = 34; const P = 6; const T = 14; const D = 30;
   const body = intervaly.map((iv) => {
     const celkem = Math.max(0, iv.zaDen || 0);
     const mimo = model.spolehlive && iv.mimoMyti != null ? Math.min(Math.max(iv.mimoMyti, 0), celkem) : null;
@@ -374,10 +375,11 @@ function grafVody(intervaly, model) {
   const strop = Math.ceil((max * 1.1) / krok) * krok || krok;
   const sirka = (W - L - P) / body.length;
   const y = (v) => T + (V - T - D) * (1 - v / strop);
-  const popsat = (i) => (body.length - 1 - i) % Math.ceil(body.length / 8) === 0;
+  const krokDni = krokPopisku(body.map((b) => formatDatum(b.iv.do)), sirka, 8);
+  const popsat = (i) => (body.length - 1 - i) % krokDni === 0;
   const cary = [];
   for (let v = 0; v <= strop + 1e-9; v += krok) {
-    cary.push(s('line', { x1: L, x2: W - P, y1: y(v), y2: y(v), class: 'mrizka' }), s('text', { x: L - 5, y: y(v) + 3.5, 'text-anchor': 'end' }, cisloKratce(v, 1)));
+    cary.push(s('line', { x1: L, x2: W - P, y1: y(v), y2: y(v), class: 'mrizka' }), s('text', { x: L - 5, y: y(v) + 4.2, 'text-anchor': 'end' }, cisloKratce(v, 1)));
   }
   return s('svg', { viewBox: `0 0 ${W} ${V}`, class: 'graf-energie graf-vody', role: 'img', 'aria-label': 'Voda za den po odečtech: mytí a mimo mytí' },
     cary,
@@ -391,7 +393,7 @@ function grafVody(intervaly, model) {
           s('rect', { x, y: y(b.celkem), width: w, height: Math.max(0, y(b.myti) - y(b.celkem)), class: `sloupec mimo ${b.iv.vykyv?.uroven || ''}` })]
         : [s('rect', { x, y: y(b.celkem), width: w, height: Math.max(0.5, y(0) - y(b.celkem)), class: `sloupec celkem ${b.iv.vykyv?.uroven || ''}` })];
       return s('g', {}, s('title', {}, titulek), sloupce,
-        popsat(i) ? s('text', { x: stred, y: V - 10, 'text-anchor': 'middle' }, formatDatum(b.iv.do)) : null);
+        popsat(i) ? s('text', { x: uOkraje(stred, formatDatum(b.iv.do), W), y: V - 11, 'text-anchor': 'middle' }, formatDatum(b.iv.do)) : null);
     }));
 }
 
@@ -618,18 +620,27 @@ function krokOsy(max) {
 
 /** Sloupcový graf po měsících; zvýrazněné měsíce (výkyvy) barevně, odhad průhledně, obvyklá hodnota čárkovaně. */
 function grafSloupcu(body, { des = 0, jednotka = '', zvyraznit = new Map(), odhad = new Set(), obvykle = null }) {
-  const W = 340; const V = 210; const L = 42; const P = 6; const T = 18; const D = 30;
+  const W = 340; const V = 216; const L = 50; const P = 6; const T = 20; const D = 32;
   const hodnoty = body.map((b) => b.hodnota).filter((x) => x != null);
   if (!hodnoty.length) return h('p', { class: 'vedlejsi' }, 'Pro tenhle ukazatel zatím nejsou data.');
   const krok = krokOsy(Math.max(...hodnoty, obvykle || 0) * 1.1);
   const strop = Math.ceil((Math.max(...hodnoty, obvykle || 0) * 1.1) / krok) * krok || krok;
   const sirka = (W - L - P) / body.length;
   const y = (v) => T + (V - T - D) * (1 - v / strop);
-  const popsat = (i) => (body.length - 1 - i) % Math.ceil(body.length / 9) === 0;   // popisků nejvýš 9, poslední vždy
+  const krokMesicu = krokPopisku(body.map((b) => popisek(b.obdobi)), sirka);
+  const popsat = (i) => (body.length - 1 - i) % krokMesicu === 0;   // jen tolik popisků, kolik se jich vejde, poslední vždy
+  // Čísla nad sloupci: nejdřív výkyvy, pak „obvykle“, pak popsané měsíce a zbytek jen tam, kde se vejde
+  const cislo = (b, i) => {
+    const text = `${odhad.has(b.obdobi) ? '≈' : ''}${cisloKratce(b.hodnota, des)}`;
+    return { i, text, x: uOkraje(L + sirka * i + sirka / 2, text, W, 11.5), y: y(b.hodnota) - 3, poradi: zvyraznit.has(b.obdobi) ? 0 : popsat(i) ? 2 : 3 };
+  };
+  const cisla = body.map((b, i) => (b.hodnota == null ? null : cislo(b, i)));
+  const popisObvykle = obvykle == null ? null : { text: `obvykle ${cisloKratce(obvykle, des)}`, x: L + 3, y: y(obvykle) - 3, kotva: 'start', poradi: 1 };
+  const videt = bezPrekryvu([...cisla, popisObvykle].filter((c) => c && (body.length <= 12 || c.poradi < 3)).sort((a, b) => a.poradi - b.poradi || (b.i ?? 0) - (a.i ?? 0)), 11.5);
   const cary = [];
   for (let v = 0; v <= strop + 1e-9; v += krok) {
     cary.push(s('line', { x1: L, x2: W - P, y1: y(v), y2: y(v), class: 'mrizka' }),
-      s('text', { x: L - 5, y: y(v) + 3.5, 'text-anchor': 'end' }, cisloKratce(v)));
+      s('text', { x: L - 5, y: y(v) + 4.2, 'text-anchor': 'end' }, cisloKratce(v)));
   }
   return s('svg', { viewBox: `0 0 ${W} ${V}`, class: 'graf-energie', role: 'img', 'aria-label': `Vývoj po měsících (${jednotka})` },
     cary,
@@ -642,17 +653,16 @@ function grafSloupcu(body, { des = 0, jednotka = '', zvyraznit = new Map(), odha
           : s('rect', { x, y: y(b.hodnota), width: w, height: Math.max(0.5, y(0) - y(b.hodnota)), rx: 2.5,
             class: `sloupec ${zvyraznit.get(b.obdobi) || ''} ${odhad.has(b.obdobi) ? 'odhad' : ''}` },
           s('title', {}, `${nazevMesice(b.obdobi)}: ${cz(b.hodnota, des)} ${jednotka}${odhad.has(b.obdobi) ? ' (motohodiny jen odhadem)' : ''}`)),
-        b.hodnota == null || (body.length > 12 && !popsat(i) && !zvyraznit.has(b.obdobi)) ? null
-          : s('text', { x: stred, y: y(b.hodnota) - 3, 'text-anchor': 'middle', class: 'hodnota' }, `${odhad.has(b.obdobi) ? '≈' : ''}${cisloKratce(b.hodnota, des)}`),
-        popsat(i) ? s('text', { x: stred, y: V - 12, 'text-anchor': 'middle' }, popisek(b.obdobi)) : null);
+        videt.has(cisla[i]) ? s('text', { x: cisla[i].x, y: cisla[i].y, 'text-anchor': 'middle', class: 'hodnota' }, cisla[i].text) : null,
+        popsat(i) ? s('text', { x: uOkraje(stred, popisek(b.obdobi), W), y: V - 12, 'text-anchor': 'middle' }, popisek(b.obdobi)) : null);
     }),
     obvykle != null ? [s('line', { x1: L, x2: W - P, y1: y(obvykle), y2: y(obvykle), class: 'obvykle' }),
-      s('text', { x: L + 3, y: y(obvykle) - 3, 'text-anchor': 'start', class: 'obvykle-text' }, `obvykle ${cisloKratce(obvykle, des)}`)] : null);
+      s('text', { x: popisObvykle.x, y: popisObvykle.y, 'text-anchor': 'start', class: 'obvykle-text' }, popisObvykle.text)] : null);
 }
 
 /** Spojnicový graf cen za jednotku (víc řad, mezery tam, kde měsíc chybí). */
 function grafCen(mesice, rady) {
-  const W = 340; const V = 200; const L = 36; const P = 18; const T = 14; const D = 30;
+  const W = 340; const V = 206; const L = 40; const P = 22; const T = 14; const D = 32;
   const vse = rady.flatMap((r) => mesice.map((m) => m.ceny[r.klic])).filter((x) => x != null);
   if (mesice.length < 2 || !vse.length) return h('p', { class: 'vedlejsi' }, 'Na graf je potřeba aspoň dvě vyúčtování.');
   const krok = krokOsy(Math.max(...vse) * 1.15);
@@ -661,11 +671,12 @@ function grafCen(mesice, rady) {
   const y = (v) => T + (V - T - D) * (1 - v / strop);
   const cary = [];
   for (let v = 0; v <= strop + 1e-9; v += krok) {
-    cary.push(s('line', { x1: L, x2: W - P, y1: y(v), y2: y(v), class: 'mrizka' }), s('text', { x: L - 5, y: y(v) + 3.5, 'text-anchor': 'end' }, cisloKratce(v, 1)));
+    cary.push(s('line', { x1: L, x2: W - P, y1: y(v), y2: y(v), class: 'mrizka' }), s('text', { x: L - 8, y: y(v) + 4.2, 'text-anchor': 'end' }, cisloKratce(v, 1)));
   }
+  const krokMesicu = krokPopisku(mesice.map((m) => popisek(m.obdobi)), (W - L - P) / Math.max(1, mesice.length - 1));
   return s('svg', { viewBox: `0 0 ${W} ${V}`, class: 'graf-energie', role: 'img', 'aria-label': 'Cena elektřiny za kWh po měsících' },
     cary,
-    mesice.map((m, i) => ((mesice.length - 1 - i) % Math.ceil(mesice.length / 9) === 0
+    mesice.map((m, i) => ((mesice.length - 1 - i) % krokMesicu === 0
       ? s('text', { x: x(i), y: V - 12, 'text-anchor': 'middle' }, popisek(m.obdobi)) : null)),
     rady.map((r) => {
       const useky = [];

@@ -22,8 +22,10 @@
   --stin: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 14px rgba(16, 24, 40, .04);
   --r: 14px;
   --nav-vyska: 62px;
-  /* Větší písmo všude (Michal 2. 12.): všechny velikosti v appce jsou v rem, takže stačí zvětšit základ. */
-  font-size: 17px;
+  /* Větší písmo všude (Michal 2. 12. a znovu 28. 12.: „Zvetsi jeste pismo“): všechny velikosti v appce jsou v rem, takže stačí
+     zvětšit základ (15 → 17 → 19 px). Šířky sloupců s textem jsou proto taky v rem. Výjimka jsou popisky v grafech:
+     ty jsou v jednotkách obrázku (viz js/grafy.js). */
+  font-size: 19px;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -99,7 +101,7 @@ a { color: var(--modra); }
 .nav a {
   flex: 1; height: var(--nav-vyska); display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 3px; text-decoration: none; color: var(--text3);
-  font-size: .76rem; font-weight: 600; position: relative;
+  font-size: min(.76rem, 3.3vw); font-weight: 600; position: relative;   /* šest záložek vedle sebe: na telefonu víc nejde */
 }
 .nav a svg { width: 22px; height: 22px; }
 .nav-vnitrek > a { min-width: 0; }
@@ -194,6 +196,11 @@ a { color: var(--modra); }
 .seznam > li:last-child { padding-bottom: 0; }
 .radek { display: flex; align-items: center; gap: 10px; }
 .radek .hlavni { flex: 1; min-width: 0; }
+/* Když se štítky nebo tlačítko vedle jména nevejdou (telefon), spadnou pod něj, ať ho nepřekryjí. */
+.radek.zalomit { flex-wrap: wrap; row-gap: 6px; }
+.radek.zalomit > .hlavni { flex: 99 1 12rem; }
+.radek > .hlavni > .stitky > .stitek { white-space: normal; }
+.radek-akce { flex: 1 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .radek .nazev { font-weight: 600; }
 .radek .vedlejsi { color: var(--text2); font-size: .9rem; margin-top: 2px; }
 .radek-tl { width: 100%; text-align: left; border: 0; background: none; padding: 0; }
@@ -215,6 +222,10 @@ a { color: var(--modra); }
 .sekce-rutiny > summary .pocet, .sekce-rutiny > .sekce-hlava .pocet { margin-left: auto; font-size: .9rem; color: var(--text2); font-weight: 600; }
 .sekce-rutiny > summary .sipka { transition: transform .2s; color: var(--text3); }
 .sekce-rutiny[open] > summary .sipka { transform: rotate(90deg); }
+/* Plány servisu: když se stav vedle názvu nevejde (telefon), spadne pod něj. */
+.sekce-rutiny.plan > summary { flex-wrap: wrap; row-gap: 6px; }
+.sekce-rutiny.plan > summary .pocet { margin-left: 0; }
+.plan-nazev { flex: 99 1 11rem; min-width: 0; overflow-wrap: anywhere; }
 .sekce-rutiny.hotova > summary .pocet, .sekce-rutiny.hotova > .sekce-hlava .pocet { color: var(--zelena); }
 .sekce-obsah { padding: 0 14px 8px; }
 .box-titulek {
@@ -288,6 +299,7 @@ a { color: var(--modra); }
 }
 .vstup:focus { border-color: var(--antracit); box-shadow: 0 0 0 3px rgba(38, 43, 50, .12); }
 .vstup.velky { font-size: 1.6rem; font-weight: 700; text-align: center; letter-spacing: .04em; min-height: 52px; }
+.vstup.velky::placeholder { font-size: min(1.6rem, 6.8vw); }
 .vstup.chyba { border-color: var(--cervena); }
 textarea.vstup { min-height: 90px; resize: vertical; }
 .chyba-text { color: var(--cervena); font-size: .9rem; margin-top: 6px; font-weight: 600; }
@@ -349,6 +361,7 @@ textarea.vstup { min-height: 90px; resize: vertical; }
   text-decoration: none; font-weight: 700; font-size: .94rem; box-shadow: var(--stin);
 }
 .zalozky a.aktivni { background: var(--antracit); color: #fff; }
+@media (max-width: 430px) { .zalozky { gap: 5px; } .zalozky a { padding-left: 11px; padding-right: 11px; } }
 
 /* ---------- Docházka ---------- */
 .stav-dne { text-align: center; padding: 2px 0 10px; }
@@ -439,7 +452,7 @@ textarea.vstup { min-height: 90px; resize: vertical; }
 .provoz-trend { margin: 4px 0 10px; padding: 10px 0 0; border-top: 1px solid var(--cara); }
 .provoz-trend h3 { font-size: .95rem; margin: 0 0 6px; }
 .provoz-trend-radek { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
-.provoz-trend-nazev { width: 46px; flex: none; font-size: .8rem; font-weight: 700; color: var(--text2); }
+.provoz-trend-nazev { width: 2.7rem; flex: none; font-size: .8rem; font-weight: 700; color: var(--text2); }
 .provoz-trend-radek .hlavni { min-width: 0; }
 .provoz-trend-radek .hlavni b { display: block; font-size: .92rem; }
 .provoz-trend-radek .hlavni span { display: block; font-size: .78rem; color: var(--text2); }
@@ -764,7 +777,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 }
 .volat.web { background: var(--modra-bg); }
 .kontakt-detail .udaj { display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--cara); align-items: flex-start; }
-.kontakt-detail .udaj > span { width: 22px; text-align: center; flex: none; }
+.kontakt-detail .udaj > span { width: 1.5rem; text-align: center; flex: none; }
 .kontakt-detail .udaj a { word-break: break-word; }
 
 /* ---------- Ředění RIMu ---------- */
@@ -875,7 +888,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .chemie-radek > .radek-tl { flex: 1; min-width: 0; }
 .chemie-minus { flex: none; min-width: 56px; min-height: 48px; font-size: 1.08rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .inventura { display: flex; flex-direction: column; gap: 8px; }
-.inventura-radek { display: grid; grid-template-columns: 1fr 104px 26px; align-items: center; gap: 8px; }
+.inventura-radek { display: grid; grid-template-columns: 1fr 6.1rem 26px; align-items: center; gap: 8px; }
 .inventura-radek .nazev { font-weight: 600; }
 .inventura-radek .vstup { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .inventura-radek .jednotka { color: var(--text2); font-size: .85rem; }
@@ -904,8 +917,8 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .vyber-metriky button { font-size: .82rem; padding: 6px 10px; }
 .graf-obal { margin: 4px -4px 0; }
 .graf-energie { width: 100%; max-width: 560px; height: auto; display: block; }   /* na počítači by se graf i s písmem nafoukl přes celou šířku */
-.graf-energie text { font-size: 9px; fill: var(--text2); font-family: inherit; }
-.graf-energie text.hodnota { font-size: 8.5px; fill: var(--text); font-weight: 700; }
+.graf-energie text { font-size: 12px; fill: var(--text2); font-family: inherit; }
+.graf-energie text.hodnota { font-size: 11.5px; fill: var(--text); font-weight: 700; }
 .graf-energie .mrizka { stroke: var(--cara); stroke-width: 1; }
 .graf-energie .sloupec { fill: var(--modra); }
 .graf-energie .sloupec.oranzova { fill: #f59e0b; }
@@ -913,7 +926,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .graf-energie .sloupec.info { fill: #94a3b8; }
 .graf-energie .sloupec.odhad { fill-opacity: .45; }
 .graf-energie .obvykle { stroke: var(--text2); stroke-width: 1.2; stroke-dasharray: 4 3; }
-.graf-energie text.obvykle-text { font-size: 8.5px; font-weight: 700; paint-order: stroke; stroke: var(--karta); stroke-width: 3px; }
+.graf-energie text.obvykle-text { font-size: 11.5px; font-weight: 700; paint-order: stroke; stroke: var(--karta); stroke-width: 3px; }
 .graf-energie text.hodnota { paint-order: stroke; stroke: var(--karta); stroke-width: 2.5px; }
 .graf-energie .rada polyline { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
 .graf-energie .rada.silova polyline { stroke: var(--cervena); }
@@ -930,6 +943,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .tabulka-energii th, .tabulka-energii td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--cara); white-space: nowrap; }
 .tabulka-energii th:first-child, .tabulka-energii td:first-child { text-align: left; position: sticky; left: 0; background: var(--karta); }
 .tabulka-energii thead th { border-top: 0; color: var(--text2); font-size: .74rem; }
+@media (max-width: 430px) { .tabulka-energii { font-size: .74rem; } .tabulka-energii th, .tabulka-energii td { padding: 6px 3px; } .tabulka-energii thead th { font-size: .7rem; } }   /* ať se vejde na šířku telefonu */
 .tabulka-energii td.cervena { color: var(--cervena); font-weight: 800; }
 .tabulka-energii td.oranzova { color: var(--oranzova); font-weight: 800; }
 .tabulka-energii td.nahoru { color: var(--cervena); font-weight: 700; }
@@ -985,7 +999,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
   width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: 0; border-radius: 12px;
   padding: 8px 10px; background: var(--bg); color: var(--text); font-size: .95rem;
 }
-.kal-cas { width: 52px; flex: none; font-size: .78rem; font-weight: 700; color: var(--text2); font-variant-numeric: tabular-nums; }
+.kal-cas { width: 3.1rem; flex: none; font-size: .78rem; font-weight: 700; color: var(--text2); font-variant-numeric: tabular-nums; }
 .kal-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .kal-text b { font-weight: 650; }
 .kal-text small { color: var(--text2); font-size: .82rem; }
@@ -1014,7 +1028,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .kal-dnes-polozky { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: .92rem; }
 .kal-dnes-polozky li { display: flex; align-items: center; gap: 8px; }
 .kal-dnes-polozky li > span:nth-child(2) { flex: 1; min-width: 0; }
-.kal-dnes-polozky .kal-cas { width: 44px; }
+.kal-dnes-polozky .kal-cas { width: 2.6rem; }
 .kal-dnes-polozky li.hotovo { color: var(--zelena); }
 .kal-dnes-polozky small { color: var(--text2); }
 .naplanovano-radek { font-size: .82rem; color: var(--modra); font-weight: 600; margin-top: 2px; }
@@ -1030,7 +1044,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .ucet-plus { color: var(--zelena); }
 .ucet-minus { color: var(--cervena); }
 .trzby-velke > div.ucet-vydaje { background: var(--cervena-bg); }
-.ucet-rok .trzby-velke b { font-size: 1.08rem; }
+.ucet-rok .trzby-velke b { font-size: min(1.08rem, 4.8vw); }   /* miliony i s haléři: na telefonu větší nejde, číslo by se rozlomilo */
 .ucet-hlava { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .ucet-hlava h2 { margin: 0; }
 .ucet-datum { width: auto; min-width: 150px; }
@@ -1048,9 +1062,14 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .ucet-souhrn-mesice { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .84rem; color: var(--text2); margin: 0 0 6px; }
 .ucet-souhrn-mesice b { color: var(--text); font-variant-numeric: tabular-nums; }
 .ucet-seznam { list-style: none; margin: 0 0 10px; padding: 0; }
-.ucet-pohyb { display: grid; grid-template-columns: 3.4em 1fr auto; gap: 8px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--cara); }
+.ucet-pohyb { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--cara); }
 .ucet-pohyb-den { color: var(--text2); font-size: .84rem; font-variant-numeric: tabular-nums; }
-.ucet-pohyb-popis { display: flex; flex-direction: column; min-width: 0; }
+/* Název a částka na prvním řádku, popis pod nimi přes celou šířku (na telefonu se jinak mačká do úzkého sloupce). */
+.ucet-pohyb-popis { display: contents; }
+.ucet-pohyb-popis > * { grid-column: 2 / -1; justify-self: start; }
+.ucet-pohyb-popis > b { grid-column: 2; }
+.ucet-pohyb-den, .ucet-pohyb-castka, .ucet-pohyb-popis > b { grid-row: 1; }
+.ucet-pohyb-castka { grid-column: 3; }
 .ucet-pohyb-popis b { font-weight: 600; overflow-wrap: anywhere; }
 .ucet-pohyb-popis small { color: var(--text2); font-size: .8rem; overflow-wrap: anywhere; }
 .ucet-pohyb-castka { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1065,14 +1084,14 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 
 /* ---------- Tržby (jen správce) ---------- */
 .trzby-velke { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-@media (max-width: 374px) { .trzby-velke > div { padding: 10px 9px; } .trzby-velke b, .ucet-rok .trzby-velke b { font-size: 1rem; } }
+@media (max-width: 374px) { .trzby-velke > div { padding: 10px 9px; } .trzby-velke b, .ucet-rok .trzby-velke b { font-size: min(1rem, 4.8vw); } }
 .trzby-velke > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--zelena-bg); }
 .trzby-velke > div + div { background: var(--modra-bg); }
 .trzby-velke span { font-size: .8rem; color: var(--text2); font-weight: 600; }
-.trzby-velke b { font-size: 1.3rem; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.trzby-velke b { font-size: min(1.3rem, max(1.16rem, 5.7vw)); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .trzby-mesice { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
 .trzby-mesic {
-  display: grid; grid-template-columns: 86px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px;
+  display: grid; grid-template-columns: 5.3rem 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px;
   background: var(--karta); box-shadow: var(--stin); text-decoration: none; color: var(--text); border: 1px solid rgba(16, 24, 40, .04);
 }
 .trzby-mesic.prazdny { background: transparent; box-shadow: none; border: 1px dashed var(--cara); }
@@ -1102,10 +1121,10 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-oddil > summary small { color: var(--text3); font-weight: 600; }
 .trzby-oddil > :not(summary) { margin-left: 14px; margin-right: 14px; }
 .trzby-oddil > :last-child { margin-bottom: 14px; }
-.trzby-oddil > .popis { margin-top: -4px; margin-bottom: 8px; font-size: .86rem; }
+.trzby-oddil > .popis { margin: -4px 14px 8px; font-size: .86rem; }
 .trzby-oddil h3 { font-size: .92rem; margin: 12px 0 6px; }
 .trzby-tabulka { display: grid; gap: 6px; }
-.trzby-radek { display: grid; grid-template-columns: 78px minmax(0, 1fr) 96px; align-items: start; gap: 8px; }
+.trzby-radek { display: grid; grid-template-columns: 4.7rem minmax(0, 1fr) 5.65rem; align-items: start; gap: 8px; }
 .trzby-nominal { font-weight: 700; padding-top: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trzby-vysledek { text-align: right; padding-top: 11px; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; gap: 2px; }
 .trzby-vysledek span { font-size: .76rem; color: var(--text2); font-weight: 600; }
@@ -1122,7 +1141,8 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-mince-hlava .trzby-nominal { padding-top: 0; }
 .trzby-mince-hlava .trzby-vysledek { padding-top: 0; flex-direction: row; align-items: baseline; gap: 8px; }
 .trzby-mince-pole { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
-.trzby-oddil-jednoduchy .trzby-radek { grid-template-columns: minmax(0, 1fr) 140px; }
+.trzby-oddil-jednoduchy .trzby-radek { grid-template-columns: minmax(0, 1fr) 7.4rem; }
+.trzby-oddil-jednoduchy .trzby-nominal { white-space: normal; }
 .trzby-oddil-jednoduchy .trzby-radek .trzby-pole-popis { position: static; width: auto; height: auto; clip: auto; display: none; }
 .trzby-vydaje { display: grid; gap: 10px; margin-bottom: 10px; }
 .trzby-vydaj { display: grid; gap: 6px; padding: 10px; border-radius: 12px; background: var(--bg); }
@@ -1212,7 +1232,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-rozdeleni-nahled { margin: 6px 0 10px; padding: 8px 10px; border-radius: 12px; background: var(--bg); }
 .trzby-rozdeleni-rok .udaje { margin-top: 10px; }
 .trzby-podily-nastaveni { display: grid; gap: 8px; margin: 6px 0 10px; }
-.trzby-podil-radek { display: grid; grid-template-columns: 1fr 96px auto 44px; gap: 8px; align-items: center; }
+.trzby-podil-radek { display: grid; grid-template-columns: 1fr 5.65rem auto 2.6rem; gap: 8px; align-items: center; }
 .trzby-poznamka-dole { margin: 10px 6px; }
 .trzby-rozdeleni-mini .tl.text { font-size: .9rem; }
 .trzby-vycetka .trzby-radek.mince .trzby-nominal { color: var(--oranzova); }
@@ -1223,8 +1243,8 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-srovnani-rozdil.nahoru, .trzby-tabulka-srovnani .nahoru { color: var(--zelena); }
 .trzby-srovnani-rozdil.dolu, .trzby-tabulka-srovnani .dolu { color: var(--cervena); }
 .trzby-graf-obal { margin: 6px -4px 0; }
-.trzby-graf { width: 100%; height: auto; display: block; }
-.trzby-graf text { font-size: 9.5px; fill: var(--text2); font-family: inherit; }
+.trzby-graf { width: 100%; max-width: 600px; height: auto; display: block; }
+.trzby-graf text { font-size: 11.5px; fill: var(--text2); font-family: inherit; }
 .trzby-graf .mrizka { stroke: var(--cara); stroke-width: 1; }
 .trzby-graf .rada polyline { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
 .trzby-graf .rada.ted polyline { stroke: var(--modra); }
@@ -1238,7 +1258,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-tabulka-srovnani th:first-child, .trzby-tabulka-srovnani td:first-child { text-align: left; }
 .trzby-tabulka-srovnani thead th { border-top: 0; color: var(--text2); font-size: .78rem; }
 .trzby-tabulka-srovnani tfoot td { font-weight: 800; }
-.trzby-report .trzby-radek-souhrn { display: grid; grid-template-columns: 1fr auto 52px; }
+.trzby-report .trzby-radek-souhrn { display: grid; grid-template-columns: 1fr auto 3.1rem; }
 .trzby-report .trzby-radek-souhrn small { text-align: right; color: var(--text3); }
 .trzby-report .trzby-radek-souhrn.hlavni { grid-template-columns: 1fr auto; }
 .trzby-panel { box-shadow: inset 0 0 0 2px var(--modra-bg), var(--stin); }
@@ -1306,6 +1326,7 @@ button.vice-dlazdice { width: 100%; text-align: left; }
 .trzby-a5-tabulka { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
 .trzby-a5-tabulka th, .trzby-a5-tabulka td { padding: 6px 4px; border-top: 1px solid var(--cara); text-align: right; white-space: nowrap; }
 .trzby-a5-tabulka thead th { border-top: 0; font-size: .74rem; color: var(--text2); font-weight: 700; white-space: normal; vertical-align: bottom; }
+@media (max-width: 430px) { .trzby-a5-tabulka { font-size: .79rem; } .trzby-a5-tabulka th, .trzby-a5-tabulka td { padding: 6px 3px; } .trzby-a5-tabulka thead th { font-size: .68rem; } }
 .trzby-a5-tabulka tbody th { text-align: left; font-weight: 700; }
 .trzby-a5-tabulka tbody th a { color: inherit; }
 .trzby-a5-tabulka tbody th small { display: block; color: var(--text2); font-weight: 500; font-size: .72rem; }
@@ -1382,7 +1403,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 /* ---------- Počítač (široká obrazovka): menu vlevo, širší obsah, karty ve sloupcích (Michal 29. 11.) ---------- */
 .nav a.nav-logo, .nav .nav-pod { display: none; } /* „.nav a“ jinak logo ukáže i ve spodní liště telefonu */
 @media (min-width: 1100px) {
-  :root { --bok: 236px; --sirka: 1180px; }
+  :root { --bok: 15.4rem; --sirka: 1180px; }
   #app { padding-left: var(--bok); }
   .nav {
     top: 0; bottom: 0; left: 0; right: auto; width: var(--bok); border-top: 0; border-right: 1px solid var(--cara);
@@ -1401,7 +1422,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   .nav a.aktivni { background: #fdecee; color: var(--znacka); }
   .nav a.aktivni::before { display: none; }
   .nav a.nav-vice { display: none; }
-  .nav .nav-pod { display: flex; height: 38px; font-size: .92rem; }
+  .nav a.nav-pod:not(.nav-logo) { display: flex; height: auto; min-height: 40px; padding-top: 4px; padding-bottom: 4px; line-height: 1.2; }
   .nav .nav-pod:first-of-type { margin-top: 10px; }
   .nav .odznak { position: static; margin-left: auto; }
   .obrazovka { max-width: var(--sirka); padding: 22px 32px 48px; }
@@ -1435,7 +1456,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
   .den-kal .kal-cas { width: auto; }
   .den-kal .kal-text, .den-kal .kal-text b { overflow-wrap: anywhere; }
   .den-kal .stitek { white-space: normal; max-width: 100%; }
-  .den-kal .smena { font-size: .8rem; padding: 3px 8px 3px 6px; }
+  .den-kal .smena { font-size: .8rem; padding: 3px 8px 3px 6px; flex-wrap: wrap; max-width: 100%; border-radius: 12px; }
 }
 @media (min-width: 1600px) {
   :root { --sirka: 1480px; }
@@ -1621,6 +1642,11 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .flotily-druhy-souhrn b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .flotily-druhy-souhrn small { font-size: .76rem; color: var(--text2); }
 .flotily-druh, .flotily-nezname { scroll-margin-top: 70px; }
+@media (max-width: 430px) {   /* na telefonu součet pod názvem, ne vedle něj */
+  .flotily-druh > summary { flex-wrap: wrap; row-gap: 2px; }
+  .flotily-druh > summary > .trzby-oddil-nazev { flex: 1 1 13rem; }
+  .flotily-druh > summary > small { flex: 1; padding-left: 2rem; }
+}
 .flotily-pojmenovat { display: flex; flex-direction: column; gap: 10px; }
 .flotily-pojmenovat label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: .9rem; }
 
@@ -1898,7 +1924,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 @media (min-width: 700px) {
   .den-vsech-clovek { grid-template-columns: 8em minmax(0, 1fr) auto; grid-template-areas: "jmeno useky hodiny"; }
 }
-.usek-chip { border: 0; border-radius: 8px; padding: 4px 8px; background: var(--bg); font-variant-numeric: tabular-nums; font-size: .92rem;
+.usek-chip { white-space: nowrap; border: 0; border-radius: 8px; padding: 4px 8px; background: var(--bg); font-variant-numeric: tabular-nums; font-size: .92rem;
   box-shadow: inset 0 0 0 1.5px var(--cara); }
 .usek-chip:hover { box-shadow: inset 0 0 0 1.5px var(--text3); }
 .usek-chip.upraveno { box-shadow: inset 0 0 0 1.5px var(--oranzova); }
@@ -1971,7 +1997,7 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .panel-velin p.tlumene { font-size: .86rem; margin: 6px 0 0; }
 
 /* ---------- Flotily: zaměstnanci, mytí zdarma, mytí po dnech a fotky z kamer (Michal 5. 12., db/030) ---------- */
-.flotily-dny .ucet-pohyb, .flotily-mesic-zam .ucet-pohyb { grid-template-columns: 4.8em 1fr auto; }
+.flotily-dny .ucet-pohyb, .flotily-mesic-zam .ucet-pohyb { grid-template-columns: 4.8em minmax(0, 1fr) auto; }
 .flotily-dny-mesic h4 { font-size: .86rem; margin: 10px 0 2px; color: var(--text2); }
 .flotily-mesic-zam { border-top: 1px solid var(--cara); padding: 2px 0; }
 .flotily-mesic-zam > summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; cursor: pointer; padding: 8px 0; }
@@ -2033,10 +2059,10 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 /* ---------- 💸 Náklady, faktury, spotřeba a trh (Michal 15. 12.) ---------- */
 .naklady .napoveda { color: var(--text2); font-size: .86rem; margin: 8px 0 0; }
 .graf { width: 100%; max-width: 600px; height: auto; display: block; }
-.graf text { font-size: 9px; fill: var(--text2); font-family: inherit; }
-.graf text.hodnota { font-size: 9.5px; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: var(--karta); stroke-width: 3px; }
+.graf text { font-size: 12px; fill: var(--text2); font-family: inherit; }
+.graf text.hodnota { font-size: 11.5px; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: var(--karta); stroke-width: 3px; }
 .graf text.vybrany { font-weight: 800; fill: var(--text); }
-.graf text.rok { font-size: 7.5px; fill: var(--text3); font-weight: 400; }
+.graf text.rok { font-size: 10px; fill: var(--text3); font-weight: 400; }
 .graf .mrizka { stroke: var(--cara); stroke-width: 1; }
 .graf .zakladna { stroke: var(--text3); stroke-width: 1; }
 .graf .zona { fill: transparent; }

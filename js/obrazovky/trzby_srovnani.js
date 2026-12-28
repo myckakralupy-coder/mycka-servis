@@ -17,7 +17,7 @@ const ZKRATKY = ['led', 'úno', 'bře', 'dub', 'kvě', 'čvn', 'čvc', 'srp', 'z
 
 /** Spojnicový graf dvou let (mezery tam, kde měsíc chybí). */
 function graf(rok, ted, minule) {
-  const S = 340; const V = 190; const L = 44; const P = 8; const T = 12; const D = 28;
+  const S = 340; const V = 198; const L = 50; const P = 12; const T = 14; const D = 31;
   const max = Math.max(1, ...ted.filter((x) => x != null), ...minule.filter((x) => x != null));
   const krok = max > 400_000 ? 200_000 : max > 100_000 ? 100_000 : 50_000;
   const strop = Math.ceil(max / krok) * krok;
@@ -35,11 +35,11 @@ function graf(rok, ted, minule) {
   const cary = [];
   for (let v = 0; v <= strop; v += krok) {
     cary.push(s('line', { x1: L, x2: S - P, y1: y(v), y2: y(v), class: 'mrizka' }),
-      s('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, v ? `${v / 1000} tis.` : '0'));
+      s('text', { x: L - 7, y: y(v) + 4.2, 'text-anchor': 'end' }, v ? `${v / 1000} tis.` : '0'));
   }
   return s('svg', { viewBox: `0 0 ${S} ${V}`, class: 'trzby-graf', role: 'img', 'aria-label': `Tržba podle počítadel ${rok} a ${rok - 1} po měsících` },
     cary,
-    ZKRATKY.map((z, i) => s('text', { x: x(i), y: V - 10, 'text-anchor': 'middle' }, z)),
+    ZKRATKY.map((z, i) => s('text', { x: x(i), y: V - 11, 'text-anchor': 'middle' }, z)),
     rada(minule, 'rada minule'),
     rada(ted, 'rada ted'));
 }

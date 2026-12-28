@@ -31,8 +31,8 @@ export async function obrazovkaMotohodiny(ctx) {
     vstup.addEventListener('input', () => { vstup.value = vstup.value.replace(/\D/g, ''); zkontroluj(b); });
     return h('div', { class: 'pole' },
       h('div', { class: 'radek', style: { marginBottom: '6px' } },
-        h('label', { class: 'hlavni', style: { fontWeight: 700, fontSize: '1.1rem' } }, ctx.misto(b)),
-        h('span', { class: 'tlumene', style: { fontSize: '.9rem' } }, posl ? `minule ${posl.mth} (${formatDatum(posl.datum)}${posl.robot ? ', 🤖 z panelu' : ''})` : 'zatím bez odečtu')),
+        h('label', { class: 'hlavni', style: { fontWeight: 700, fontSize: '1.1rem', whiteSpace: 'nowrap', flex: '1 0 auto' } }, ctx.misto(b)),
+        h('span', { class: 'tlumene', style: { fontSize: '.9rem', textAlign: 'right' } }, posl ? `minule ${posl.mth} (${formatDatum(posl.datum)}${posl.robot ? ', 🤖 z panelu' : ''})` : 'zatím bez odečtu')),
       vstup, hlaska);
   });
 

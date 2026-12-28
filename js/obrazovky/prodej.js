@@ -257,11 +257,11 @@ export async function obrazovkaProdej(ctx) {
     const lide = vyuctovaniLidi(prodeje);
     return h('section', { class: `karta prodej-stav${lide.length ? '' : ' hotovo'}` },
       h('h2', null, lide.length ? '💰 K vyúčtování' : '✅ Všechno je vyúčtované'),
-      lide.length ? h('ul', { class: 'seznam' }, lide.map((o) => h('li', null, h('div', { class: 'radek' },
+      lide.length ? h('ul', { class: 'seznam' }, lide.map((o) => h('li', null, h('div', { class: 'radek zalomit' },
         h('div', { class: 'hlavni' }, h('div', { class: 'nazev' }, ctx.jmeno(o.osoba_id)),
           h('div', { class: 'vedlejsi' }, [prodeju(o.prodeje.length), `od ${formatDatum(o.prodeje[0].den)}`, !o.hotove ? 'platba na účet' : o.ucet ? `a na účet ${formatKc(o.ucet)}` : null].filter(Boolean).join(' · '))),
-        h('b', { class: 'prodej-cena' }, formatKc(o.hotove || o.ucet)),
-        h('button', { class: 'tl zelene', type: 'button', onclick: () => vyuctovatCloveka(ctx, o, obnov) }, 'Vyúčtovat'))))) : null);
+        h('div', { class: 'radek-akce' }, h('b', { class: 'prodej-cena' }, formatKc(o.hotove || o.ucet)),
+          h('button', { class: 'tl zelene', type: 'button', onclick: () => vyuctovatCloveka(ctx, o, obnov) }, 'Vyúčtovat')))))) : null);
   }
   function kartaZbyva() {
     if (!zbyva.length) return null;

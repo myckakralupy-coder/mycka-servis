@@ -127,7 +127,7 @@ function kartaPlanu(ctx, p, stavy, otevrena, naplanovane = []) {
   const zapsat = `#/servis/zapsat?plan=${p.id}&mista=${(naRade.length ? naRade : stavy).map((s) => s.misto_id).join(',')}`;
   return h('details', { class: `karta sekce-rutiny plan${p.aktivni === false ? ' vypnuty' : ''}`, open: otevrena },
     h('summary', null,
-      h('div', { style: { flex: 1 } },
+      h('div', { class: 'plan-nazev' },
         h('div', null, teckaNarocnosti(p.narocnost), p.nazev),
         h('div', { class: 'tlumene', style: { fontWeight: 500, fontSize: '.88rem' } },
           p.aktivni === false ? 'vypnutý' : `${popisIntervalu(p)} · ${stavy.length} ${stavy.length === 1 ? 'místo' : stavy.length < 5 ? 'místa' : 'míst'}`),
