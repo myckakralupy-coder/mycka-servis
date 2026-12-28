@@ -2,7 +2,7 @@
 // Soubory appky: rovnou z telefonu (uložené už při instalaci téhle verze), takže se appka otevře hned i na slabém signálu.
 // Ostatní soubory (počasí, návštěvnost): nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase a kamer se tu
 // neukládají (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = '1ecd68f370da';
+const VERZE = '5f68da73470f';
 const CACHE = `mycka-app-${VERZE}`;
 // Soubor → otisk obsahu. Appka se otevírá z téhle kopie, takže se při instalaci ověří každý soubor: kdyby server po
 // nahrání chvíli dával starý soubor k nové verzi, instalace se nepovede, telefon zůstane u staré a zkusí to znovu.
@@ -92,7 +92,7 @@ const SOUBORY = {
   "js/vychozi.js": "88665b40df86b8fb",
   "js/zima.js": "5e6ace68207311d7",
   "manifest.webmanifest": "1cd07c86c952c07f",
-  "styl.css": "600014ca9cd77c9f"
+  "styl.css": "6220fcfb369d0951"
 };
 const adresa = (s) => new URL(s, self.registration.scope).href;
 const APPKA = new Set(Object.keys(SOUBORY).map(adresa));
