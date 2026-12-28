@@ -1,7 +1,7 @@
 // Ohlasy z Instagramu a Facebooku (supabase/functions/ohlasy): převod odpovědí Mety a její chyby (meta.ts), zadání a výsledek
 // návrhů od Claude (specialista.ts). Celou funkci s databází zkouší test_ohlasy_funkce.mjs.
-import { casMety, chybaMety, komentareFb, komentareIg, kontrolaKomentaru, oznaceniFb, oznaceniIg, pozvankyIg, pripravOdpoved, recenzeFb,
-  vytizeniMety } from '../supabase/functions/ohlasy/meta.ts';
+import { casMety, chybaMety, jenPodekovani, komentareFb, komentareIg, kontrolaKomentaru, konverzaceMety, oznaceniFb, oznaceniIg, pozvankyIg, pripravOdpoved,
+  pripravZpravu, recenzeFb, textZpravy, vytizeniMety } from '../supabase/functions/ohlasy/meta.ts';
 import { chybaClaude, POKYNY, TVAR, usiliPokusu, vyberOpus, zadaniNavrhu, zpracujNavrh } from '../supabase/functions/ohlasy/specialista.ts';
 
 let ok = 0;
@@ -63,7 +63,33 @@ over('druhy chyb', [ch(190), ch(4), ch(80002), ch(613), ch(10), ch(200), ch(100,
   ['token', 'limit', 'limit', 'limit', 'opravneni', 'opravneni', 'neexistuje', 'jina', 'docasna', 'docasna']);
 over('chybějící oprávnění jménem', chybaMety({ error: { code: 200, message: '(#200) Requires pages_read_user_content permission' } }, 403).zprava, 'Tokenu chybí oprávnění pages_read_user_content.');
 
+over('chyby zpráv', [chybaMety({ error: { code: 10, error_subcode: 2534022 } }, 400).druh, chybaMety({ error: { code: 10, error_subcode: 2018278 } }, 400).druh, chybaMety({ error: { code: 551 } }, 400).zprava.includes('nepřijímá'),
+  chybaMety({ error: { code: 200, message: '(#200) Requires pages_messaging permission' } }, 403).zprava, chybaMety({ error: { code: 200, error_subcode: 2018028, message: 'x' } }, 403).zprava.includes('schválit'), chybaMety({ error: { code: 10, error_subcode: 2018300 } }, 400).zprava.includes('jiná aplikace')],
+['okno', 'okno', true, 'Tokenu chybí oprávnění pages_messaging.', true, true]);
+
+// ---------- soukromé zprávy ----------
+const [ja, on] = [{ id: '1784', username: MY }, { id: 'igsid', username: 'ridic_a' }];
+const vteriny = (h, s) => `2026-12-28T${h}:${s}+0000`;
+const konv = (...m) => konverzaceMety({ id: 't_1', updated_time: t('12:00'), participants: { data: [ja, on] }, messages: { data: m.map(([kdo, message, created_time, navic], i) => ({ id: `m${i}`, from: kdo, message, created_time, ...navic })).reverse() } }, 'ig', { id: 'jine', ucet: MY.toUpperCase() });
+let kv = konv([on, 'Ahoj', t('10:00')], [ja, 'Ahoj, co potřebuješ?', t('10:05')], [on, 'Vejde se karavan?', t('11:00')], [on, '3 metry', t('11:01')]);
+over('konverzace: čeká všechno od naší poslední odpovědi', [kv.text, kv.externi_id, kv.kdy, kv.komu, kv.autor, kv.odkaz, kv.nase_odpoved, kv.konverzace.map((x) => x.my), kv.uzavreno],
+  ['Vejde se karavan?\n3 metry', 'm3', '2026-12-28T11:01:00.000Z', 'igsid', '@ridic_a', 'https://ig.me/m/ridic_a', 'Ahoj, co potřebuješ?', [false, true, false, false], false]);
+kv = konv([on, 'Ahoj', t('10:00')], [ja, 'Ahoj!', t('10:05')]);
+over('konverzace: zodpovězená nečeká', [kv.externi_id, kv.text, kv.nase_kdy], [null, null, '2026-12-28T10:05:00.000Z']);
+kv = konv([on, 'Máte otevřeno?', vteriny('10:00', '00')], [ja, 'Děkujeme za zprávu.', vteriny('10:00', '02')]);
+over('konverzace: automatická odpověď do pár vteřin se nepočítá', [kv.text, kv.nase_kdy], ['Máte otevřeno?', null]);
+kv = konv([on, 'x', t('10:00')], [ja, 'Přijeď.', t('10:05')], [on, 'Super, díky moc! 🙏', t('10:06')]);
+over('konverzace: poděkování po odpovědi ji uzavře, první zpráva ne', [kv.uzavreno, konv([on, 'Díky', t('10:00')]).uzavreno], [true, false]);
+over('poděkování a co už ne', ['Díky 👍', '👍', 'ok', 'Děkuju mockrát, hezký večer', 'Díky, a v kolik?', 'Díky, přijedu', '👎', 'ne', '5', 'Ahoj'].map(jenPodekovani), [true, true, true, true, false, false, false, false, false, false]);
+over('prázdná konverzace a konverzace jen s námi', [konverzaceMety({ id: 'x', messages: { data: [] } }, 'ig', { id: '1', ucet: MY }), konverzaceMety({}, 'fb', { id: 'S', ucet: '' })], [null, null]);
+kv = konverzaceMety({ id: 't_2', updated_time: t('12:00'), participants: { data: [{ id: 'S', name: 'Myčka' }, { id: 'psid', name: 'Eva' }] }, messages: { data: [{ id: 'f1', from: { id: 'psid', name: 'Eva' }, message: 'Ahoj', created_time: t('09:00') }] } }, 'fb', { id: 'S', ucet: '' });
+over('Messenger', [kv.autor, kv.komu, kv.text, kv.odkaz.includes('asset_id=S')], ['Eva', 'psid', 'Ahoj', true]);
+over('co není text, je v závorce', [{ story: { mention: { link: 'x' } } }, { message: '😍', story: { reply_to: { link: 'x' } } }, { attachments: { data: [{ image_data: {} }, { image_data: {} }] } }, { message: 'Hele', attachments: { data: [{ video_data: {} }] } },
+  { attachments: { data: [{ file_url: 'https://cdn/audioclip-1.mp4' }] } }, { shares: { data: [{ type: 'ig_reel' }] } }, { is_unsupported: true }, {}].map(textZpravy),
+['(zmínka ve Story)', '(odpověď na vaše Story) 😍', '(fotka)', 'Hele (video)', '(hlasová zpráva)', '(sdílené video)', '(zpráva, kterou jde otevřít jen v telefonu)', '(bez textu)']);
+
 // ---------- odpověď k odeslání ----------
+over('zpráva: Instagram počítá bajty, Messenger ne', [pripravZpravu('ě'.repeat(500), 'ig'), pripravZpravu('ě'.repeat(501), 'ig'), pripravZpravu('ě'.repeat(501), 'fb')].map((x) => Object.keys(x)[0]), ['text', 'chyba', 'text']);
 over('odpověď: ořez a oslovení', [pripravOdpoved('  Díky! ', '@ridic_b'), pripravOdpoved('@Ridic_B díky', '@ridic_b'), pripravOdpoved('Díky', null)],
   [{ text: '@ridic_b Díky!' }, { text: '@Ridic_B díky' }, { text: 'Díky' }]);
 over('prázdná, dlouhá a nedoplněná odpověď neodejde', ['', 'x'.repeat(1001), 'Vosk stojí [Doplň] Kč'].map((x) => Object.keys(pripravOdpoved(x))[0]), ['chyba', 'chyba', 'chyba']);
@@ -88,6 +114,9 @@ over('zadání: recenze bez textu, vybraný návrh a přání', [zad2.sit, zad2.
 const kousek = (o) => { const z = JSON.parse(zadaniNavrhu({ druh: 'komentar', sit: 'ig', text: 'Jede teplá?', ...o })); return [z.od_michala, z.vybral, z.minule_navrhy]; };
 over('zadání: kousek od majitele, s návrhy i bez nich', [kousek({ rozepsano: 'jo tepla\nve vsech boxech', navrhy: tri }), kousek({ rozepsano: 'jo tepla' }), kousek({ rozepsano: '  ', navrhy: tri }), kousek({ rozepsano: null })],
   [['jo tepla ve vsech boxech', undefined, tri], ['jo tepla', undefined, undefined], [undefined, undefined, tri], [undefined, undefined, undefined]].map((x) => [...x]));
+const soukrome = JSON.parse(zadaniNavrhu({ druh: 'zprava', sit: 'fb', text: 'Berete karty?', konverzace: [{ my: true, text: 'Ahoj', kdy: 'x' }, { my: false, text: 'Berete karty?', kdy: 'y' }] },
+  [{ druh: 'komentar', text: 'Veřejné', odpoved: 'Díky' }, { druh: 'zprava', text: 'Moje SPZ je 1AB2345', odpoved: 'Jasně, přijeď.' }]));
+over('zadání: soukromá zpráva s konverzací, styl jen ze zpráv a bez cizích slov', [soukrome.sit, soukrome.druh, soukrome.konverzace, soukrome.posledni_odpovedi], ['Messenger', 'soukromá zpráva', [{ kdo: 'my', text: 'Ahoj' }, { kdo: 'zákazník', text: 'Berete karty?' }], [{ navrhy: [], poslano: 'Jasně, přijeď.' }]]);
 const odp = (navrhy, rada = '', stop_reason = 'end_turn') => zpracujNavrh({ stop_reason, content: [{ type: 'thinking', thinking: 'x' },
   { type: 'text', text: typeof navrhy === 'string' ? navrhy : JSON.stringify({ ...Object.fromEntries(navrhy.map((n, i) => [`navrh_${i + 1}`, n])), rada }) }] });
 over('výsledek: tři návrhy a rada', [odp([' Díky! 🔥 ', '„Díky moc!“', 'Řekl „super“ a jel.']), odp(['Díky.', 'Ne, děkujeme.', 'Máme vyřešeno.'], 'Reklama, nech to být.')],

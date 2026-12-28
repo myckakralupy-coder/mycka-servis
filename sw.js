@@ -2,7 +2,7 @@
 // Soubory appky: rovnou z telefonu (uložené už při instalaci téhle verze), takže se appka otevře hned i na slabém signálu.
 // Ostatní soubory (počasí, návštěvnost): nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase a kamer se tu
 // neukládají (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = '196790ab5bdd';
+const VERZE = 'fe3a8406b317';
 const CACHE = `mycka-app-${VERZE}`;
 // Soubor → otisk obsahu. Appka se otevírá z téhle kopie, takže se při instalaci ověří každý soubor: kdyby server po
 // nahrání chvíli dával starý soubor k nové verzi, instalace se nepovede, telefon zůstane u staré a zkusí to znovu.
@@ -21,13 +21,13 @@ const SOUBORY = {
   "js/cteni_kolecek.js": "2212783f65dcd610",
   "js/cteni_meridla.js": "7d5071f50f20e5f8",
   "js/cteni_panelu.js": "9cff9a0d7f90608f",
-  "js/data.js": "085bdc23e1bd9db9",
+  "js/data.js": "5b49d5b6e1890f40",
   "js/fotky-fronta.js": "9e4d48048ef046bd",
   "js/fotky-navodu.js": "22e1bb0d4dda6cb7",
   "js/grafy.js": "b4aed4e371040fbc",
   "js/instalace.js": "ed86190fbd282cdc",
   "js/lide.js": "e0838efa82da2aab",
-  "js/logika.js": "d88e66c7d63a2158",
+  "js/logika.js": "08ff7995d1108997",
   "js/naklady.js": "8cbd850b2cdb597a",
   "js/obrazovky/ai.js": "97ab330a75c5606a",
   "js/obrazovky/chat.js": "de00ead6d7a948d7",
@@ -38,7 +38,7 @@ const SOUBORY = {
   "js/obrazovky/energie.js": "936665a4f951d4cd",
   "js/obrazovky/foto_meridla.js": "f3180c1e71392fc5",
   "js/obrazovky/hlaseni.js": "5deae3c6183adc1a",
-  "js/obrazovky/hledat.js": "1242acc2ce2ef148",
+  "js/obrazovky/hledat.js": "ea910e968b066c71",
   "js/obrazovky/kalendar.js": "9e80e692a37ca0c3",
   "js/obrazovky/kontakty.js": "9bf12945fdccb858",
   "js/obrazovky/motohodiny.js": "a09f07ce6723f3aa",
@@ -51,7 +51,7 @@ const SOUBORY = {
   "js/obrazovky/neodeslane.js": "b034fe34d3248f31",
   "js/obrazovky/odecty.js": "2e9fabcabf6c0760",
   "js/obrazovky/odstavky.js": "42551a477cb48e52",
-  "js/obrazovky/ohlasy.js": "a549f018949fb3f3",
+  "js/obrazovky/ohlasy.js": "0e8dbb556c00f709",
   "js/obrazovky/panel.js": "dc76f052a3524e2a",
   "js/obrazovky/pocasi.js": "1575de0f619c530b",
   "js/obrazovky/podnety.js": "3fd7740fd631738d",
@@ -92,7 +92,7 @@ const SOUBORY = {
   "js/vychozi.js": "88665b40df86b8fb",
   "js/zima.js": "5e6ace68207311d7",
   "manifest.webmanifest": "1cd07c86c952c07f",
-  "styl.css": "7a91b401c4bd6581"
+  "styl.css": "334ab2e6e15e5334"
 };
 const adresa = (s) => new URL(s, self.registration.scope).href;
 const APPKA = new Set(Object.keys(SOUBORY).map(adresa));

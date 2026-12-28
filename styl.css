@@ -2159,6 +2159,9 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .ohlas-znak.fb { background: var(--modra-bg); }
 .ohlasy-cekaji .podnet-text, .podnety-vyrizene .podnet-text { font-size: 1.02rem; }
 .ohlas-text { margin: 0 0 8px; padding: 10px 14px; border-radius: 4px 14px 14px 14px; background: var(--bg); font-size: 1.08rem; white-space: pre-line; overflow-wrap: anywhere; }
+.ohlas-chat { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; }
+.ohlas-bublina { align-self: flex-start; max-width: 88%; padding: 8px 13px; border-radius: 4px 16px 16px 16px; background: var(--bg); font-size: 1.04rem; white-space: pre-line; overflow-wrap: anywhere; }
+.ohlas-bublina.my { align-self: flex-end; border-radius: 16px 4px 16px 16px; background: var(--modra-bg); }
 .ohlas-pozn { color: var(--text2); font-size: .94rem; margin: 8px 0 12px; }
 .ohlas-kde { margin: 0 0 14px; }
 .ohlas-nadpis { font-weight: 600; margin: 12px 0 6px; }

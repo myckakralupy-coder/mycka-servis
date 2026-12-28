@@ -1,11 +1,12 @@
 // Instagram a Facebook (Více → Instagram a Facebook, Michal 28. 12. 2026): všechno, co čeká na reakci, v jednom seznamu –
-// komentáře, označení, pozvánky ke spolupráci a recenze – a u každého tři návrhy odpovědi od Claude („Vzdy navrhnout aspon 3
+// komentáře, soukromé zprávy („Proc nejdou zpravy co nam napisou?“), označení, pozvánky ke spolupráci a recenze – a u každého tři návrhy odpovědi od Claude („Vzdy navrhnout aspon 3
 // odpovedi“). Majitel jeden vybere, nebo napíše svoje, klidně jen kousek („At muzu navrhnout odpoved nebo jen casti
 // odpovedi“), a Claude z toho udělá tři celé odpovědi. Odejde jen to, co majitel sám odešle. „Prehlizim co se v nem deje“ (o Meta Business Suite): žádné záložky ani filtry, nejnovější nahoře, vyřízené
 // sbalené dole. Databáze (db/061) to vydá jen majiteli; koho nepustí, toho appka pošle na úvod.
 import { h, ikona, nahrad, panel, potvrd, prazdne, toast } from '../ui.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
-import { DRUHY_OHLASU, MAX_OHLAS, SITE_OHLASU, STAVY_OHLASU, chybaOdpovedi, claudePise, nazevOhlasu, pocetNavrhu, pocetOhlasu, predChvili, roztridOhlasy, vlastniOdpoved } from '../logika.js';
+import { DRUHY_OHLASU, MAX_OHLAS, STAVY_OHLASU, chybaOdpovedi, claudePise, nazevOhlasu, pocetNavrhu, pocetOhlasu, predChvili, roztridOhlasy, sitOhlasu, vlastniOdpoved,
+  zbyvaNaZpravu, zbyvaSlovy } from '../logika.js';
 import { kdyNahlaseno } from './hlaseni.js';
 
 const OBNOVIT_MS = 20 * 1000;     // otevřený seznam se sám obnovuje
@@ -16,7 +17,10 @@ export const OHLAS_VYPADEK = '00000000-0000-4000-8000-000000000061';   // oznám
 
 const kdy = (ts) => predChvili(ts) || kdyNahlaseno(ts);
 const autor = (o) => o.autor || 'Někdo';
-const sit = (o) => (SITE_OHLASU[o.sit] || ['', ''])[0];
+const sit = (o) => sitOhlasu(o)[0];
+const jeZprava = (o) => o.druh === 'zprava';
+/** „v Instagramu“, „v Messengeru“, „na Facebooku“: kde to jde vyřídit ručně. */
+const kde = (o) => (o.sit === 'ig' ? 'v Instagramu' : sitOhlasu(o)[1]);
 /** Claude a Meta odpovídají i půl minuty; ať je vidět, že se něco děje, a nejde ťuknout dvakrát. */
 async function behem(tlacitko, text, prace) {
   const puvodni = tlacitko.textContent;
@@ -24,7 +28,7 @@ async function behem(tlacitko, text, prace) {
   tlacitko.textContent = text;
   try { return await prace(); } finally { tlacitko.disabled = false; tlacitko.textContent = puvodni; }
 }
-const otevritVen = (o, popis = `Otevřít na ${o.sit === 'fb' ? 'Facebooku' : 'Instagramu'} ↗`) =>
+const otevritVen = (o, popis = `Otevřít ${kde(o)} ↗`) =>
   (o.odkaz ? h('a', { href: o.odkaz, target: '_blank', rel: 'noopener' }, popis) : null);
 
 function radekOhlasu(ctx, o, otevri) {
@@ -43,9 +47,11 @@ function radekOhlasu(ctx, o, otevri) {
 function stitekCekani(o) {
   if (o.stav === 'odesila') return h('span', { class: 'stitek oranzovy' }, '⏳ Odesílá se');
   if (o.druh === 'pozvanka') return h('span', { class: 'stitek modry' }, 'Přijmout, nebo odmítnout?');
-  return [claudePise(o) ? h('span', { class: 'stitek modry' }, '✍️ Claude píše návrhy')
-    : o.navrhy ? h('span', { class: 'stitek zeleny' }, pocetNavrhu(o.navrhy.length)) : null,
-  o.rada ? h('span', { class: 'ohlas-rada' }, `💡 ${o.rada}`) : null];
+  const zbyva = zbyvaNaZpravu(o);
+  return [
+    zbyva === 0 ? h('span', { class: 'stitek' }, `Už jen ${kde(o)}`) : zbyva !== null && zbyva < 6 * 3600e3 ? h('span', { class: 'stitek oranzovy' }, `Zbývá ${zbyvaSlovy(zbyva)}`) : null,
+    claudePise(o) ? h('span', { class: 'stitek modry' }, '✍️ Claude píše návrhy') : o.navrhy ? h('span', { class: 'stitek zeleny' }, pocetNavrhu(o.navrhy.length)) : null,
+    o.rada ? h('span', { class: 'ohlas-rada' }, `💡 ${o.rada}`) : null];
 }
 
 // ---------- Detail ----------
@@ -53,17 +59,25 @@ async function otevriOhlas(ctx, o, napojeni) {
   const zavrel = o.stav === 'novy' || o.stav === 'odesila' ? detailCekajici(ctx, o, napojeni) : detailVyrizeny(ctx, o);
   return await zavrel;
 }
-const citace = (o) => [
+/** Konverzace jako v telefonu: vlevo on, vpravo my, dole nejnovější. */
+function bubliny(o) {
+  const chat = h('div', { class: 'ohlas-chat' }, (o.konverzace?.length ? o.konverzace : [{ my: false, text: o.text }])
+    .map((m) => h('div', { class: `ohlas-bublina${m.my ? ' my' : ''}`, 'aria-label': m.my ? 'My' : autor(o) }, m.text || 'Bez textu')));
+  setTimeout(() => { chat.scrollTop = chat.scrollHeight; }, 0);
+  return [chat, h('p', { class: 'ohlas-pozn ohlas-kde' }, otevritVen(o))];
+}
+const citace = (o) => (jeZprava(o) ? bubliny(o) : [
   h('blockquote', { class: 'ohlas-text' }, o.text || 'Bez textu'),
   h('p', { class: 'ohlas-pozn ohlas-kde' }, o.doporucuje != null ? `${o.doporucuje ? 'Doporučuje vás' : 'Nedoporučuje vás'}. ` : null,
     o.prispevek ? `Pod příspěvkem „${o.prispevek}“ · ` : null, otevritVen(o)),
-];
+]);
 
 const rozepsane = new Map();   // co majitel napsal a ještě neodeslal; jen dokud appka běží, do telefonu se nic neukládá
 
 function detailCekajici(ctx, o, napojeni) {
   if (o.druh === 'pozvanka') return detailPozvanky(ctx, o);
-  const jde = Boolean(o.odpovedet_na);   // u pouhého označení na fotce Meta odpověď z appky nedovolí
+  const pozde = zbyvaNaZpravu(o) === 0;                 // na zprávu pustí Meta odpověď z appky jen 24 hodin
+  const jde = Boolean(o.odpovedet_na) && !pozde;       // u pouhého označení na fotce ji nedovolí vůbec
   const claude = Boolean(napojeni?.claude_model);
   let predchozi = '';   // co bylo v políčku, než ho nahradil vybraný návrh nebo nové návrhy
   let piseNove = false;
@@ -130,15 +144,17 @@ function detailCekajici(ctx, o, napojeni) {
   const dopsat = h('button', { class: 'tl svetle velke', type: 'button', onclick: () => napisNove() });
   const poslat = h('button', { class: 'tl zelene velke', type: 'button' }, 'Odeslat');
   const hotovo = h('button', { class: 'tl zelene velke plne', type: 'button', hidden: true }, 'Hotovo, odpověděl jsem');
-  // Jen označení na fotce: text zkopírovat, otevřít příspěvek a pak odkliknout
+  // Jen označení na fotce nebo zpráva po 24 hodinách: text zkopírovat, otevřít a pak odkliknout
   const rucne = h('a', { class: 'tl velke', href: o.odkaz || '#', target: '_blank', rel: 'noopener', onclick: () => {
-    if (text.value.trim()) navigator.clipboard?.writeText(text.value.trim()).then(() => toast('Text je zkopírovaný, vlož ho do komentáře.'), () => {});
+    if (text.value.trim()) navigator.clipboard?.writeText(text.value.trim()).then(() => toast(`Text je zkopírovaný, vlož ho do ${jeZprava(o) ? 'zprávy' : 'komentáře'}.`), () => {});
     hotovo.hidden = false;
   } });
   const akce = h('div', { class: 'tlacitka' }, claude ? dopsat : null, jde ? poslat : rucne);
   /** Co se mění s textem v políčku: označený návrh, co dělají tlačítka. */
   function prekresli() {
     const t = text.value.trim();
+    text.style.height = 'auto';   // políčko vysoké podle textu, ať je před odesláním vidět celý
+    if (text.scrollHeight) text.style.height = `${Math.min(text.scrollHeight + 4, 260)}px`;
     for (const n of navrhy.querySelectorAll('.ohlas-navrh')) n.setAttribute('aria-pressed', String(n.textContent === t));
     const vratit = predchozi && text.value !== predchozi;
     vedle.hidden = !vratit && !t;
@@ -153,6 +169,7 @@ function detailCekajici(ctx, o, napojeni) {
     podtitulek: `${nazevOhlasu(o)} · ${kdy(o.kdy)}`,
     obsah: (zavrit) => {
       const obal = h('div', { class: 'ohlas-detail' });
+      const hlava = h('div', null, citace(o));
       // Claude ještě píše: ptát se, dokud návrhy nepřijdou nebo se panel nezavře. Na políčko se nesahá.
       const cekej = async () => {
         if (!obal.isConnected) return;
@@ -172,17 +189,27 @@ function detailCekajici(ctx, o, napojeni) {
       };
       hotovo.onclick = () => vyrid('rucne', 'Vyřízeno ✓');
       poslat.onclick = async () => {
-        const potiz = text.value.trim() ? chybaOdpovedi(text.value) : o.navrhy ? 'Nejdřív vyber návrh, nebo napiš odpověď.' : 'Napiš odpověď.';
+        const potiz = text.value.trim() ? chybaOdpovedi(text.value, o) : o.navrhy ? 'Nejdřív vyber návrh, nebo napiš odpověď.' : 'Napiš odpověď.';
         nahrad(chyba, potiz);
         if (potiz) return;
         await behem(poslat, 'Posílám…', async () => {
           try {
-            const r = await ctx.data.odpovedetOhlas(o.id, text.value);
+            const r = await ctx.data.odpovedetOhlas(o.id, text.value, { videl: jeZprava(o) ? o.externi_id : null });
             if (r?.jinde) { ukazRychlejsi(r); return; }
+            if (r?.pribylo) { ukazNovou(r.ohlas); return; }
             toast('Odesláno ✓');
             zavrit('zmena');
           } catch (e) { nahrad(chyba, e.message || 'Odeslání se nepovedlo.'); }
         });
+      };
+      // Než to odešlo, napsal ještě něco: ukázat to a nechat majitele rozhodnout. Claude zatím píše nové návrhy.
+      const ukazNovou = (novy) => {
+        Object.assign(o, novy, claude ? { navrh_od: new Date().toISOString() } : {});
+        zmeneno = true;
+        nahrad(hlava, h('div', { class: 'pruh varovani' }, '✉️', h('div', null, h('b', null, 'Mezitím napsal ještě něco. '), 'Tvoje odpověď zatím neodešla. Uprav ji, nebo ji pošli tak, jak je.')), citace(o));
+        ukazNavrhy();
+        hlava.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        if (claude) setTimeout(cekej, CEKAT_NA_NAVRHY_MS);
       };
       // Z profilu už mezitím někdo odpověděl: naše neodešla, ať tam nejsou dvě
       const ukazRychlejsi = (r) => nahrad(obal,
@@ -202,11 +229,11 @@ function detailCekajici(ctx, o, napojeni) {
           h('button', { class: 'tl velke', type: 'button', onclick: () => zavrit('zmena') }, 'Nechat tak')));
 
       ukazNavrhy();
-      nahrad(obal, citace(o), o.stav === 'odesila'
+      nahrad(obal, hlava, o.stav === 'odesila'
         ? h('div', { class: 'pruh info' }, '⏳', h('div', null, 'Odpověď se odesílá. Když Meta hned neodpověděla, appka to za pár minut sama ověří. Zatím ji neposílej znovu.'))
         : [navrhy,
           h('div', { class: 'pole' }, h('div', { class: 'ohlas-hlava' }, h('div', { class: 'label' }, 'Odpověď'), vedle), text, chyba),
-          jde ? null : h('p', { class: 'ohlas-pozn' }, `Na tohle Meta odpověď z appky nedovolí. Text se zkopíruje a vložíš ho přímo na ${o.sit === 'fb' ? 'Facebooku' : 'Instagramu'}.`),
+          jde ? null : h('p', { class: 'ohlas-pozn' }, `${pozde ? 'Od jeho poslední zprávy uplynulo víc než 24 hodin a pak už Meta odpověď z appky nepustí.' : 'Na tohle Meta odpověď z appky nedovolí.'} Text se zkopíruje a vložíš ho přímo ${kde(o)}.`),
           akce, jde ? null : hotovo,
           h('button', { class: 'tl text plne', type: 'button', onclick: () => vyrid('preskoceno', 'Necháno být. Najdeš to dole ve Vyřízených.') }, 'Nechat být')]);
       return obal;
@@ -270,7 +297,8 @@ function formularTajneho({ popisek, placeholder, tlacitko, ceka, ulozit }) {
   } }, h('div', { class: 'ucet-radek-formulare' }, vstup, poslat), stav);
 }
 const ven = (adresa, text) => h('a', { href: adresa, target: '_blank', rel: 'noopener' }, text);
-const OPRAVNENI = 'business_management, pages_show_list, pages_read_engagement, pages_read_user_content, pages_manage_engagement, instagram_basic, instagram_manage_comments, ads_read';
+const OPRAVNENI = 'business_management, pages_show_list, pages_read_engagement, pages_read_user_content, pages_manage_engagement, pages_manage_metadata, pages_messaging, instagram_basic, '
+  + 'instagram_manage_comments, instagram_manage_messages, ads_read';
 
 function formularMety(ctx, obnov) {
   const pripoj = async (token, stav, stranka = null) => {
@@ -291,10 +319,11 @@ function kartaMety(ctx, obnov) {
     h('h2', null, '1. Připojit Instagram a Facebook'),
     h('p', { class: 'popis' }, 'Dělá se to jen jednou a na počítači.'),
     h('ol', { class: 'ucet-kroky' },
-      h('li', null, 'Na ', ven('https://developers.facebook.com/apps/creation/', 'developers.facebook.com'), ' založ aplikaci. Zaškrtni ', h('b', null, 'Manage everything on your Page'), ' a ',
-        h('b', null, 'Manage messaging & content on Instagram'), ', vyber firmu myčky a nakonec dej ', h('b', null, 'Publish'), '.'),
-      h('li', null, 'V ', ven('https://business.facebook.com/settings/system-users', 'nastavení firmy'), ' přidej ', h('b', null, 'System user'), ' a přiřaď mu aplikaci, stránku i Instagram myčky.'),
+      h('li', null, 'Na ', ven('https://developers.facebook.com/apps/creation/', 'developers.facebook.com'), ' založ aplikaci. Zaškrtni ', h('b', null, 'Manage everything on your Page'), ', ',
+        h('b', null, 'Manage messaging & content on Instagram'), ' a ', h('b', null, 'Engage with customers on Messenger from Meta'), ', vyber firmu myčky a nakonec dej ', h('b', null, 'Publish'), '.'),
+      h('li', null, 'V ', ven('https://business.facebook.com/settings/system-users', 'nastavení firmy'), ' přidej ', h('b', null, 'System user'), ' a přiřaď mu aplikaci, stránku i Instagram myčky, u všeho s plným přístupem.'),
       h('li', null, 'Dej ', h('b', null, 'Generate token'), ', platnost ', h('b', null, 'Never'), ' a zaškrtni: ', h('code', { class: 'ohlas-kod' }, OPRAVNENI)),
+      h('li', null, 'V telefonu v Instagramu myčky otevři Nastavení → Zprávy a odpovědi na příběhy → Propojené nástroje a zapni ', h('b', null, 'Povolit přístup ke zprávám'), ' (Allow Access to Messages).'),
       h('li', null, 'Token zkopíruj a vlož sem. Nikam jinam ho neposílej.')),
     formularMety(ctx, obnov),
     h('p', { class: 'ohlas-pozn' }, 'Uloží se do trezoru databáze a appka ho už nikdy neukáže.'));
@@ -315,16 +344,21 @@ function kartaClaude(ctx, obnov, poradi = '') {
       h('li', null, 'Na ', ven('https://platform.claude.com/keys/api-keys', 'platform.claude.com'), ' dej ', h('b', null, 'Create key'), ', Scope ', h('b', null, 'Default'), ' a platnost ', h('b', null, 'Never'), '.'),
       h('li', null, 'Klíč zkopíruj a vlož sem.')),
     formularClaude(ctx, obnov),
-    h('p', { class: 'ohlas-pozn' }, 'Claude dostane text ohlasu a co k němu napíšeš ty, ne kdo ho napsal. Sám nic neodešle.'));
+    h('p', { class: 'ohlas-pozn' }, 'Claude dostane text komentáře nebo zprávy a co k tomu napíšeš ty, ne kdo to píše. Sám nic neodešle.'));
 }
+const SITE_ZPRAV = [['ig', 'Zprávy na Instagramu'], ['fb', 'Zprávy v Messengeru']];
+/** Proč zprávy nechodí a co s tím. V Messengeru nemusí nikdo psát, tam prázdno nevadí. */
+const zpravyNechodi = (n) => SITE_ZPRAV.filter(([s]) => n.zpravy?.[s]?.chyba && (s === 'ig' || n.zpravy[s].ok === false || n.zpravy[s].konverzaci))
+  .map(([s, nazev]) => h('div', { class: 'pruh info' }, '✉️', h('div', null, h('b', null, `${nazev} zatím nechodí. `), n.zpravy[s].chyba)));
 function kartaNastaveni(ctx, n, obnov) {
   const vNoci = h('input', { type: 'checkbox', role: 'switch', checked: n.v_noci !== false, onchange: async () => {
     try { await ctx.data.ohlasyVNoci(vNoci.checked); toast('Uloženo'); } catch (e) { vNoci.checked = !vNoci.checked; toast(e.message || 'Nepovedlo se to.', 'chyba'); }
   } });
+  const zpravy = SITE_ZPRAV.filter(([s]) => n.zpravy?.[s]).map(([s, nazev]) => `${nazev} ${n.zpravy[s].konverzaci ? 'chodí' : 'nechodí'}.`).join(' ');
   return h('details', { class: 'karta podnety-vyrizene ohlasy-nastaveni' },
     h('summary', null, '⚙️ Nastavení a připojení'),
     h('label', { class: 'prepinac' }, h('span', null, 'Oznámení i večer a v noci'), vNoci),
-    h('p', { class: 'ohlas-pozn' }, `Připojeno: @${n.ig_jmeno || '–'} a ${n.fb_jmeno || '–'}. ${n.token_do ? `Token platí do ${kdyNahlaseno(n.token_do)}. ` : ''}Návrhy: ${n.claude_model || 'vypnuté'}.`),
+    h('p', { class: 'ohlas-pozn' }, `Připojeno: @${n.ig_jmeno || '–'} a ${n.fb_jmeno || '–'}. ${n.token_do ? `Token platí do ${kdyNahlaseno(n.token_do)}. ` : ''}${zpravy ? `${zpravy} ` : ''}Návrhy: ${n.claude_model || 'vypnuté'}.`),
     n.varovani ? h('div', { class: 'pruh varovani', style: { whiteSpace: 'pre-line' } }, 'ℹ️', h('div', null, n.varovani)) : null,
     h('div', { class: 'ohlas-nadpis' }, 'Nový token od Mety'), formularMety(ctx, obnov),
     n.claude_model ? [h('div', { class: 'ohlas-nadpis' }, 'Nový klíč ke Claude'), formularClaude(ctx, obnov)] : null,
@@ -359,6 +393,7 @@ export async function obrazovkaOhlasy(ctx) {
     nahrad(telo,
       n.pripojeno && n.chyba ? h('div', { class: 'pruh chyba' }, '⚠️', h('div', null, n.chyba)) : null,
       n.pripojeno && n.claude_chyba ? h('div', { class: 'pruh varovani' }, '✍️', h('div', null, n.claude_chyba)) : null,
+      n.pripojeno ? zpravyNechodi(n) : null,
       n.pripojeno ? null : kartaMety(ctx, obnov),
       n.pripojeno || cekaji.length ? h('section', { class: 'karta ohlasy-cekaji' },
         h('h2', null, 'Čeká na reakci', cekaji.length ? h('span', { class: 'pocet' }, String(cekaji.length)) : null),

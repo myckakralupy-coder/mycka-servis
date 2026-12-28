@@ -3145,12 +3145,17 @@ export function podnetyNaUvod(podnety, ja) {
 }
 
 // ---------- Ohlasy z Instagramu a Facebooku (Michal 28. 12., db/061) ----------
-export const DRUHY_OHLASU = { komentar: ['💬', 'Komentář'], oznaceni: ['🏷️', 'Označení'], pozvanka: ['🤝', 'Pozvánka ke spolupráci'], recenze: ['⭐', 'Recenze'] };
+export const DRUHY_OHLASU = { komentar: ['💬', 'Komentář'], zprava: ['✉️', 'Zpráva'], oznaceni: ['🏷️', 'Označení'], pozvanka: ['🤝', 'Pozvánka ke spolupráci'], recenze: ['⭐', 'Recenze'] };
 export const SITE_OHLASU = { ig: ['Instagram', 'na Instagramu'], fb: ['Facebook', 'na Facebooku'] };
 /** Vyřízené: štítek a barva. */
 export const STAVY_OHLASU = { odpovezeno: ['✅ Odpovězeno', 'zeleny'], prijato: ['✅ Přijato', 'zeleny'], odmitnuto: ['Odmítnuto', ''], rucne: ['✅ Vyřízeno ručně', 'zeleny'],
   jinde: ['Odpovězeno mimo appku', 'modry'], preskoceno: ['Necháno být', ''] };
-export const nazevOhlasu = (o) => `${(DRUHY_OHLASU[o.druh] || ['', 'Ohlas'])[1]} ${(SITE_OHLASU[o.sit] || ['', ''])[1]}`.trim();
+/** Kde to je: soukromá zpráva z Facebooku je v Messengeru. */
+export const sitOhlasu = (o) => (o.sit === 'fb' && o.druh === 'zprava' ? ['Messenger', 'v Messengeru'] : SITE_OHLASU[o.sit] || ['', '']);
+export const nazevOhlasu = (o) => `${(DRUHY_OHLASU[o.druh] || ['', 'Ohlas'])[1]} ${sitOhlasu(o)[1]}`.trim();
+/** Kolik ms zbývá na odpověď z appky: na soukromou zprávu dá Meta 24 hodin od té poslední. null = tohle čas nemá. */
+export const zbyvaNaZpravu = (o, ted = Date.now()) => (o.druh === 'zprava' ? Math.max(0, Date.parse(o.kdy) + 24 * 3600e3 - ted) : null);
+export const zbyvaSlovy = (ms) => (ms >= 3600e3 ? `${Math.floor(ms / 3600e3)} h` : `${Math.max(1, Math.floor(ms / 60e3))} min`);
 export const cekaOhlas = (o) => o.stav === 'novy' || o.stav === 'odesila';
 /** Co čeká na reakci a co je vyřízené, obojí od nejnovějšího. Staré z prvního stažení se neukazují. */
 export function roztridOhlasy(seznam) {
@@ -3171,10 +3176,11 @@ export const vlastniOdpoved = (o, text) => Boolean(String(text || '').trim()) &&
 const DOPLN_OHLAS = '[doplň]';
 export const MAX_OHLAS = 1000;
 /** Proč odpověď ještě nejde odeslat (stejná pravidla hlídá funkce ohlasy), nebo null. */
-export function chybaOdpovedi(text) {
+export function chybaOdpovedi(text, o = null) {
   const t = String(text || '').trim();
   if (!t) return 'Napiš odpověď.';
   if (t.length > MAX_OHLAS) return `Odpověď je moc dlouhá (nejvýš ${MAX_OHLAS} znaků).`;
+  if (o?.druh === 'zprava' && o.sit === 'ig' && new TextEncoder().encode(t).length > 1000) return 'Na zprávu v Instagramu je to moc dlouhé (vejde se zhruba 850 znaků).';
   return t.toLowerCase().includes(DOPLN_OHLAS) ? `Doplň místo ${DOPLN_OHLAS} v textu, pak to pošli.` : null;
 }
 export const pocetOhlasu = (n) => `${n} ${n === 1 ? 'ohlas' : n >= 2 && n <= 4 ? 'ohlasy' : 'ohlasů'}`;

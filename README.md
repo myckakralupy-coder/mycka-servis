@@ -101,7 +101,9 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   v ostré databázi je od 18. 12. 2026, po případném puštění 030 pustit znovu),
   `061_ohlasy.sql` (jen přidává: ohlasy z Instagramu a Facebooku `ohlas`, `ohlas_prispevek`, `ohlas_napojeni` jen pro
   majitele, kontrola každou minutu, oznámení, zámek odesílání; noční záloha `zaloha_data` je vynechává),
-  `062_ohlasy_tri_navrhy.sql` (ke každému ohlasu tři návrhy `ohlas.navrhy`; po případném puštění 061 pustit znovu)
+  `062_ohlasy_tri_navrhy.sql` (ke každému ohlasu tři návrhy `ohlas.navrhy`),
+  `063_ohlasy_zpravy.sql` (soukromé zprávy z Instagramu a Messengeru, připomínka před koncem 24 hodin; po případném puštění
+  061 pustit znovu i 062 a 063)
   – 006 a novější doplní změny do běžící databáze.
 - `supabase/functions/ohlasy` – Instagram a Facebook: čte ohlasy z Mety, píše návrhy přes Claude (ke každému tři) a posílá schválené odpovědi
   (jen majitel, viz Ohlasy z Instagramu a Facebooku). Nasadit s vypnutým ověřením JWT.
@@ -522,28 +524,38 @@ QR kód zakrytý – repozitář je veřejný, skutečný kód sem nepatří.
 
 ## Ohlasy z Instagramu a Facebooku (Michal 28. 12. 2026)
 
-**📸 Instagram a Facebook** (`js/obrazovky/ohlasy.js`, `db/061_ohlasy.sql`, `db/062_ohlasy_tri_navrhy.sql`, funkce `ohlasy`):
-komentáře, označení, pozvánky ke spolupráci (collab) a recenze v jednom seznamu „Čeká na reakci“. Ke každému napíše Claude tři
-návrhy (ten, který by poslal, nejkratší a z jiného konce), odejde jen to, co majitel sám odešle. Pracuje s tím jen majitel
-(`ohlas_napojeni.majitel`): hlídá to databáze (RLS, `ohlasy_jsem_majitel`) i funkce, tabulky `ohlas*` nejdou do noční zálohy
-a v telefonu nezůstává kopie. V ukázce se část zapne jen v jednom prohlížeči: `localStorage.setItem('mycka.ukazka.ohlasy', '1')`.
+**📸 Instagram a Facebook** (`js/obrazovky/ohlasy.js`, `db/061_ohlasy.sql`, `062_ohlasy_tri_navrhy.sql`,
+`063_ohlasy_zpravy.sql`, funkce `ohlasy`): komentáře, soukromé zprávy, označení, pozvánky ke spolupráci (collab) a recenze
+v jednom seznamu „Čeká na reakci“. Ke každému napíše Claude tři návrhy (ten, který by poslal, nejkratší a z jiného konce),
+odejde jen to, co majitel sám odešle. Pracuje s tím jen majitel (`ohlas_napojeni.majitel`): hlídá to databáze (RLS,
+`ohlasy_jsem_majitel`) i funkce, tabulky `ohlas*` nejdou do noční zálohy a v telefonu nezůstává kopie. V ukázce se část zapne
+jen v jednom prohlížeči: `localStorage.setItem('mycka.ukazka.ohlasy', '1')`.
 
-- **Čtení**: pg_cron volá funkci každou minutu. Rychlá kontrola jsou tři dotazy na Metu (počty komentářů, označení, stránka),
-  každou 15. minutu se čte všechno, od 23 do 6 h stačí po 5 minutách. Když se Meta blíží k limitu, funkce přibrzdí (`brzda_do`).
+- **Čtení**: pg_cron volá funkci každou minutu. Rychlá kontrola je pět dotazů na Metu (počty komentářů, označení, stránka
+  a konverzace na Instagramu a v Messengeru), každou 15. minutu se čte všechno, od 23 do 6 h stačí po 5 minutách. Když se
+  Meta blíží k limitu, funkce přibrzdí (`brzda_do`, zprávy mají vlastní limit a `brzda_zprav_do`).
 - **Odpovídání**: na komentář a pod příspěvek, kde nás autor zmínil v popisku. U pouhého označení na fotce to Meta z appky
   nedovolí, text se zkopíruje a vloží ručně. Těsně před odesláním se funkce podívá, jestli tam naše odpověď mezitím není.
+- **Soukromé zprávy**: jedna konverzace je nejvýš jeden čekající ohlas (všechno od naší poslední odpovědi). Z appky na ni pustí Meta
+  odpověď jen 24 hodin od jeho poslední zprávy; před koncem přijde připomínka, potom se text zkopíruje a vloží v Instagramu.
+  Automatická odpověď (do 4 vteřin) zprávu nevyřídí, „díky“ po naší odpovědi telefon neruší. Když mezi otevřením a odesláním
+  přibude další zpráva, appka ji nejdřív ukáže. Zmínka ve Story chodí taky jako zpráva. Vyřízené zprávy se po 90 dnech mažou.
+  Jestli je Meta vydává, je v `ohlas_napojeni.zpravy`: potřebuje zapnuté Povolit přístup ke zprávám v Instagramu a možná i
+  schválení aplikace (její návody si v tom u aplikace jen pro vlastní firmu protiřečí).
 - **Oznámení** jdou cestou připomínek ze zápisníku (`zapisnik_pripominka`), hned a i v nočním klidu (jde vypnout v Nastavení).
 - **Odpověď od majitele**: do políčka jde napsat celou odpověď nebo jen kousek („teplá voda, modrá pistole“). ✨ Dopsat z toho udělá
   tři celé odpovědi, Kratší / Vtipnější / Vážnější / Jiné přepíše vybraný návrh. Rozepsaný text zůstává jen v paměti otevřené appky.
 - **Návrhy** píše vždy nejnovější Claude Opus s úsilím Extra (`output_config.effort: xhigh`, model vybírá `vyberOpus` ze
   seznamu modelů). Platí je kredit na API, který je v ceně plánu Max (Settings → Billing → API credits), kartu nechce. Hlas,
   pravidla a fakta o myčce jsou v `specialista.ts`; když se na webu změní ceny nebo programy, upravit je i tam. Claude dostane
-  jen text ohlasu, co k němu napsal majitel, a posledních 12 odeslaných odpovědí (co navrhl a co majitel poslal), ne kdo ohlas
-  napsal, a nemá žádné nástroje. Méně než tři různé návrhy databáze neuloží.
+  jen text ohlasu (u zprávy posledních deset zpráv), co k němu napsal majitel, a posledních 12 odeslaných odpovědí stejného
+  druhu (co navrhl a co majitel poslal), ne kdo ohlas napsal, a nemá žádné nástroje. Méně než tři různé návrhy databáze neuloží.
 - **Klíče** vkládá majitel v appce, uloží se do Supabase Vault (`meta_token`, `ohlasy_claude`). Token Mety: aplikace na
   developers.facebook.com (Publish), systémový uživatel ve firemním nastavení s aplikací, stránkou a Instagramem, token bez
   konce platnosti s oprávněními business_management, pages_show_list, pages_read_engagement, pages_read_user_content,
-  pages_manage_engagement, instagram_basic, instagram_manage_comments, ads_read.
+  pages_manage_engagement, pages_manage_metadata, pages_messaging, instagram_basic, instagram_manage_comments,
+  instagram_manage_messages, ads_read. V aplikaci u Mety zaškrtnout tři použití: Manage everything on your Page, Manage messaging &
+  content on Instagram, Engage with customers on Messenger from Meta.
 
 Funkce se nasazuje bez ověření JWT (přihlášení i klíč plánovače ověřuje sama).
 

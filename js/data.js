@@ -1083,7 +1083,8 @@ function supabaseData({ url, klic }) {
   d.odpojMetu = () => sb.funkce('ohlasy', { akce: 'odpojit' });
   d.klicClaude = (klic) => sb.funkce('ohlasy', { akce: 'claude', klic });
   d.stahniOhlasy = () => sb.funkce('ohlasy', { akce: 'stahni' });
-  d.odpovedetOhlas = (id, text, { presto = false } = {}) => sb.funkce('ohlasy', { akce: 'odpovedet', id, text, presto });
+  // videl: poslední zpráva, kterou má majitel na obrazovce; když mezitím přibyla další, nic neodejde a vrátí se { pribylo, ohlas }
+  d.odpovedetOhlas = (id, text, { presto = false, videl = null } = {}) => sb.funkce('ohlasy', { akce: 'odpovedet', id, text, presto, videl });
   d.vyriditPozvanku = (id, prijmout) => sb.funkce('ohlasy', { akce: 'pozvanka', id, prijmout });
   d.navrhOhlasu = (id, { text = null, prani = null } = {}) => sb.funkce('ohlasy', { akce: 'navrh', id, text, prani });   // text: co majitel napsal nebo vybral
   d.vyridOhlas = (id, stav) => sb.rpc('ohlas_vyrid', { p_id: id, p_stav: stav });   // rucne | preskoceno | novy
@@ -1622,14 +1623,19 @@ function ukazkovePretazeni(st) {
 /** Vymyšlené ohlasy z Instagramu a Facebooku (účty neexistují). */
 function ukazkoveOhlasy() {
   const pred = (minut) => new Date(Date.now() - minut * 60e3).toISOString();
-  const o = (x) => ({ id: uuid(), sit: 'ig', druh: 'komentar', odpovedet_na: 'x', oslovit: null, autor: null, text: null, prispevek: null, odkaz: 'https://www.instagram.com/ehrle_mycka_kralupy/',
+  const zprava = (my, text, minut) => ({ my, text, kdy: pred(minut) });
+  const o = (x) => ({ id: uuid(), sit: 'ig', druh: 'komentar', externi_id: uuid(), odpovedet_na: 'x', konverzace: null, oslovit: null, autor: null, text: null, prispevek: null, odkaz: 'https://www.instagram.com/ehrle_mycka_kralupy/',
     doporucuje: null, stav: 'novy', navrhy: null, navrh: null, rada: null, navrh_od: null, odpoved: null, vyridil: null, vyrizeno: null, ...x });
   return {
-    napojeni: { id: 1, v_noci: true, pripojeno: pred(60 * 24 * 3), ig_jmeno: 'ehrle_mycka_kralupy', fb_jmeno: 'Ehrle myčka Kralupy', posledni_uspech: pred(1), chyba: null, varovani: null, claude_model: 'Claude Opus 5.6', claude_chyba: null },
+    napojeni: { id: 1, v_noci: true, pripojeno: pred(60 * 24 * 3), ig_jmeno: 'ehrle_mycka_kralupy', fb_jmeno: 'Ehrle myčka Kralupy', posledni_uspech: pred(1), chyba: null, varovani: null, zpravy: { ig: { ok: true, konverzaci: 12 }, fb: { ok: true, konverzaci: 3 } }, claude_model: 'Claude Opus 5.6', claude_chyba: null },
     seznam: [
       o({ autor: '@ukazka_octavia', text: 'Jede u vás teplá voda i v mrazu? Mám kola úplně bílá od soli 😅', prispevek: 'Sůl na podvozku nevidíš. Rez později jo.', kdy: pred(2),
         navrhy: ['Jede, teplá je ve všech pěti boxech i v mrazu. A na ta kola vem modrou pistoli, ta je přímo na disky 💦', 'Jede, ve všech pěti boxech 💦',
           'Jede a sůl z toho radost nemá 😄 Co to je za káru?'] }),
+      o({ druh: 'zprava', autor: '@ukazka_karavan', text: 'Super, díky. A kolik to vyjde?\nMá 6 metrů.', kdy: pred(9), odkaz: 'https://www.instagram.com/direct/inbox/',
+        konverzace: [zprava(false, 'Ahoj, umyju u vás karavan?', 64), zprava(true, 'Ahoj, jasně! Zajeď do boxu 5, má vjezd 4,5 metru.', 51), zprava(false, 'Super, díky. A kolik to vyjde?', 10), zprava(false, 'Má 6 metrů.', 9)],
+        navrhy: ['Platíš jen čas: 100 Kč je skoro 6 minut. Celé auto i s pěnou a voskem vyjde kolem dvou stovek, na karavan počítej o něco víc 💦', 'Platí se čas, 100 Kč je 5:50 min.',
+          'Záleží, jak dlouho si s ním budeš hrát 😄 100 Kč je skoro 6 minut a programy přepínáš, jak chceš. Kdy se chystáš?'] }),
       o({ sit: 'fb', autor: 'Pavel U.', text: 'Vejde se k vám Ducato s nástavbou? Má to 3,2 metru.', prispevek: 'Box 5 je i pro dodávky a kamiony', odkaz: 'https://www.facebook.com/', kdy: pred(38),
         navrhy: ['Vejde se v pohodě. Zajeď do boxu 5, vjezd má 4,5 metru na výšku a programy stojí stejně jako jinde.', 'Vejde, box 5 má vjezd 4,5 metru 💦',
           'Do boxu 5 se vejde i kamion, takže Ducato tam bude mít místa dost 😄 Je to obytňák?'] }),

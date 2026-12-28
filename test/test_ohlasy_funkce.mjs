@@ -14,7 +14,7 @@ const over = (podminka, popis, detail = '') => { if (podminka) ok += 1; else chy
 const db = new PGlite();
 const sql = (f) => readFileSync(join(koren, f), 'utf8');
 await db.exec(sql('test/supabase_stub.sql'));
-for (const f of ['001_schema', '002_data', '003_storage', '004_web', '006_pristupy', '011_upozorneni', '020_zapisnik', '032_hlidac', '061_ohlasy', '062_ohlasy_tri_navrhy']) {
+for (const f of ['001_schema', '002_data', '003_storage', '004_web', '006_pristupy', '011_upozorneni', '020_zapisnik', '032_hlidac', '061_ohlasy', '062_ohlasy_tri_navrhy', '063_ohlasy_zpravy']) {
   try { await db.exec(sql(`db/${f}.sql`)); } catch (e) { console.error(`Migrace ${f}: ${e.message}`); process.exit(1); }
 }
 const S = '00000000-0000-4000-8000-000000000001';
@@ -90,6 +90,14 @@ const svet = {
     { id: 'f1', message: 'Dá se platit kartou?', from: { id: 'u1', name: 'Alena' }, created_time: cas(50) }] }],
   recenze: [{ created_time: cas(700), recommendation_type: 'positive', review_text: 'Top myčka', reviewer: { id: 'u2', name: 'Eva' }, open_graph_story: { id: 'og1' } }],
 };
+// soukromé zprávy: u každé sítě jedna dávná konverzace, ať je vidět, že je Meta vydává
+const [MY_IG, MY_FB] = [{ id: 'IG', username: JA }, { id: 'S', name: 'Myčka Kralupy' }];
+const clovek = (sit, jmeno) => (sit === 'ig' ? { id: `ig-${jmeno}`, username: jmeno } : { id: `fb-${jmeno}`, name: jmeno });
+let cisloZpravy = 0;
+const zpr = (kdo, message, minut, navic = {}) => ({ id: `z${cisloZpravy += 1}`, from: kdo, to: { data: [] }, message, created_time: cas(minut), ...navic });
+svet.konv = { ig: [{ id: 'kig0', s: clovek('ig', 'davny'), zpravy: [zpr(clovek('ig', 'davny'), 'Dávno', 60 * 24 * 30)] }],
+  fb: [{ id: 'kfb0', s: clovek('fb', 'Dávný'), zpravy: [zpr(clovek('fb', 'Dávný'), 'Dávno', 60 * 24 * 30)] }] };
+const zmenena = (k) => k.zpravy.at(-1).created_time;
 let volani = [];
 let porucha = () => null;   // (metoda, cesta, q) → odpověď místo Mety, nebo 'timeout'
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'Content-Type': 'application/json' } });
@@ -113,12 +121,20 @@ function meta(metoda, cesta, q) {
       return json({ id: novy.id });
     }
     if (cesta === 'IG/mentions') return json({ id: 'mention1' });
+    if (cesta === 'S/messages') {
+      if (t !== 'STRANKA') return chybaMety(200, '(#200) Requires a Page access token');
+      const komu = JSON.parse(q.get('recipient')).id;
+      const k = [...svet.konv.ig, ...svet.konv.fb].find((x) => x.s.id === komu);
+      const m = zpr(svet.konv.ig.includes(k) ? MY_IG : MY_FB, JSON.parse(q.get('message')).text, 0);
+      k.zpravy.push(m);
+      return json({ recipient_id: komu, message_id: m.id });
+    }
     if (cesta === 'IG/collaboration_invites') { svet.pozvanky = svet.pozvanky.filter((p) => p.media_id !== q.get('media_id')); return json({ success: true }); }
     if (/\/comments$/.test(cesta)) return t === 'STRANKA' ? json({ id: 'fr1' }) : chybaMety(200, '(#200) Requires a Page access token');
   }
   if (cesta === 'me/accounts') return data(t === PRAZDNY ? [] : t === VIC ? [stranka, { ...stranka, id: 'S2', name: 'Druhá firma', instagram_business_account: { id: 'IG2', username: 'druha' } }] : [stranka]);
   if (cesta === 'me/assigned_pages') return data([]);
-  if (cesta === 'debug_token') return json({ data: { expires_at: 0, scopes: ['pages_show_list', 'pages_read_engagement', 'pages_read_user_content', 'pages_manage_engagement', 'instagram_basic', 'instagram_manage_comments'] } });
+  if (cesta === 'debug_token') return json({ data: { expires_at: 0, scopes: ['pages_show_list', 'pages_read_engagement', 'pages_read_user_content', 'pages_manage_engagement', 'instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages', 'pages_messaging', 'pages_manage_metadata'] } });
   if (cesta === 'S' || cesta === 'S2') return json(stranka);
   if (cesta === 'IG/media') return data(svet.ig.map(({ komentare, ...p }) => ({ ...p, comments_count: pocetIg({ komentare }) })));
   if (cesta === 'IG/tags') return data(svet.tagy);
@@ -126,6 +142,12 @@ function meta(metoda, cesta, q) {
   if (cesta === 'S/feed') return data(svet.fb.map(({ komentare, ...p }) => ({ ...p, comments: { data: [], summary: { total_count: komentare.length } } })));
   if (cesta === 'S/tagged') return data([]);
   if (cesta === 'S/ratings') return data(svet.recenze);
+  if (cesta === 'S/conversations') {
+    if (t !== 'STRANKA') return chybaMety(200, '(#200) Requires a Page access token');
+    return data(svet.konv[q.get('platform') === 'instagram' ? 'ig' : 'fb'].map((k) => ({ id: k.id, updated_time: zmenena(k) })).slice(0, Number(q.get('limit'))));
+  }
+  const konv = [...svet.konv.ig, ...svet.konv.fb].find((k) => k.id === cesta);
+  if (konv) return json({ id: cesta, updated_time: zmenena(konv), participants: { data: [svet.konv.ig.includes(konv) ? MY_IG : MY_FB, konv.s] }, messages: { data: [...konv.zpravy].reverse().slice(0, 20) } });
   const horni = svet.ig.flatMap((p) => p.komentare).find((k) => k.id === cesta);
   if (horni) return json({ id: cesta, replies: horni.replies.length ? { data: horni.replies } : undefined });
   const vsechnyFb = svet.fb.flatMap((p) => p.komentare);
@@ -243,12 +265,12 @@ await db.query('select public.ohlasy_stahni_planovane()');
 const klic = (await db.query("select headers from net.odeslane where url like '%/functions/v1/ohlasy' order by id desc limit 1")).rows[0].headers.Authorization.replace('Bearer ', '');
 await pustZnovu();
 r = await posli({ akce: 'stahni', planovane: true }, klic);
-over(r.status === 200 && r.d.novych === 0 && !volani.some((v) => /\/comments$/.test(v.cesta)) && volani.length <= 8, 'beze změny jen pár dotazů, komentáře se znovu nečtou', volani.map((v) => v.cesta));
+over(r.status === 200 && r.d.novych === 0 && !volani.some((v) => /\/comments$/.test(v.cesta)) && volani.length <= 10, 'beze změny jen pár dotazů, komentáře ani zprávy se znovu nečtou', volani.map((v) => v.cesta));
 over(await cekaNavrh() === 0, 'co se nevešlo, dopíše se při další kontrole');
 // každou minutu: tři dotazy, token stránky z paměti
 await pustZnovu();
 r = await posli({ akce: 'stahni', planovane: true, rychle: true }, klic);
-over(r.status === 200 && volani.map((v) => v.cesta).join() === 'IG/media,IG/tags,S/feed' && volani[2].token === 'stranka', 'rychlá kontrola: tři dotazy', volani.map((v) => v.cesta));
+over(r.status === 200 && volani.map((v) => v.cesta).join() === 'IG/media,IG/tags,S/feed,S/conversations,S/conversations' && volani[2].token === 'stranka', 'rychlá kontrola: pět dotazů', volani.map((v) => v.cesta));
 over((await radek('m5', 'pozvanka')).stav === 'novy', 'rychlá kontrola pozvánky neodklízí');
 over((await posli({ akce: 'odpojit' }, klic)).status === 403 && (await posli({ akce: 'stahni' }, 'x'.repeat(64))).status === 401, 'plánovač smí jen stahovat, cizí klíč nic');
 svet.ig[0].komentare.push({ id: 'k7', text: 'Jede to i v mrazu?', username: 'ridic_d', timestamp: cas(1), replies: [] });
@@ -332,6 +354,123 @@ over(r.status === 410 && r.d.message.includes('smazal') && (await radek('k8')).s
 // ---------- pozvánka ----------
 r = await posli({ akce: 'pozvanka', id: await id('m5', 'pozvanka'), prijmout: true });
 over(r.status === 200 && volani.at(-1).q.accept === 'true' && volani.at(-1).q.media_id === 'm5' && (await radek('m5', 'pozvanka')).stav === 'prijato', 'přijatá pozvánka', volani.at(-1));
+
+// ---------- soukromé zprávy ----------
+const zpravaOd = async (konv) => (await db.query("select * from public.ohlas where druh = 'zprava' and prispevek_id = $1 order by kdy desc", [konv])).rows;
+const kontrola = async (rychle = true) => { await pustZnovu(); return await posli({ akce: 'stahni', rychle }, klic); };
+const pis = (sit, konv, jmeno, ...texty) => {
+  let k = svet.konv[sit].find((x) => x.id === konv);
+  if (!k) svet.konv[sit].unshift(k = { id: konv, s: clovek(sit, jmeno), zpravy: [] });
+  for (const t of texty) k.zpravy.push(typeof t === 'string' ? zpr(k.s, t, 2) : t);
+  return k;
+};
+await kontrola();
+doClaude.length = 0;
+pis('ig', 'kig1', 'ridic_z', 'Ahoj, umyju u vás karavan?', 'Má 3 metry');
+r = await kontrola();
+let zp = (await zpravaOd('kig1'))[0];
+over(r.d.novych === 1 && zp.stav === 'novy' && zp.text === 'Ahoj, umyju u vás karavan?\nMá 3 metry' && zp.odpovedet_na === 'ig-ridic_z' && zp.konverzace.length === 2 && zp.autor === '@ridic_z', 'nová zpráva na Instagramu', { r, zp });
+over(volani.filter((v) => v.metoda === 'GET').map((v) => v.cesta).join() === 'IG/media,IG/tags,S/feed,S/conversations,kig1,S/conversations' && volani.slice(3).every((v) => v.token === 'stranka'), 'čte se jen konverzace, kde něco přibylo', volani.map((v) => v.cesta));
+over((await oznameni()).at(-1).nazev === 'Zpráva na Instagramu' && zp.navrhy?.length === 3, 'ohlásí se a má tři návrhy', (await oznameni()).at(-1));
+let doC = JSON.parse(doClaude.at(-1).messages[0].content);
+over(doC.druh === 'soukromá zpráva' && doC.konverzace.length === 2 && doC.konverzace[0].kdo === 'zákazník' && !/ridic_z|ig-/.test(JSON.stringify(doClaude)) && doC.posledni_odpovedi.length === 0, 'Claude dostane text zprávy, ne kdo píše, a styl z komentářů se neplete', doC);
+await kontrola();
+over(volani.length === 5 && (await zpravaOd('kig1')).length === 1, 'beze změny se konverzace nečte');
+
+// odeslání: před ním se konverzace načte znovu
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'Umyješ, zajeď do boxu 5.', videl: zp.externi_id });
+over(r.d.stav === 'odpovezeno' && volani.map((v) => `${v.metoda} ${v.cesta}`).join() === 'GET kig1,POST S/messages' && JSON.parse(volani[1].q.recipient).id === 'ig-ridic_z' && JSON.parse(volani[1].q.message).text === 'Umyješ, zajeď do boxu 5.'
+  && !volani[1].q.messaging_type && volani[1].token === 'stranka', 'odpověď na zprávu', { r, volani });
+r = await kontrola();
+over(r.d.novych === 0 && (await zpravaOd('kig1')).length === 1 && (await zpravaOd('kig1'))[0].odpoved === 'Umyješ, zajeď do boxu 5.', 'vlastní odpověď se nehlásí');
+pis('ig', 'kig1', '', zpr(clovek('ig', 'ridic_z'), 'Díky moc! 👍', -1));
+r = await kontrola();
+over(r.d.novych === 0 && (await zpravaOd('kig1'))[0].stav === 'preskoceno', 'poděkování telefon neruší', (await zpravaOd('kig1'))[0]);
+
+// Messenger: mezitím přibyla další zpráva → ukáže se, než něco odejde
+pis('fb', 'kfb1', 'Pavel Novák', 'Máte otevřeno na Silvestra?');
+await kontrola();
+zp = (await zpravaOd('kfb1'))[0];
+over(zp.autor === 'Pavel Novák' && (await oznameni()).at(-1).nazev === 'Zpráva v Messengeru', 'nová zpráva v Messengeru', zp);
+pis('fb', 'kfb1', '', zpr(clovek('fb', 'Pavel Novák'), 'A jde platit kartou?', 0));
+const pushu = (await oznameni()).length;
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'Jasně, nonstop.', videl: zp.externi_id });
+over(r.status === 200 && r.d.pribylo && r.d.ohlas.text.endsWith('A jde platit kartou?') && !volani.some((v) => v.metoda === 'POST') && (await zpravaOd('kfb1')).length === 1, 'mezitím napsal ještě něco: neodejde a appka to ukáže', r);
+await kontrola();
+over((await oznameni()).length === pushu && (await zpravaOd('kfb1'))[0].navrhy?.length === 3, 'telefon to znovu nehlásí a návrhy jsou nové');
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'Jasně, nonstop i kartou.', videl: r.d.ohlas?.externi_id ?? (await zpravaOd('kfb1'))[0].externi_id });
+over(r.d.stav === 'odpovezeno' && volani.at(-1).q.messaging_type === 'RESPONSE', 'pak už odejde', r);
+
+// někdo odpověděl dřív; automatická odpověď se nepočítá
+pis('ig', 'kig2', 'ridic_y', 'Haló?');
+svet.konv.ig[0].zpravy.push({ ...zpr(MY_IG, 'Děkujeme za zprávu, ozveme se.', 0), created_time: cas(2 - 2 / 60) });
+await kontrola();
+zp = (await zpravaOd('kig2'))[0];
+over(zp?.stav === 'novy' && zp.konverzace.length === 2, 'automatická odpověď zprávu nevyřídí', zp);
+svet.konv.ig[0].zpravy.push(zpr(MY_IG, 'Ahoj, jsme tu.', 0));
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'Ahoj!', videl: zp.externi_id });
+over(r.d.jinde && r.d.text === 'Ahoj, jsme tu.' && !volani.some((v) => v.metoda === 'POST') && (await zpravaOd('kig2'))[0].stav === 'jinde', 'někdo už odpověděl přímo v Instagramu', r);
+
+// 24 hodin: appka to ví předem, a když to řekne až Meta, text zůstane
+pis('ig', 'kig3', 'ridic_x', zpr(clovek('ig', 'ridic_x'), 'Kolik to stojí?', 60 * 25));
+await kontrola();
+zp = (await zpravaOd('kig3'))[0];
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'Zhruba 200 Kč.', videl: zp.externi_id });
+over(r.status === 409 && r.d.message.includes('24 hodin') && !volani.some((v) => v.metoda === 'POST'), 'po 24 hodinách to Meta z appky nepustí', r);
+pis('ig', 'kig4', 'ridic_w', 'Kde vás najdu?');
+await kontrola();
+zp = (await zpravaOd('kig4'))[0];
+porucha = (m) => (m === 'POST' ? chybaMety(10, '(#10) This message is sent outside of allowed window.', 400, 2534022) : null);
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'U Dýhárny 1162.', videl: zp.externi_id });
+over(r.d.message.includes('24 hodin') && (await zpravaOd('kig4'))[0].stav === 'novy' && (await zpravaOd('kig4'))[0].navrh === 'U Dýhárny 1162.', 'Meta odmítla: text zůstane rozepsaný', r);
+porucha = (m) => { if (m !== 'POST') return null; svet.konv.ig.find((k) => k.id === 'kig4').zpravy.push(zpr(MY_IG, 'U Dýhárny 1162.', 0)); return 'timeout'; };
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'U Dýhárny 1162.', videl: zp.externi_id });
+porucha = () => null;
+over(r.status === 504 && (await zpravaOd('kig4'))[0].stav === 'odesila', 'Meta neodpověděla: počká se na ověření', r);
+await kontrola();
+over((await zpravaOd('kig4'))[0].stav === 'odpovezeno', 'kontrola odeslanou zprávu našla');
+r = await posli({ akce: 'odpovedet', id: (await zpravaOd('kig3'))[0].id, text: 'ě'.repeat(600) });
+over(r.status === 400 && r.d.message.includes('Instagramu'), 'zpráva delší, než Instagram vezme');
+over((await posli({ akce: 'odpovedet', id: (await zpravaOd('kig3'))[0].id, text: 'x' }, 'a.ada.b')).status === 403, 'na zprávy odpovídá jen majitel');
+
+// Meta zprávy nevydá, omezí je, nebo nezná některé pole: zbytek běží dál
+porucha = (m, c, q) => (c === 'S/conversations' && q.get('platform') === 'instagram' ? chybaMety(10, '(#10) Application does not have permission instagram_manage_messages') : null);
+r = await kontrola(false);
+n = await napojeni();
+over(r.status === 200 && !n.chyba && n.zpravy.ig.ok === false && n.zpravy.fb.ok && n.zpravy.ig.chyba === 'Tokenu chybí oprávnění instagram_manage_messages.', 'bez oprávnění na zprávy běží zbytek dál a appka řekne proč', n);
+await kontrola();
+over(volani.filter((v) => v.cesta === 'S/conversations').map((v) => v.q.platform).join() === 'messenger', 'co Meta nevydala, zkouší se jen při velké kontrole', volani.map((v) => v.cesta));
+porucha = (m, c) => (c === 'S/conversations' ? new Response(JSON.stringify({ error: { code: 80006, message: 'There have been too many messenger api calls' } }), { status: 400, headers: { 'x-business-use-case-usage': JSON.stringify({ 1: [{ type: 'messenger', call_count: 100, estimated_time_to_regain_access: 40 }] }) } }) : null);
+r = await kontrola(false);
+n = await napojeni();
+over(r.status === 200 && n.brzda_do === null && Math.round((new Date(n.brzda_zprav_do) - Date.now()) / 60e3) === 40, 'limit na zprávy zastaví jen zprávy', n);
+porucha = () => null;
+await kontrola();
+over(!volani.some((v) => v.cesta === 'S/conversations') && volani.length === 3, 'dokud brzda platí, na zprávy se neptá');
+await db.exec('update public.ohlas_napojeni set brzda_zprav_do = null');
+pis('fb', 'kfb2', 'Eva', zpr(clovek('fb', 'Eva'), '', 1, { attachments: { data: [{ image_data: { url: 'https://cdn/x.jpg' } }] } }));
+porucha = (m, c, q) => (c === 'kfb2' && q.get('fields').includes('story') ? chybaMety(100, '(#100) Tried accessing nonexisting field (story)') : null);
+r = await kontrola();
+over(r.d.novych === 1 && (await zpravaOd('kfb2'))[0].text === '(fotka)' && volani.filter((v) => v.cesta === 'kfb2').length === 2, 'když Meta některé pole nezná, vezme aspoň zprávu', { r, z: await zpravaOd('kfb2') });
+pis('fb', 'kfb3', 'Rozbitá', 'x'); pis('fb', 'kfb4', 'Celá', 'Slyšíme se?');
+porucha = (m, c) => (c === 'kfb3' ? chybaMety(100, '(#100) The thread owner has archived or deleted this conversation', 400, 2534001) : null);
+r = await kontrola();
+over(r.d.novych === 1 && (await zpravaOd('kfb4')).length === 1 && !(await zpravaOd('kfb3')).length && (await napojeni()).zpravy.fb.chyba === null, 'jedna rozbitá konverzace ostatní nezdrží', r);
+await kontrola();
+over(!volani.some((v) => v.cesta === 'kfb3'), 'a neptá se na ni pořád dokola');
+pis('fb', 'kfb5', 'Bez textu', 'x');
+porucha = (m, c) => (c === 'kfb5' ? json({ id: 'kfb5', updated_time: cas(2), participants: { data: [] } }) : null);
+await kontrola();
+over((await napojeni()).zpravy.fb.chyba?.includes('ne zprávy v nich'), 'konverzace bez textu: appka řekne proč');
+await kontrola();
+over((await napojeni()).zpravy.fb.chyba?.includes('ne zprávy v nich') && !volani.some((v) => v.cesta === 'kfb5'), 'a upozornění zůstane, dokud nějaká nepřijde');
+porucha = (m, c) => (c === 'S/conversations' ? json({ data: [] }) : null);
+await kontrola(false);
+n = await napojeni();
+over(n.zpravy.ig.ok && n.zpravy.ig.konverzaci === 0 && n.zpravy.ig.chyba.includes('Povolit přístup ke zprávám'), 'žádná konverzace: appka řekne, co zapnout', n.zpravy);
+porucha = () => null;
+await kontrola(false);
+over((await napojeni()).zpravy.ig.chyba === null, 'a když zprávy začnou chodit, upozornění zmizí');
 
 // ---------- něco Meta nedá ----------
 porucha = (m, c) => (c === 'S/ratings' ? chybaMety(10, '(#10) This endpoint requires the pages_read_user_content permission') : c === 'IG/tags' ? json({ error: { code: 2, message: 'temporarily' } }, 500) : null);

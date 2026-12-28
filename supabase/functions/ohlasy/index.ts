@@ -1,4 +1,4 @@
-// Supabase Edge Function „ohlasy“: komentáře, označení, pozvánky ke spolupráci a recenze z Instagramu a Facebooku
+// Supabase Edge Function „ohlasy“: komentáře, soukromé zprávy, označení, pozvánky ke spolupráci a recenze z Instagramu a Facebooku
 // (Více → Instagram a Facebook, Michal 28. 12. 2026). Čte je přes oficiální rozhraní Mety (Graph API), Claude k nim napíše
 // tři návrhy odpovědi a odejde jen to, co majitel v appce schválí.
 //
@@ -11,8 +11,10 @@
 //                                                s Instagramem, vrátí { vyber: [{ id, jmeno, ig }] } a appka pošle i stranka
 // POST { akce: 'claude', klic }                → ověří a uloží klíč ke Claude (klic: null ho smaže)
 // POST { akce: 'stahni' }                      → zkontroluje teď
-// POST { akce: 'odpovedet', id, text, presto? } → odpověď na komentář (nebo pod příspěvek, kde nás autor zmínil v popisku);
-//                                                když tam mezitím naše odpověď už je, neodejde a vrátí { jinde: true, text }
+// POST { akce: 'odpovedet', id, text, presto?, videl? } → odpověď na komentář (nebo pod příspěvek, kde nás autor zmínil
+//                                                v popisku) nebo na soukromou zprávu; když tam mezitím naše odpověď už je,
+//                                                neodejde a vrátí { jinde: true, text }. videl = poslední zpráva, kterou
+//                                                majitel v appce vidí: když od té doby přibyla další, vrátí { pribylo, ohlas }
 // POST { akce: 'pozvanka', id, prijmout }      → přijme nebo odmítne pozvánku ke spolupráci
 // POST { akce: 'navrh', id, text?, prani? }    → tři nové návrhy: z toho, co majitel napsal nebo vybral (text, stačí i kousek),
 //                                                a podle přání („kratší“, „víc vtipu“)
@@ -23,16 +25,22 @@
 // každou patnáctou minutu všechno. Komentáře se čtou jen u příspěvků, kde se změnil jejich počet (a jednou denně u těch
 // z posledních 30 dní). Oznámení odejde hned, návrh se dopisuje na pozadí. Když se Meta blíží k limitu, funkce přibrzdí.
 // Webhooky Mety se nepoužívají: komentáře by přes ně šly až po schválení aplikace (Advanced Access).
-// Komentáře pod placenou reklamou a zmínky ve Stories Meta touhle cestou neposílá.
+// Komentáře pod placenou reklamou Meta touhle cestou neposílá.
+//
+// Soukromé zprávy (Michal: „Proc nejdou zpravy co nam napisou?“): dva dotazy navíc, seznam konverzací na Instagramu
+// a v Messengeru, a zprávy jen tam, kde něco přibylo. Odpověď z appky pustí Meta 24 hodin od poslední zprávy. Zmínka ve Story
+// chodí taky jako zpráva. Jestli Meta zprávy nevydá (vypnutý přístup v Instagramu, chce aplikaci schválit), stahuje se zbytek
+// dál a appka to řekne v Nastavení. Zprávy mají u Mety vlastní limit dotazů, proto i vlastní brzdu.
 //
 // Návrhy (ke každému vždy tři) píše vždy nejnovější Claude Opus s úsilím Extra (Michal: „At to dela vzdy nejnovejsi opus na extra pod timto uctem“)
 // z kreditu na API, který je v ceně plánu Max. Jeho hlas a pravidla jsou v specialista.ts. Bez klíče appka funguje dál, jen bez
-// návrhů. Claude dostane jen text ohlasu, ne kdo ho napsal, a nemá žádné nástroje: umí jen vrátit text.
+// návrhů. Claude dostane jen text ohlasu (u zprávy posledních pár zpráv) a co k němu napsal majitel, ne kdo to píše, a nemá
+// žádné nástroje: umí jen vrátit text.
 // verify_jwt vypnuté – přihlášení i klíč plánovače ověřuje funkce sama (jako fio).
 
 import {
-  casMety, chybaMety, komentareFb, komentareIg, kontrolaKomentaru, OPRAVNENI, oznaceniFb, oznaceniIg, pozvankyIg, pripravOdpoved, recenzeFb,
-  vytizeniMety, type DruhChyby, type Ohlas,
+  casMety, chybaMety, komentareFb, komentareIg, kontrolaKomentaru, konverzaceMety, OKNO_MS, OPRAVNENI, oznaceniFb, oznaceniIg, PO_OKNU, pozvankyIg,
+  pripravOdpoved, pripravZpravu, recenzeFb, vytizeniMety, type DruhChyby, type Konverzace, type Ohlas,
 } from './meta.ts';
 import { chybaClaude, POKYNY, TVAR, usiliPokusu, vyberOpus, zadaniNavrhu, zpracujNavrh, type DruhChybyClaude, type Navrhy } from './specialista.ts';
 
@@ -42,7 +50,7 @@ const GRAF = 'https://graph.facebook.com/v26.0';
 const CLAUDE = 'https://api.anthropic.com/v1';
 const CEKAT_MS = 20_000;
 const NAJEDNOU = 5;              // kolik dotazů na Metu běží souběžně
-const VZORU = 12;                // z kolika posledních odeslaných odpovědí se Claude učí styl
+const VZORU = 30;                // z kolika posledních odeslaných odpovědí se vybírá, na čem se Claude učí styl
 const MEZI_STAZENIMI_MS = 20_000;
 const PSANI_MS = 110_000;        // jak dlouho smí Claude psát (Supabase funkci po 150 s ukončí)
 const PRIBRZDIT_OD = 80;         // procent limitu Mety, od kdy se na čtvrt hodiny přestane ptát každou minutu
@@ -171,6 +179,72 @@ async function oTokenu(token: string): Promise<{ token_do: string | null; chybi:
   }
 }
 
+// ---------- Soukromé zprávy ----------
+const DEN_MS = 24 * 3600_000;
+const POLE_ZPRAV = ['id,created_time,from,to,message,is_unsupported,attachments,story,shares{type}', 'id,created_time,from,to,message'];
+const poleZprav = { ig: 0, fb: 0 };   // když Meta některé pole u téhle sítě nezná, stačí samotný text
+/** Jedna konverzace s posledními zprávami (Meta jich vydá nejvýš 20). */
+async function nactiKonverzaci(strankaToken: string, sit: 'ig' | 'fb', id: string, my: { id: string | null; ucet: string }): Promise<Konverzace | null> {
+  for (;;) {
+    try {
+      return konverzaceMety(await meta(strankaToken, id, { fields: `id,updated_time,participants,messages.limit(20){${POLE_ZPRAV[poleZprav[sit]]}}` }), sit, my);
+    } catch (e) {
+      if (!(e instanceof ChybaOhlasu) || e.druh !== 'jina' || poleZprav[sit] >= POLE_ZPRAV.length - 1) throw e;
+      poleZprav[sit] += 1;
+    }
+  }
+}
+const NEVYDALA = {
+  ig: 'Meta neposlala žádnou. Zapni v aplikaci Instagram Nastavení → Zprávy a odpovědi na příběhy → Propojené nástroje → Povolit přístup ke zprávám. Když to nepomůže, chce Meta aplikaci nejdřív schválit.',
+  fb: 'Meta neposlala žádnou. Jestli tam nějaké jsou, chce aplikaci nejdřív schválit.',
+};
+const BEZ_TEXTU = 'Meta ukázala konverzace, ale ne zprávy v nich. Nejspíš chce aplikaci nejdřív schválit.';
+/** Nové zprávy z obou sítí. Co nejde, nezastaví zbytek stahování; proč, je ve stavu a appka to ukáže. */
+async function stahniZpravy(n: Zaznam, stranka: Stranka, strankaToken: string, rychle: boolean) {
+  const stav: Record<string, Zaznam> = { ...(n.zpravy || {}) };
+  const konverzace: Konverzace[] = [];
+  if (Date.parse(n.brzda_zprav_do) > Date.now()) return { konverzace, stav, brzda_do: n.brzda_zprav_do as string | null };
+  const zname = new Map(((await rest('ohlas_konverzace?select=sit,konverzace_id,zmeneno&order=zmeneno.desc&limit=1000')) as Zaznam[])
+    .map((k) => [`${k.sit}:${k.konverzace_id}`, Date.parse(k.zmeneno)]));
+  const ostatni = limity;
+  limity = { procent: 0, cekat: 0 };   // zprávy mají u Mety vlastní limit, ať kvůli nim nečekají komentáře
+  let plno = false;
+  for (const sit of (stranka.ig_id ? ['ig', 'fb'] : ['fb']) as ('ig' | 'fb')[]) {
+    if (plno || (rychle && stav[sit]?.ok === false)) continue;   // naposledy je Meta nevydala: znovu se zkouší jen při velké kontrole
+    const my = sit === 'ig' ? { id: stranka.ig_id, ucet: stranka.ig_jmeno || '' } : { id: stranka.id, ucet: '' };
+    try {
+      const vse = await seznam(strankaToken, `${stranka.id}/conversations`, { platform: sit === 'ig' ? 'instagram' : 'messenger', fields: 'id,updated_time', limit: rychle ? 10 : 25 });
+      const zmenene = vse.filter((k) => {
+        const kdy = Date.parse(casMety(k.updated_time) || '');
+        return k.id && kdy > Date.now() - 7 * DEN_MS && zname.get(`${sit}:${k.id}`) !== kdy;
+      });
+      let prazdnych = 0;
+      for (let i = 0; i < zmenene.length; i += 2) {
+        if (i) await new Promise((dal) => { setTimeout(dal, 1000); });   // Meta dovolí dva dotazy na konverzace za vteřinu
+        await Promise.all(zmenene.slice(i, i + 2).map(async (z) => {
+          let k: Konverzace | null = null;
+          try { k = await nactiKonverzaci(strankaToken, sit, String(z.id), my); } catch (e) {
+            if (!(e instanceof ChybaOhlasu) || ['token', 'limit', 'opravneni'].includes(e.druh)) throw e;
+            if (e.druh === 'docasna') return;   // zkusí se příště
+          }
+          if (!k) prazdnych += 1;   // jen si zapamatovat, že se četla, ať se na ni neptá každou minutu
+          konverzace.push(k ?? { sit, konverzace_id: String(z.id), zmeneno: casMety(z.updated_time), komu: null, autor: null, odkaz: null, konverzace: [],
+            externi_id: null, text: null, kdy: null, uzavreno: false, nase_odpoved: null, nase_kdy: null });
+        }));
+      }
+      stav[sit] = { ok: true, konverzaci: vse.length, chyba: !vse.length ? NEVYDALA[sit]
+        : zmenene.length ? (prazdnych === zmenene.length ? BEZ_TEXTU : null) : stav[sit]?.konverzaci ? stav[sit].chyba ?? null : null };
+    } catch (e) {
+      if (!(e instanceof ChybaOhlasu) || e.druh === 'token') throw e;
+      if (e.druh === 'limit') { plno = true; continue; }
+      if (e.druh !== 'docasna') stav[sit] = { ok: false, konverzaci: 0, chyba: e.message };
+    }
+  }
+  const minut = plno ? Math.min(60, Math.max(15, limity.cekat)) : limity.procent >= PRIBRZDIT_OD ? 15 : limity.procent >= 60 ? 5 : 0;
+  limity = ostatni;
+  return { konverzace, stav, brzda_do: minut ? new Date(Date.now() + minut * 60_000).toISOString() : null };
+}
+
 // ---------- Stažení ----------
 /** rychle = jen nové komentáře a označení (každou minutu); vse = první stažení po připojení (i starší příspěvky). */
 async function stahni({ rychle = false, vse = false, chybi = [] as string[] } = {}) {
@@ -205,7 +279,7 @@ async function stahni({ rychle = false, vse = false, chybi = [] as string[] } = 
       varovani.push(`${nazev}: ${e.message}`);
     }
   };
-  const den = 24 * 3600_000;
+  const den = DEN_MS;
   /**
    * Komentáře u příspěvků, kde se změnil počet. Jednou denně i u nových příspěvků beze změny: smazaný a hned nový komentář
    * počet nezmění. Co se nepovede, zůstane na příště (počet se nezapíše).
@@ -291,13 +365,17 @@ async function stahni({ rychle = false, vse = false, chybi = [] as string[] } = 
     polozky.push(...r);
   });
   if (!povedlo) throw posledni || new ChybaOhlasu('Meta nic neposlala. Zkus to za chvíli.');
+  const zpravy = await stahniZpravy(n, stranka, strankaToken, rychle);
+  souhrn.konverzaci_ig = zpravy.stav.ig?.konverzaci ?? 0;
+  souhrn.konverzaci_fb = zpravy.stav.fb?.konverzaci ?? 0;
   if (!ig) varovani.push('Stránka nemá připojený Instagram, stahuje se jen Facebook.');
   if (chybi.length) varovani.push(`Tokenu chybí oprávnění: ${chybi.join(', ')}.`);
 
-  const { novych } = await rpc('ohlasy_uloz', { p: { polozky, prispevky, pozvanky } });
+  let { novych } = await rpc('ohlasy_uloz', { p: { polozky, prispevky, pozvanky } });
+  if (zpravy.konverzace.length) novych += (await rpc('ohlasy_uloz_zpravy', { p: { konverzace: zpravy.konverzace } })).novych;
   await zapisNapojeni({
     ig_id: ig, ig_jmeno: igJmeno || null, fb_jmeno: stranka.jmeno, posledni_uspech: ted(), chyba: null, chyb_v_rade: 0,
-    brzda_do: limity.procent >= PRIBRZDIT_OD ? brzda() : null,
+    brzda_do: limity.procent >= PRIBRZDIT_OD ? brzda() : null, zpravy: zpravy.stav, brzda_zprav_do: zpravy.brzda_do,
     // rychlá kontrola nečte všechno, tak o tom, co chybí, nerozhoduje
     ...(rychle ? {} : { varovani: varovani.length ? [...new Set(varovani)].join('\n').slice(0, 1500) : null }), ...(vse ? { souhrn } : {}),
   });
@@ -336,7 +414,7 @@ async function pripojit(vstup: unknown, vybrana: unknown) {
   await rpc('ohlasy_nastav_tajne', { p_co: 'meta', p_hodnota: token });
   strankaPamet = null;
   await zapisNapojeni({ pripojeno: ted(), fb_id: s.id, fb_jmeno: s.jmeno, ig_id: s.ig_id, ig_jmeno: s.ig_jmeno, token_do,
-    posledni_pokus: ted(), chyba: null, varovani: null, chyb_v_rade: 0, brzda_do: null, chyba_ohlasena: null, souhrn: null });
+    posledni_pokus: ted(), chyba: null, varovani: null, chyb_v_rade: 0, brzda_do: null, brzda_zprav_do: null, zpravy: null, chyba_ohlasena: null, souhrn: null });
   return { ...(await stahniAZapisChybu({ vse: true, chybi })), ig: s.ig_jmeno, fb: s.jmeno };
 }
 async function stahniAZapisChybu(volby: { rychle?: boolean; vse?: boolean; chybi?: string[] } = {}) {
@@ -367,9 +445,37 @@ async function uzOdpovezeno(o: Zaznam, { token, strankaToken, stranka, igJmeno }
     throw e;
   }
 }
-async function odpovedet(ja: string, id: string, vstup: unknown, presto: boolean) {
+/** Soukromá zpráva. Těsně před odesláním se konverzace načte znovu: neodpověděl už někdo a nepřibyla další zpráva? */
+async function odpovedetZpravu(ja: string, puvodni: Zaznam, vstup: unknown, presto: boolean, videl: string) {
+  const t = pripravZpravu(vstup, puvodni.sit);
+  if ('chyba' in t) throw new ChybaOhlasu(t.chyba, 400);
+  if (!puvodni.odpovedet_na) throw new ChybaOhlasu('Tady Meta neřekla, komu odpovědět. Odpověz přímo v Instagramu nebo v Messengeru.', 400);
+  const { strankaToken, stranka, ig, igJmeno } = await tokeny();
+  let o = puvodni;
+  if (o.stav === 'novy') {
+    const k = await nactiKonverzaci(strankaToken, o.sit, o.prispevek_id, o.sit === 'ig' ? { id: ig, ucet: igJmeno } : { id: stranka, ucet: '' })
+      .catch((e) => { if (e instanceof ChybaOhlasu && e.druh !== 'token') return null; throw e; });   // když to nejde zjistit, odesílání to nezastaví
+    if (k) await rpc('ohlasy_uloz_zpravy', { p: { konverzace: [k] } });
+    [o] = await rest(`ohlas?select=*&id=eq.${o.id}`);
+    if (o.stav === 'jinde' && !presto) return { ok: false, jinde: true, text: o.odpoved, kdy: o.vyrizeno };
+    if (o.stav === 'novy' && videl && o.externi_id !== videl) {
+      await rest(`ohlas?id=eq.${o.id}`, 'PATCH', { oznameno: ted() }, 'return=minimal');   // zrovna se na to dívá, telefon už rušit nemusí
+      await naPozadi(navrhniNove());
+      return { ok: false, pribylo: true, ohlas: o };
+    }
+  }
+  if (Date.now() - Date.parse(o.kdy) > OKNO_MS) throw new ChybaOhlasu(PO_OKNU, 409, 'okno');
+  await rpc('ohlasy_zamkni', { p_id: o.id, p_osoba: ja, p_text: t.text });
+  return await odesli(o.id, async () => {
+    const d = await meta(strankaToken, `${stranka}/messages`, { recipient: JSON.stringify({ id: o.odpovedet_na }), message: JSON.stringify({ text: t.text }),
+      ...(o.sit === 'fb' ? { messaging_type: 'RESPONSE' } : {}) }, 'POST');
+    return { stav: 'odpovezeno', odpoved_id: String(d.message_id || '') || null };
+  });
+}
+async function odpovedet(ja: string, id: string, vstup: unknown, presto: boolean, videl: string) {
   const [o] = await rest(`ohlas?select=*&id=eq.${encodeURIComponent(id)}`);
   if (!o) throw new ChybaOhlasu('Tenhle ohlas už tu není.', 404);
+  if (o.druh === 'zprava') return await odpovedetZpravu(ja, o, vstup, presto, videl);
   if (!['komentar', 'oznaceni'].includes(o.druh) || !o.odpovedet_na) {
     throw new ChybaOhlasu('Na tohle Meta z appky odpovědět nedovolí. Odpověz přímo v Instagramu nebo na Facebooku.', 400);
   }
@@ -466,7 +572,7 @@ async function opus(klic: string): Promise<Model[]> {
 }
 /** Poslední odpovědi, které majitel odeslal, i s tím, co navrhl Claude: z rozdílu se učí, jak to majitel chce. */
 const vzoryOdpovedi = () =>
-  rest(`ohlas?select=text,navrhy,odpoved,oslovit&stav=eq.odpovezeno&druh=in.(komentar,oznaceni)&order=vyrizeno.desc&limit=${VZORU}`) as Promise<Zaznam[]>;
+  rest(`ohlas?select=druh,text,navrhy,odpoved,oslovit&stav=eq.odpovezeno&druh=in.(komentar,oznaceni,zprava)&order=vyrizeno.desc&limit=${VZORU}`) as Promise<Zaznam[]>;
 
 async function napisNavrhy(klic: string, o: Zaznam, vzory: Zaznam[]): Promise<Navrhy> {
   let posledni: unknown = null;
@@ -600,7 +706,7 @@ Deno.serve(async (req) => {
       return odpoved(await stahniAZapisChybu({ rychle: ja.role === 'planovac' && telo.rychle === true }));
     }
     if (telo.akce === 'claude') return odpoved(await pripojClaude(telo.klic));
-    if (telo.akce === 'odpovedet') return odpoved(await odpovedet(ja.id, id, telo.text, telo.presto === true));
+    if (telo.akce === 'odpovedet') return odpoved(await odpovedet(ja.id, id, telo.text, telo.presto === true, String(telo.videl ?? '')));
     if (telo.akce === 'pozvanka') return odpoved(await pozvanka(ja.id, id, telo.prijmout === true));
     if (telo.akce === 'navrh') return odpoved(await noveNavrhy(id, telo.text, telo.prani));
     if (telo.akce === 'odpojit') {

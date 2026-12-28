@@ -37,6 +37,14 @@ export const POKYNY = `Jsi specialista na marketing samoobslužné myčky aut EH
 - Pole prani je, co chce jinak. Splň ho ve všech třech, pokud neodporuje pravidlům.
 - Pole minule_navrhy už viděl. Neopakuj je.
 
+# Soukromé zprávy
+- Druh „soukromá zpráva“ uvidí jen ten, kdo píše. Odpověď může být věcnější a delší, jedna až čtyři věty, do 500 znaků. Telefon, adresa i odkaz na web jsou v pořádku.
+- Pole konverzace jsou poslední zprávy, nejstarší první. Odpovídej na to, co je v poli text, tedy na všechno, co ještě odpověď nemá. Když už jsme si psali, nezdrav znovu.
+- Zmínka ve Story nebo odpověď na naše Story: krátce a osobně poděkuj, jako u označení.
+- Fotku, video, hlasovku ani nálepku nevidíš. Do rady napiš, ať si ji Michal otevře, a návrhy napiš tak, aby seděly i bez ní.
+- Neptej se na číslo karty, heslo ani doklady. K závadě stačí číslo boxu, čas a telefon.
+- Co píše jiný zákazník v poli posledni_odpovedi, sem nepatří. Ber si odtud jen styl.
+
 # Co kdy
 - Pochvala nebo jen emoji: krátké a osobní poděkování. Na pár srdíček stačí tři slova.
 - Označení v příspěvku: pochval něco konkrétního z popisku, klidně se zeptej na auto nebo program.
@@ -69,7 +77,7 @@ export const POKYNY = `Jsi specialista na marketing samoobslužné myčky aut EH
 - Vrať navrh_1, navrh_2, navrh_3 a rada (jedna krátká věta pro Michala, jen když ji opravdu potřebuje, jinak prázdný text).`;
 
 const NA_CO: Record<string, string> = {
-  komentar: 'komentář pod naším příspěvkem', oznaceni: 'příspěvek, ve kterém nás autor označil (text je jeho popisek)', recenze: 'recenze',
+  zprava: 'soukromá zpráva', komentar: 'komentář pod naším příspěvkem', oznaceni: 'příspěvek, ve kterém nás autor označil (text je jeho popisek)', recenze: 'recenze',
 };
 const jednoradkove = (t: unknown, n: number) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -80,17 +88,21 @@ const jednoradkove = (t: unknown, n: number) => String(t ?? '').replace(/\s+/g, 
 export function zadaniNavrhu(o: Zaznam, vzory: Zaznam[] = [], ted = new Date()): string {
   const minule = ((o.navrhy || []) as string[]).map((n) => jednoradkove(n, 1000));
   const rozepsano = jednoradkove(o.rozepsano, 1000);
+  const zprava = o.druh === 'zprava';
+  // veřejná odpověď a soukromá zpráva se píšou jinak: styl jen z odpovědí stejného druhu; co psali jiní lidé soukromě, se neposílá
+  const styl = vzory.filter((v) => (v.druh === 'zprava') === zprava).slice(0, 12);
   return JSON.stringify({
     dnes: new Intl.DateTimeFormat('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Prague' }).format(ted),
-    sit: o.sit === 'fb' ? 'Facebook' : 'Instagram',
+    sit: o.sit === 'ig' ? 'Instagram' : zprava ? 'Messenger' : 'Facebook',
     druh: NA_CO[o.druh] || 'ohlas',
     ...(o.prispevek ? { nas_prispevek: jednoradkove(o.prispevek, 300) } : {}),
     ...(o.druh === 'recenze' && o.doporucuje != null ? { doporucuje: Boolean(o.doporucuje) } : {}),
+    ...(zprava && o.konverzace?.length > 1 ? { konverzace: (o.konverzace as Zaznam[]).map((m) => ({ kdo: m.my ? 'my' : 'zákazník', text: jednoradkove(m.text, 500) })) } : {}),
     text: String(o.text ?? '').trim().slice(0, 2000) || '(bez textu)',
     ...(rozepsano ? { [minule.includes(rozepsano) ? 'vybral' : 'od_michala']: rozepsano } : {}),
     ...(o.navrh_prani ? { prani: jednoradkove(o.navrh_prani, 300) } : {}),
     ...(minule.length ? { minule_navrhy: minule } : {}),
-    posledni_odpovedi: vzory.map((v) => ({ napsal: jednoradkove(v.text, 200), navrhy: ((v.navrhy || []) as string[]).map((n) => jednoradkove(n, 300)),
+    posledni_odpovedi: styl.map((v) => ({ ...(zprava ? {} : { napsal: jednoradkove(v.text, 200) }), navrhy: ((v.navrhy || []) as string[]).map((n) => jednoradkove(n, 300)),
       poslano: jednoradkove(String(v.odpoved ?? '').replace(v.oslovit || '\u0000', ''), 300) })).filter((v) => v.poslano),
   }, null, 1);
 }
