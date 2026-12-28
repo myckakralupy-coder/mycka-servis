@@ -53,6 +53,8 @@ jobs:
 
       - name: Návštěvnost z kamer
         run: python scripts/navstevnost.py
+        env:
+          MYCKACAM_STAV: ${{ secrets.MYCKACAM_STAV }}
         continue-on-error: true
 
       - name: Vliv počasí na provoz (jednou denně, když přibude den)

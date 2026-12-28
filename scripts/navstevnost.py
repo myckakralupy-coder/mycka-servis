@@ -6,15 +6,19 @@ proto data připravuje GitHub. Soubor drží historii: dny z MyckaCam (poslední
 U každého dne: aut = příjezdy, hodin = kolik hodin dne mají kamery data (podle hodinové osy posledních 48 h),
 cely = měřeno všech 24 hodin. Den s výpadkem kamer appka v odhadu spotřeby nahradí průměrem.
 
+MyckaCam pouští jen s přístupem: adresa s klíčem je v tajném údaji repozitáře MYCKACAM_STAV. Do kódu nepatří,
+repozitář je veřejný. Bez něj se zkusí obyčejná adresa.
+
     python scripts/navstevnost.py
 """
 import json
+import os
 import sys
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-ZDROJ = 'https://myckacam.nextup.workers.dev/api/stav'
+ZDROJ = os.environ.get('MYCKACAM_STAV', '').strip() or 'https://myckacam.nextup.workers.dev/api/stav'
 KOREN = Path(__file__).resolve().parent.parent
 VYSTUP = KOREN / 'navstevnost.json'
 UA = 'mycka-servis (https://github.com/myckakralupy-coder/mycka-servis)'

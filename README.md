@@ -141,6 +141,7 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   Potřebuje tajný údaj `PANEL_ROBOT` a v appce GitHub token.
 - `scripts/pocasi.py`, `scripts/navstevnost.py`, `scripts/provoz_pocasi.py` + `.github/workflows/data.yml` – každou hodinu
   předpověď ČHMÚ (`pocasi.json`) a auta z kamer (`navstevnost.json`), jednou denně vliv počasí na provoz (`provoz_pocasi.json`).
+  Kamery (MyckaCam) pouští jen s přístupem: adresa s klíčem je v tajném údaji `MYCKACAM_STAV`, do kódu nepatří.
 - `scripts/import_sql.mjs` – jednorázový převod dat z Notionu do SQL (výstup je soukromý, do repozitáře nepatří).
 - `vendor/tesseract` – čtení čísel z fotek panelu přímo v telefonu (Apache 2.0).
 - `js/data.js` – zápisy bez signálu čekají ve frontě telefonu. Výpadek databáze (502, 503, 504, 429…) se bere stejně jako
