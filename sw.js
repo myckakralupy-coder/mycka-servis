@@ -2,7 +2,7 @@
 // Soubory appky: rovnou z telefonu (uložené už při instalaci téhle verze), takže se appka otevře hned i na slabém signálu.
 // Ostatní soubory (počasí, návštěvnost): nejdřív ze sítě (nejvýš 4 s), jinak uložená kopie. Data z Supabase a kamer se tu
 // neukládají (appka si je drží sama a zápisy bez signálu čekají ve frontě v telefonu).
-const VERZE = 'bfea398e9820';
+const VERZE = '196790ab5bdd';
 const CACHE = `mycka-app-${VERZE}`;
 // Soubor → otisk obsahu. Appka se otevírá z téhle kopie, takže se při instalaci ověří každý soubor: kdyby server po
 // nahrání chvíli dával starý soubor k nové verzi, instalace se nepovede, telefon zůstane u staré a zkusí to znovu.
@@ -15,30 +15,30 @@ const SOUBORY = {
   "ikony/voucher-1000.webp": "9cc7c9a5a8d50551",
   "ikony/voucher-500.webp": "106318d95614845d",
   "index.html": "2787a4b76011b787",
-  "js/app.js": "282f64aea06f8644",
+  "js/app.js": "524c34fd2266fbca",
   "js/cislice_sit.js": "7a932c042fd56716",
   "js/cteni.js": "685ead5f33b76d53",
   "js/cteni_kolecek.js": "2212783f65dcd610",
   "js/cteni_meridla.js": "7d5071f50f20e5f8",
   "js/cteni_panelu.js": "9cff9a0d7f90608f",
-  "js/data.js": "e38c70b7331b3e49",
+  "js/data.js": "085bdc23e1bd9db9",
   "js/fotky-fronta.js": "9e4d48048ef046bd",
   "js/fotky-navodu.js": "22e1bb0d4dda6cb7",
   "js/grafy.js": "b4aed4e371040fbc",
   "js/instalace.js": "ed86190fbd282cdc",
   "js/lide.js": "e0838efa82da2aab",
-  "js/logika.js": "0bd25ac78f696420",
+  "js/logika.js": "d88e66c7d63a2158",
   "js/naklady.js": "8cbd850b2cdb597a",
   "js/obrazovky/ai.js": "97ab330a75c5606a",
   "js/obrazovky/chat.js": "de00ead6d7a948d7",
-  "js/obrazovky/dnes.js": "ee7f8026a44c5d3b",
+  "js/obrazovky/dnes.js": "c0dbcbd3a70f2c40",
   "js/obrazovky/dochazka.js": "ab3e4dfffcf08d66",
   "js/obrazovky/dochazka_uprava.js": "0d4a174265470284",
   "js/obrazovky/dochazka_vsichni.js": "0c9434ef6f585168",
   "js/obrazovky/energie.js": "936665a4f951d4cd",
   "js/obrazovky/foto_meridla.js": "f3180c1e71392fc5",
   "js/obrazovky/hlaseni.js": "5deae3c6183adc1a",
-  "js/obrazovky/hledat.js": "f0eb6215579a22dd",
+  "js/obrazovky/hledat.js": "1242acc2ce2ef148",
   "js/obrazovky/kalendar.js": "9e80e692a37ca0c3",
   "js/obrazovky/kontakty.js": "9bf12945fdccb858",
   "js/obrazovky/motohodiny.js": "a09f07ce6723f3aa",
@@ -51,6 +51,7 @@ const SOUBORY = {
   "js/obrazovky/neodeslane.js": "b034fe34d3248f31",
   "js/obrazovky/odecty.js": "2e9fabcabf6c0760",
   "js/obrazovky/odstavky.js": "42551a477cb48e52",
+  "js/obrazovky/ohlasy.js": "a549f018949fb3f3",
   "js/obrazovky/panel.js": "dc76f052a3524e2a",
   "js/obrazovky/pocasi.js": "1575de0f619c530b",
   "js/obrazovky/podnety.js": "3fd7740fd631738d",
@@ -77,9 +78,9 @@ const SOUBORY = {
   "js/obrazovky/trzby_srovnani.js": "e3a0a33f0487bd2c",
   "js/obrazovky/trzby_ucet.js": "c430ef2cd2568bc5",
   "js/obrazovky/upozorneni.js": "e064aaee5c5f06f2",
-  "js/obrazovky/vice.js": "abea7aeb09595dba",
+  "js/obrazovky/vice.js": "8489fcbfa4a9cfcd",
   "js/obrazovky/vyplaty.js": "2af84f98f136deb7",
-  "js/obrazovky/zapisnik.js": "d3a7f04b8928e0d4",
+  "js/obrazovky/zapisnik.js": "79e73c71f2aa9169",
   "js/obrazovky/zarizeni.js": "94aa62cbd706cf00",
   "js/obrazovky/zmeny_dochazky.js": "1040bee1696f3e3b",
   "js/odklady.js": "7cbb04da793d5750",
@@ -91,7 +92,7 @@ const SOUBORY = {
   "js/vychozi.js": "88665b40df86b8fb",
   "js/zima.js": "5e6ace68207311d7",
   "manifest.webmanifest": "1cd07c86c952c07f",
-  "styl.css": "5c6095463571802b"
+  "styl.css": "7a91b401c4bd6581"
 };
 const adresa = (s) => new URL(s, self.registration.scope).href;
 const APPKA = new Set(Object.keys(SOUBORY).map(adresa));

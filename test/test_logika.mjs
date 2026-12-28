@@ -1416,5 +1416,24 @@ over('bez údajů nic', trendTeploty({ t: 1 }), null);
   over('úprava dne: úsek přes půlnoc beze změny zůstane', co([radek({ id: 'n', den, prichod: cas('22:00'), odchod: cas('02:00', '2026-12-11') }, { prichod: '22:00', odchod: '02:00' })]), []);
 }
 
+// ---------- Ohlasy z Instagramu a Facebooku (db/061) ----------
+{
+  const { roztridOhlasy, nazevOhlasu, claudePise, chybaOdpovedi, pocetNavrhu, pocetOhlasu, predChvili, vlastniOdpoved } = await import('../js/logika.js');
+  const o = (id, stav, kdy, navic = {}) => ({ id, sit: 'ig', druh: 'komentar', stav, kdy, ...navic });
+  const r = roztridOhlasy([o('a', 'novy', '2026-12-28T10:00:00Z'), o('b', 'odesila', '2026-12-28T11:00:00Z'), o('s', 'stary', '2026-10-01T10:00:00Z'),
+    o('c', 'odpovezeno', '2026-12-20T10:00:00Z', { vyrizeno: '2026-12-21T10:00:00Z' }), o('d', 'jinde', '2026-12-27T10:00:00Z', { vyrizeno: '2026-12-27T11:00:00Z' })]);
+  over('ohlasy: čekající od nejnovějšího, vyřízené podle vyřízení, staré nikde', [r.cekaji.map((x) => x.id), r.vyrizene.map((x) => x.id)], [['b', 'a'], ['d', 'c']]);
+  over('ohlasy: názvy', [nazevOhlasu({ sit: 'ig', druh: 'komentar' }), nazevOhlasu({ sit: 'fb', druh: 'recenze' }), pocetOhlasu(1), pocetOhlasu(3), pocetOhlasu(5)],
+    ['Komentář na Instagramu', 'Recenze na Facebooku', '1 ohlas', '3 ohlasy', '5 ohlasů']);
+  const ted = Date.parse('2026-12-28T12:00:00Z');
+  const pred = (s) => new Date(ted - s * 1000).toISOString();
+  over('Claude píše: jen chvíli, i když už minulé návrhy jsou', [{ navrh_od: pred(20) }, { navrh_od: pred(20), navrhy: ['x'] }, { navrh_od: pred(400) }, { navrh_od: pred(-3000) }, { navrhy: ['x'] }, {}]
+    .map((x) => claudePise(x, ted)), [true, true, false, false, false, false]);
+  over('vlastní odpověď je všechno kromě beze změny vybraného návrhu', ['', '  ', 'Díky!', ' Díky! ', 'Díky moc!', 'teplá voda'].map((t) => vlastniOdpoved({ navrhy: ['Díky!', 'a', 'b'] }, t)), [false, false, false, false, true, true]);
+  over('počet návrhů', [pocetNavrhu(3), pocetNavrhu(5), vlastniOdpoved({ navrhy: null }, 'x')], ['3 návrhy', '5 návrhů', true]);
+  over('odpověď: prázdná, nedoplněná a moc dlouhá neodejde', ['', ' ', 'Stojí [Doplň] Kč', 'x'.repeat(1001), 'Díky!'].map((x) => Boolean(chybaOdpovedi(x))), [true, true, true, true, false]);
+  over('před chvílí', [pred(20), pred(180), pred(7300), pred(13 * 3600), pred(-60)].map((x) => predChvili(x, ted)), ['právě teď', 'před 3 min', 'před 2 h', null, null]);
+}
+
 console.log(chyb ? `Testy výpočtů: ${ok} v pořádku, ${chyb} chyb.` : `Testy výpočtů: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

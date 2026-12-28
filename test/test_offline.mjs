@@ -647,5 +647,30 @@ signal = true;
   globalThis.fetch = puvodniFetch;
 }
 
+// Ohlasy z Instagramu a Facebooku (db/061): zaměstnanec se na ně ani neptá, databáze je vydá jen majiteli a kopie nezůstane.
+{
+  signal = true;
+  const puvodni = structuredClone(tabulky.osoba);
+  const d5 = vytvorData({ supabaseUrl: 'https://test.supabase.co', supabaseKlic: 'anon' });
+  await d5.obnovit();
+  prijato.length = 0;
+  over('ohlasy: zaměstnanec nedostane nic a databáze se to ani nedozví', [await d5.ohlasy(), await d5.ohlasyCekaji(), d5.majitel, prijato.length], [null, null, false, 0]);
+  tabulky.osoba = [{ ...puvodni[0], role: 'spravce' }];
+  await d5.obnovit();
+  over('ohlasy: správce, který není majitel, taky ne', [await d5.ohlasy(), d5.majitel], [null, false]);
+  tabulky.ohlas_napojeni = [{ id: 1, pripojeno: '2026-12-28T10:00:00Z' }];
+  tabulky.ohlas = [{ id: 'oh1', stav: 'novy', text: 'Tajný komentář', kdy: '2026-12-28T10:00:00Z' }];
+  over('ohlasy: majitel je dostane a menu si ho pamatuje', [(await d5.ohlasy()).seznam.length, d5.majitel], [1, true]);
+  await d5.ohlasyCekaji();
+  over('ohlasy: v telefonu nezůstane kopie', [...uloziste.values()].some((x) => x.includes('Tajný komentář')), false);
+  signal = false;
+  over('ohlasy: bez signálu úvod nespadne', await d5.ohlasyCekaji(), null);
+  signal = true;
+  tabulky.ohlas_napojeni = [];
+  await d5.ohlasyCekaji();
+  over('ohlasy: když přestane být majitelem, menu zmizí', d5.majitel, false);
+  tabulky.osoba = puvodni;
+}
+
 console.log(chyb ? `Testy bez signálu: ${ok} v pořádku, ${chyb} chyb.` : `Testy bez signálu: ${ok} v pořádku, 0 chyb.`);
 if (chyb) process.exitCode = 1;

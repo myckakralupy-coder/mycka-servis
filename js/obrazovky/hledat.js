@@ -23,6 +23,7 @@ const STRANKY = [
   ['/dochazka/upravit', 'Upravit docházku', 'přepsat opravit doplnit chybí odchod příchod ostatní lidi zaměstnanci hodiny zpětně', (c) => c.spravce],
   ['/zapisnik', 'Zápisník / upomínky', 'zápisník úkolníček úkoly poznámky připomínka připomenout upomínka upomínky poznamenat příchod odchod', (c) => !c.nahled],
   ['/prodej', 'Prodej QR a voucherů', 'voucher poukaz vánoční dobití kredit prodat prodal vyúčtování vyúčtovat peníze hotovost', (c) => !c.nahled && prodejZapnuty(c.zaklad?.nastaveni)],
+  ['/ohlasy', 'Instagram a Facebook', 'komentáře odpovědět recenze označení sociální sítě marketing collab', (c) => c.data.majitel],
   ['/podnety', 'Podněty ke zlepšení, nápady', 'podnět nápad připomínka zlepšit návrh stížnost soukromě Michalovi', (c) => !c.nahled],
   ['/kalendar', 'Kalendář', 'směny akce plán servisu', (c) => c.smi('kalendar') && !c.brigada],
   ['/navody', 'Návody', 'jak na to postup fotky', (c) => c.smi('navody') && !c.brigada],

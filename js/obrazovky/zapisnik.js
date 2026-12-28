@@ -7,6 +7,7 @@ import { h, panel, potvrd, toast, prazdne, vyber, tlacitkoOdlozit } from '../ui.
 import { odloz, splatne, zrusOdklad } from '../odklady.js';
 import { hlavicka, obrazovka, pruhUkazky } from './spolecne.js';
 import { nactiPretazeni } from './pretazeni.js';
+import { OHLAS_VYPADEK } from './ohlasy.js';
 import { textPripominky, volbyPripominky, roztridZapisnik, pripominkyKUkazani, klicPripominky, zapisnikNaDnes,
   pripominkyPriPrichodu, pripominkyPriOdchodu, rozdelZapis, slozZapis, formatDatum, formatCas, okamzikVPraze, dnesISO, casPole } from '../logika.js';
 
@@ -372,6 +373,8 @@ export async function obrazovkaZapisnik(ctx) {
     setTimeout(async () => {
       const z = polozky.find((x) => x.id === otevrit);
       if (z) otevriZapis(ctx, z, nactiZnovu);
+      // komentář z Instagramu nebo Facebooku a výpadek stahování (db/061); jinému než majiteli databáze nic nevydá
+      else if (ctx.spravce && (otevrit === OHLAS_VYPADEK || await ctx.data.ohlas(otevrit).catch(() => null))) ctx.prejdi(`/ohlasy?ohlas=${otevrit}`);
       // oznámení o podnětu chodí stejnou cestou jako připomínka ze zápisníku (db/056)
       else if (await ctx.data.podnety().then((p) => p.some((x) => x.id === otevrit)).catch(() => false)) ctx.prejdi(`/podnety?podnet=${otevrit}`);
       // a o přetažení taky (db/058)

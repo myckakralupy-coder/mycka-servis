@@ -19,6 +19,7 @@ import { kartaMimoProvoz, panelVypnuti } from './odstavky.js';
 import { zimaDnes, zimaPodlePocasi } from '../zima.js';
 import { kartaInstalace } from '../instalace.js';
 import { kartaNapaduTymu, kartaPodnetu } from './podnety.js';
+import { kartaOhlasu } from './ohlasy.js';
 import { kartaPretazeniUvod, nactiPretazeni } from './pretazeni.js';
 import { kartaProdeje } from './prodej.js';
 import { kdyBeh, nazevChyby } from './panel.js';
@@ -35,7 +36,7 @@ export async function obrazovkaDnes(ctx) {
   const tym = !ctx.nahled && !ctx.brigada;
   // Výzva k odečtu vodoměru: zatím jen správci (Michal 12. 12.), v Nastavení jde zapnout celému týmu.
   const vodaNaUvodu = ctx.spravce || (tym && ctx.zaklad.nastaveni.vodomer_vyzva === 'tym');
-  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac, vodomer, testyUniku, podnety, prodeje, pretazeni] = await Promise.all([
+  const [dochazka, zapisy, { stavy, odecty }, ukoly, odstavky, denRutiny, zmenyDochazky, zapisnik, chybyPanelu, hlidac, vodomer, testyUniku, podnety, prodeje, pretazeni, ohlasy] = await Promise.all([
     ctx.data.dochazka({ osoba_id: ctx.ja.id, od: pridejDny(ctx.dnes, -1) }),
     ctx.data.rutina(ctx.dnes),
     nactiStavy(ctx),
@@ -57,6 +58,7 @@ export async function obrazovkaDnes(ctx) {
     ctx.nahled ? [] : ctx.data.podnety().catch(() => []),
     ctx.nahled || !prodejZapnuty(ctx.zaklad.nastaveni) ? [] : ctx.data.prodeje().catch(() => []),
     nactiPretazeni(ctx),   // přetažení přes denní strop (Michal 19. 12., db/058)
+    ctx.spravce ? ctx.data.ohlasyCekaji() : null,   // Instagram a Facebook: databáze je vydá jen majiteli (db/061)
   ]);
   const zima = await zimaDnes(ctx, { denZaznam: denRutiny, zapisy });
 
@@ -143,6 +145,7 @@ export async function obrazovkaDnes(ctx) {
       ctx.nahled || ctx.brigada ? null : kartaHlaseni(ctx, ukoly),
       kartaNovychZmen(ctx, zmenyDochazky),
       ctx.nahled ? null : kartaPretazeniUvod(ctx, pretazeni, () => ctx.obnov()),
+      kartaOhlasu(ctx, ohlasy),
       kartaZapisniku(ctx, zapisnik),
       kartaPodnetu(ctx, podnety),
       kartaProdeje(ctx, prodeje),

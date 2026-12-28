@@ -98,8 +98,13 @@ odkazy, skrytí i smazání; nepoužívané fotky se po uložení smažou. Zapis
   dohromady od `pretazeni_od`, víc jen schválené – výpočet `pretazeni_minuty`, přehled `pretazeni_prehled`, důvod
   `pretazeni_duvod`, rozhodnutí `pretazeni_rozhodni`; `dochazka_duvod` píše důvod stejně),
   `059_a5_prohozene_boxy.sql` (A5 má prohozené názvy Boxu 4 a 5: `flotily_z_a5` data srovná podle uložené historie;
-  v ostré databázi je od 18. 12. 2026, po případném puštění 030 pustit znovu)
+  v ostré databázi je od 18. 12. 2026, po případném puštění 030 pustit znovu),
+  `061_ohlasy.sql` (jen přidává: ohlasy z Instagramu a Facebooku `ohlas`, `ohlas_prispevek`, `ohlas_napojeni` jen pro
+  majitele, kontrola každou minutu, oznámení, zámek odesílání; noční záloha `zaloha_data` je vynechává),
+  `062_ohlasy_tri_navrhy.sql` (ke každému ohlasu tři návrhy `ohlas.navrhy`; po případném puštění 061 pustit znovu)
   – 006 a novější doplní změny do běžící databáze.
+- `supabase/functions/ohlasy` – Instagram a Facebook: čte ohlasy z Mety, píše návrhy přes Claude (ke každému tři) a posílá schválené odpovědi
+  (jen majitel, viz Ohlasy z Instagramu a Facebooku). Nasadit s vypnutým ověřením JWT.
 - `supabase/functions/sprava-lidi` – přidání lidí s dočasným heslem a reset hesla (jen správce), žádost o přístup
   (bez přihlášení, z odkazu `…/#/zadost`) a její schválení nebo zamítnutí (jen správce).
 - `supabase/functions/ai` – konektor pro AI (MCP přes HTTP): Grok a Claude do něj vloží odkaz `…/functions/v1/ai/<klíč>`
@@ -515,6 +520,33 @@ stejné podruhé nejde a musí sedět k hodnotě, bez čísla se prodej zapíše
 mění správce v appce (Upravit počty; 19. 12. spočítáno 47 + 44). Náhledy voucherů `ikony/voucher-*.webp` mají
 QR kód zakrytý – repozitář je veřejný, skutečný kód sem nepatří.
 
+## Ohlasy z Instagramu a Facebooku (Michal 28. 12. 2026)
+
+**📸 Instagram a Facebook** (`js/obrazovky/ohlasy.js`, `db/061_ohlasy.sql`, `db/062_ohlasy_tri_navrhy.sql`, funkce `ohlasy`):
+komentáře, označení, pozvánky ke spolupráci (collab) a recenze v jednom seznamu „Čeká na reakci“. Ke každému napíše Claude tři
+návrhy (ten, který by poslal, nejkratší a z jiného konce), odejde jen to, co majitel sám odešle. Pracuje s tím jen majitel
+(`ohlas_napojeni.majitel`): hlídá to databáze (RLS, `ohlasy_jsem_majitel`) i funkce, tabulky `ohlas*` nejdou do noční zálohy
+a v telefonu nezůstává kopie. V ukázce se část zapne jen v jednom prohlížeči: `localStorage.setItem('mycka.ukazka.ohlasy', '1')`.
+
+- **Čtení**: pg_cron volá funkci každou minutu. Rychlá kontrola jsou tři dotazy na Metu (počty komentářů, označení, stránka),
+  každou 15. minutu se čte všechno, od 23 do 6 h stačí po 5 minutách. Když se Meta blíží k limitu, funkce přibrzdí (`brzda_do`).
+- **Odpovídání**: na komentář a pod příspěvek, kde nás autor zmínil v popisku. U pouhého označení na fotce to Meta z appky
+  nedovolí, text se zkopíruje a vloží ručně. Těsně před odesláním se funkce podívá, jestli tam naše odpověď mezitím není.
+- **Oznámení** jdou cestou připomínek ze zápisníku (`zapisnik_pripominka`), hned a i v nočním klidu (jde vypnout v Nastavení).
+- **Odpověď od majitele**: do políčka jde napsat celou odpověď nebo jen kousek („teplá voda, modrá pistole“). ✨ Dopsat z toho udělá
+  tři celé odpovědi, Kratší / Vtipnější / Vážnější / Jiné přepíše vybraný návrh. Rozepsaný text zůstává jen v paměti otevřené appky.
+- **Návrhy** píše vždy nejnovější Claude Opus s úsilím Extra (`output_config.effort: xhigh`, model vybírá `vyberOpus` ze
+  seznamu modelů). Platí je kredit na API, který je v ceně plánu Max (Settings → Billing → API credits), kartu nechce. Hlas,
+  pravidla a fakta o myčce jsou v `specialista.ts`; když se na webu změní ceny nebo programy, upravit je i tam. Claude dostane
+  jen text ohlasu, co k němu napsal majitel, a posledních 12 odeslaných odpovědí (co navrhl a co majitel poslal), ne kdo ohlas
+  napsal, a nemá žádné nástroje. Méně než tři různé návrhy databáze neuloží.
+- **Klíče** vkládá majitel v appce, uloží se do Supabase Vault (`meta_token`, `ohlasy_claude`). Token Mety: aplikace na
+  developers.facebook.com (Publish), systémový uživatel ve firemním nastavení s aplikací, stránkou a Instagramem, token bez
+  konce platnosti s oprávněními business_management, pages_show_list, pages_read_engagement, pages_read_user_content,
+  pages_manage_engagement, instagram_basic, instagram_manage_comments, ads_read.
+
+Funkce se nasazuje bez ověření JWT (přihlášení i klíč plánovače ověřuje sama).
+
 ## Flotily (kdo zaplatil a kdo dluží)
 
 Tržby → Flotily ukazuje firmy z A5 (firma = jméno osoby, auto = příjmení), jejich útratu po měsících a platby z účtu Fio.
@@ -564,7 +596,7 @@ Fio pustí bez odemčení jen 90 dní zpět; starší historie jde stáhnout 10 
 
 Supabase na bezplatném tarifu nezálohuje, proto se zálohuje sama appka (`db/014_zaloha.sql`, funkce `zaloha`).
 Každou noc (pg_cron, 2:17 UTC) a tlačítkem ve Správě → Nastavení → 💾 Záloha dat vezme celou databázi
-(všechny tabulky, účty přihlášení bez hesel, seznam souborů v úložišti) jako jeden soubor
+(všechny tabulky kromě `ohlas*`, účty přihlášení bez hesel, seznam souborů v úložišti) jako jeden soubor
 `mycka-zaloha-RRRR-MM-DD-HHMM.json.gz` a pošle ho:
 
 - na **Google Disk** účtu myckakralupy@gmail.com: skript `google/zaloha.gs.txt` nasazený jako webová aplikace
@@ -621,6 +653,7 @@ Obnova do čisté databáze (třeba nový projekt Supabase):
    `supabase/functions/*` a upravit `config.js`.
 
 Obnovu testuje `test/test_db.mjs`: záloha se nahraje do čisté databáze po migracích a porovná se obsah všech tabulek.
+Ohlasy z Instagramu a Facebooku v záloze nejsou, po vložení tokenu se stáhnou znovu.
 
 Když není Google Disk, je záloha servisu i na serveru webu (posledních 7 nocí):
 `ADMIN_HESLO=… node scripts/stahni_zalohu_z_webu.mjs [složka]` (heslo správy webu; `--seznam` jen vypíše, `--zaloha …`

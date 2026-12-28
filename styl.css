@@ -2153,6 +2153,27 @@ a.karta.mimo-provoz-karta { display: block; text-decoration: none; background: v
 .podnet-pata { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
 .podnet-pata .vedlejsi { margin: 0; }
 .podnety-vyrizene summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+/* Ohlasy z Instagramu a Facebooku (db/061) */
+.ohlasy-dnes { border-left: 4px solid var(--znacka); }
+.ohlas-znak { flex: none; align-self: flex-start; width: 36px; height: 36px; margin-top: 2px; border-radius: 50%; display: grid; place-items: center; font-size: 1.05rem; background: #fdeef6; }
+.ohlas-znak.fb { background: var(--modra-bg); }
+.ohlasy-cekaji .podnet-text, .podnety-vyrizene .podnet-text { font-size: 1.02rem; }
+.ohlas-text { margin: 0 0 8px; padding: 10px 14px; border-radius: 4px 14px 14px 14px; background: var(--bg); font-size: 1.08rem; white-space: pre-line; overflow-wrap: anywhere; }
+.ohlas-pozn { color: var(--text2); font-size: .94rem; margin: 8px 0 12px; }
+.ohlas-kde { margin: 0 0 14px; }
+.ohlas-nadpis { font-weight: 600; margin: 12px 0 6px; }
+.ohlas-detail .pole { margin-bottom: 10px; }
+.ohlas-detail > .tl.zelene { margin-bottom: 14px; }
+.ohlas-navrh { display: block; width: 100%; margin: 0 0 8px; padding: 11px 14px; border: 1.5px solid var(--cara); border-radius: 14px; background: var(--karta);
+  color: var(--text); font: inherit; line-height: 1.4; text-align: left; white-space: pre-line; overflow-wrap: anywhere; cursor: pointer; }
+.ohlas-navrh[aria-pressed="true"] { border-color: var(--zelena); background: var(--zelena-bg); box-shadow: inset 0 0 0 1px var(--zelena); }
+.ohlas-prani { gap: 6px; }
+.ohlas-prani button { min-height: 38px; font-size: .9rem; padding: 6px 11px; }
+.ohlas-prani button[disabled] { opacity: .5; }
+.ohlas-hlava { display: flex; justify-content: space-between; align-items: center; min-height: 34px; margin-bottom: 4px; }
+.ohlas-hlava .label { font-weight: 600; }
+.ohlas-rada { flex-basis: 100%; font-size: .94rem; }
+.ohlas-kod { font-size: .84rem; overflow-wrap: anywhere; user-select: all; }
 .podnety-dnes { border-left: 4px solid var(--modra); }
 .podnety-soukrome { border-left: 4px solid var(--fialova); }
 .podnety-tym .podnet-text { -webkit-line-clamp: 2; }

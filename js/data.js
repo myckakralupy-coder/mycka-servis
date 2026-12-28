@@ -50,6 +50,7 @@ const ZAPISY = ['ulozPanelOdecet', 'smazPanelOdecet', 'ulozRimKalibraci', 'ulozR
   'ulozPlan', 'upravOsobu', 'pridatOsobu', 'resetHesla', 'nahrajFotky', 'schvalitZadost', 'zamitnoutZadost',
   'novyKlicBota', 'vyridBota', 'smazBota', 'ulozZapisnik', 'smazZapisnik', 'zapisnikHotovo', 'zapisnikPrichodVideno', 'zapisnikOdchodVideno',
   'ulozPodnet', 'zmenPodnet', 'smazPodnet', 'podnetVideno', 'ulozProdej', 'zrusProdej', 'vyuctujProdeje',
+  'pripojMetu', 'odpojMetu', 'klicClaude', 'stahniOhlasy', 'odpovedetOhlas', 'vyriditPozvanku', 'navrhOhlasu', 'vyridOhlas', 'ohlasyVNoci',
   'odlozitUkon', 'zrusitOdklad',
   'spustitRobota', 'nastavTokenRobota', 'ulozZalohu', 'smazZalohu', 'vyplataVyplaceno', 'flotilyDruh', 'flotilyPojmenuj', 'kontrolaPanelu', 'intervalKontroly', 'limitDatRobota',
   'hlidacVideno', 'vyzkousetUpozorneni', 'posypVyzvat', 'posypOdlozit', 'aiPristupNovy', 'aiPristupZrusit',
@@ -1064,6 +1065,30 @@ function supabaseData({ url, klic }) {
   d.smazPodnet = (id) => zapis('smazPodnet', { id });
   d.podnetVideno = () => zapis('podnetVideno', {});
 
+  // ---------- Ohlasy z Instagramu a Facebooku (Michal 28. 12., db/061): jen majitel ----------
+  // Nikdo jiný se od databáze nic nedozví (RLS) a appka mu tu část vůbec neukáže. V telefonu proto nezůstává žádná kopie, jen
+  // poznámka, komu databáze ohlasy vydala (ať je položka v menu hned). Bez signálu nejde nic odeslat, fronta by odpověď zdržela.
+  const KLIC_MAJITEL = 'mycka.majitel';
+  Object.defineProperty(d, 'majitel', { get: () => d.ja?.role === 'spravce' && nacti(KLIC_MAJITEL) === ja() });
+  const ctiOhlasy = async (dotaz) => {
+    if (d.ja?.role !== 'spravce') return null;
+    const [[napojeni], seznam] = await bezKopie(() => Promise.all([sb.select('ohlas_napojeni', 'select=*'), sb.select('ohlas', dotaz)]));
+    uloz(KLIC_MAJITEL, napojeni ? ja() : null);
+    return napojeni ? { napojeni, seznam } : null;
+  };
+  d.ohlasy = () => ctiOhlasy('select=*&stav=neq.stary&order=kdy.desc&limit=300');
+  d.ohlasyCekaji = () => ctiOhlasy('select=id,sit,druh,kdy,stav&stav=in.(novy,odesila)&order=kdy.desc&limit=100').catch(() => null);
+  d.ohlas = async (id) => (await sb.select('ohlas', `select=*&id=eq.${id}`))[0] || null;
+  d.pripojMetu = (token, stranka = null) => sb.funkce('ohlasy', { akce: 'pripojit', token, ...(stranka ? { stranka } : {}) });
+  d.odpojMetu = () => sb.funkce('ohlasy', { akce: 'odpojit' });
+  d.klicClaude = (klic) => sb.funkce('ohlasy', { akce: 'claude', klic });
+  d.stahniOhlasy = () => sb.funkce('ohlasy', { akce: 'stahni' });
+  d.odpovedetOhlas = (id, text, { presto = false } = {}) => sb.funkce('ohlasy', { akce: 'odpovedet', id, text, presto });
+  d.vyriditPozvanku = (id, prijmout) => sb.funkce('ohlasy', { akce: 'pozvanka', id, prijmout });
+  d.navrhOhlasu = (id, { text = null, prani = null } = {}) => sb.funkce('ohlasy', { akce: 'navrh', id, text, prani });   // text: co majitel napsal nebo vybral
+  d.vyridOhlas = (id, stav) => sb.rpc('ohlas_vyrid', { p_id: id, p_stav: stav });   // rucne | preskoceno | novy
+  d.ohlasyVNoci = (ano) => sb.rpc('ohlasy_v_noci', { p_ano: Boolean(ano) });
+
   // ---------- Prodej QR a voucherů (Michal 19. 12., db/057): zaměstnanec vidí svoje, správce všechny ----------
   d.prodeje = () => cti(`prodeje.${ja() || 'nikdo'}`, () => sb.select('prodej', 'select=*&order=den.desc,zapsano.desc&limit=1000'));
   d.prodejeZbyva = () => cti('prodejeZbyva', () => sb.rpc('prodeje_zbyva', {}));
@@ -1594,6 +1619,30 @@ function ukazkovePretazeni(st) {
     rozhodnuto_min: null, schvaleno_min: 0, rozhodl: null, rozhodnuto: null }));
 }
 // Ukázkové podněty: nový od zaměstnance, vyřízený s odpovědí, soukromý (vidí ho jen on a správce) a dva od kolegy.
+/** Vymyšlené ohlasy z Instagramu a Facebooku (účty neexistují). */
+function ukazkoveOhlasy() {
+  const pred = (minut) => new Date(Date.now() - minut * 60e3).toISOString();
+  const o = (x) => ({ id: uuid(), sit: 'ig', druh: 'komentar', odpovedet_na: 'x', oslovit: null, autor: null, text: null, prispevek: null, odkaz: 'https://www.instagram.com/ehrle_mycka_kralupy/',
+    doporucuje: null, stav: 'novy', navrhy: null, navrh: null, rada: null, navrh_od: null, odpoved: null, vyridil: null, vyrizeno: null, ...x });
+  return {
+    napojeni: { id: 1, v_noci: true, pripojeno: pred(60 * 24 * 3), ig_jmeno: 'ehrle_mycka_kralupy', fb_jmeno: 'Ehrle myčka Kralupy', posledni_uspech: pred(1), chyba: null, varovani: null, claude_model: 'Claude Opus 5.6', claude_chyba: null },
+    seznam: [
+      o({ autor: '@ukazka_octavia', text: 'Jede u vás teplá voda i v mrazu? Mám kola úplně bílá od soli 😅', prispevek: 'Sůl na podvozku nevidíš. Rez později jo.', kdy: pred(2),
+        navrhy: ['Jede, teplá je ve všech pěti boxech i v mrazu. A na ta kola vem modrou pistoli, ta je přímo na disky 💦', 'Jede, ve všech pěti boxech 💦',
+          'Jede a sůl z toho radost nemá 😄 Co to je za káru?'] }),
+      o({ sit: 'fb', autor: 'Pavel U.', text: 'Vejde se k vám Ducato s nástavbou? Má to 3,2 metru.', prispevek: 'Box 5 je i pro dodávky a kamiony', odkaz: 'https://www.facebook.com/', kdy: pred(38),
+        navrhy: ['Vejde se v pohodě. Zajeď do boxu 5, vjezd má 4,5 metru na výšku a programy stojí stejně jako jinde.', 'Vejde, box 5 má vjezd 4,5 metru 💦',
+          'Do boxu 5 se vejde i kamion, takže Ducato tam bude mít místa dost 😄 Je to obytňák?'] }),
+      o({ druh: 'oznaceni', odpovedet_na: null, autor: '@ukazka_combi', text: 'Nedělní koupel 🫧', kdy: pred(60 * 5),
+        navrhy: ['Tomu říkám správně strávená neděle 🔥 Kolik pěny padlo?', 'Nádhera 😍', 'A teď hlavně ať do pondělí neprší 😄 Dával jsi na konec vosk?'] }),
+      o({ druh: 'pozvanka', odpovedet_na: null, autor: '@ukazka_detailing', text: 'Před a po. Myčka Kralupy a čtyři hodiny práce.', kdy: pred(60 * 26) }),
+      o({ autor: '@ukazka_ucetni', text: 'Super příspěvek! Kdyby vás trápilo účetnictví, ozvěte se nám do zpráv 📊', prispevek: 'Dárkové poukazy', kdy: pred(60 * 30), rada: 'Reklama účetní firmy. Stačí to nechat být.',
+        navrhy: ['Díky, účetnictví máme čisté stejně jako boxy 😄', 'Díky, máme vyřešeno.', 'Nabídku teď nepotřebujeme, ale auto vám umyjeme rádi 💦'] }),
+      o({ autor: '@ukazka_fabie', text: '😍🔥🔥', prispevek: 'Růžová pěna ve všech boxech', kdy: pred(60 * 50), stav: 'odpovezeno', odpoved: 'Růžová ti sluší 😍', vyrizeno: pred(60 * 49) }),
+      o({ autor: '@ukazka_superb', text: 'Kolik stojí vosk?', prispevek: 'Zimní mytí', kdy: pred(60 * 72), stav: 'jinde', odpoved: 'Jako všechno, platíš jen čas.', vyrizeno: pred(60 * 71) }),
+    ],
+  };
+}
 function ukazkovePodnety(osoby) {
   const spravce = osoby.find((o) => o.role === 'spravce')?.id;
   const [zam, kolega] = osoby.filter((o) => o.role === 'zamestnanec').map((o) => o.id);
@@ -2643,6 +2692,41 @@ function ukazkaData(config) {
     for (const p of st.podnety) if (p.osoba_id === kdo() && p.vyrizeno && !p.videl_autor) p.videl_autor = ted();
     ulozit();
   };
+
+  // ---------- Ohlasy z Instagramu a Facebooku (db/061) ----------
+  // V ukázce je běžně nikdo nevidí, stejně jako v ostré appce každý kromě majitele. Zapnou se jen v tomhle prohlížeči:
+  // localStorage.setItem('mycka.ukazka.ohlasy', '1')
+  Object.defineProperty(d, 'majitel', { get: () => { try { return d.ja?.role === 'spravce' && localStorage.getItem('mycka.ukazka.ohlasy') === '1'; } catch { return false; } } });
+  const mujOhlas = (id) => {
+    if (!d.majitel) chyba('Na tohle nemáš oprávnění.');
+    st.ohlasy ??= ukazkoveOhlasy();
+    return st.ohlasy.seznam.find((o) => o.id === id) || (id && chyba('Tenhle ohlas už tu není.'));
+  };
+  const vyridUkazku = (o, zmeny) => { Object.assign(o, { vyridil: kdo(), vyrizeno: ted(), ...zmeny }); ulozit(); return { ok: true, stav: o.stav }; };
+  d.ohlasy = async () => { if (!d.majitel) return null; mujOhlas(); return structuredClone(st.ohlasy); };
+  d.ohlasyCekaji = async () => { const v = await d.ohlasy(); return v && { ...v, seznam: v.seznam.filter((o) => o.stav === 'novy' || o.stav === 'odesila') }; };
+  d.ohlas = async (id) => structuredClone(mujOhlas(id));
+  d.odpovedetOhlas = async (id, text, { presto = false } = {}) => {
+    const o = mujOhlas(id);
+    if (o.uz_odpovezeno && !presto) { vyridUkazku(o, { stav: 'jinde', odpoved: o.uz_odpovezeno, vyridil: null }); return { ok: false, jinde: true, text: o.uz_odpovezeno, kdy: ted() }; }
+    return vyridUkazku(o, { stav: 'odpovezeno', odpoved: String(text).trim() });
+  };
+  d.vyriditPozvanku = async (id, prijmout) => vyridUkazku(mujOhlas(id), { stav: prijmout ? 'prijato' : 'odmitnuto' });
+  d.navrhOhlasu = async (id, { text = '' } = {}) => {
+    const o = mujOhlas(id);
+    await new Promise((dal) => { setTimeout(dal, 1200); });   // ať je vidět, že Claude píše
+    const t = String(text || '').trim();
+    const veta = t && `${t[0].toUpperCase()}${t.slice(1).replace(/[.!]+$/, '')}`;
+    o.navrhy = t && !o.navrhy?.includes(t) ? [`${veta}. Stav se, pěna čeká 🫧`, `${veta} 💦`, `${veta}. A co zrovna jezdíš? 😄`]
+      : ['Díky, to nás těší! Co jsi zrovna myl? 🫧', 'Díky moc 💚', 'Tohle potěší víc než prázdný vysavač 😄'];
+    o.rada = null;
+    ulozit();
+    return { ok: true, navrhy: o.navrhy, rada: null };
+  };
+  d.vyridOhlas = async (id, stav) => vyridUkazku(mujOhlas(id), stav === 'novy' ? { stav, vyridil: null, vyrizeno: null, odpoved: null } : { stav });
+  d.ohlasyVNoci = async (ano) => { mujOhlas(); st.ohlasy.napojeni.v_noci = Boolean(ano); ulozit(); };
+  d.stahniOhlasy = async () => ({ ok: true, novych: 0 });
+  for (const f of ['pripojMetu', 'odpojMetu', 'klicClaude']) d[f] = async () => chyba('V ukázce se k Instagramu, Facebooku ani ke Claude nepřipojuje.');
 
   // ---------- Prodej QR a voucherů (stejná pravidla jako v databázi, db/057) ----------
   st.prodeje ??= ukazkoveProdeje(st.osoby);

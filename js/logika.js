@@ -3144,6 +3144,47 @@ export function podnetyNaUvod(podnety, ja) {
   };
 }
 
+// ---------- Ohlasy z Instagramu a Facebooku (Michal 28. 12., db/061) ----------
+export const DRUHY_OHLASU = { komentar: ['💬', 'Komentář'], oznaceni: ['🏷️', 'Označení'], pozvanka: ['🤝', 'Pozvánka ke spolupráci'], recenze: ['⭐', 'Recenze'] };
+export const SITE_OHLASU = { ig: ['Instagram', 'na Instagramu'], fb: ['Facebook', 'na Facebooku'] };
+/** Vyřízené: štítek a barva. */
+export const STAVY_OHLASU = { odpovezeno: ['✅ Odpovězeno', 'zeleny'], prijato: ['✅ Přijato', 'zeleny'], odmitnuto: ['Odmítnuto', ''], rucne: ['✅ Vyřízeno ručně', 'zeleny'],
+  jinde: ['Odpovězeno mimo appku', 'modry'], preskoceno: ['Necháno být', ''] };
+export const nazevOhlasu = (o) => `${(DRUHY_OHLASU[o.druh] || ['', 'Ohlas'])[1]} ${(SITE_OHLASU[o.sit] || ['', ''])[1]}`.trim();
+export const cekaOhlas = (o) => o.stav === 'novy' || o.stav === 'odesila';
+/** Co čeká na reakci a co je vyřízené, obojí od nejnovějšího. Staré z prvního stažení se neukazují. */
+export function roztridOhlasy(seznam) {
+  const od = (pole) => (a, b) => ((a[pole] || '') < (b[pole] || '') ? 1 : -1);
+  return {
+    cekaji: seznam.filter(cekaOhlas).sort(od('kdy')),
+    vyrizene: seznam.filter((o) => STAVY_OHLASU[o.stav]).sort(od('vyrizeno')),
+  };
+}
+/** Claude zrovna píše návrhy (když to trvá moc dlouho, už se na ně nečeká). */
+export const claudePise = (o, ted = Date.now()) => {
+  const od = ted - Date.parse(o.navrh_od || '');
+  return od > -60e3 && od < 3 * 60e3;
+};
+export const pocetNavrhu = (n) => `${n} ${n >= 2 && n <= 4 ? 'návrhy' : 'návrhů'}`;
+/** Je v políčku něco majitelova, a ne beze změny vybraný návrh? Z toho pak Claude udělá tři celé odpovědi. */
+export const vlastniOdpoved = (o, text) => Boolean(String(text || '').trim()) && !(o.navrhy || []).includes(String(text).trim());
+const DOPLN_OHLAS = '[doplň]';
+export const MAX_OHLAS = 1000;
+/** Proč odpověď ještě nejde odeslat (stejná pravidla hlídá funkce ohlasy), nebo null. */
+export function chybaOdpovedi(text) {
+  const t = String(text || '').trim();
+  if (!t) return 'Napiš odpověď.';
+  if (t.length > MAX_OHLAS) return `Odpověď je moc dlouhá (nejvýš ${MAX_OHLAS} znaků).`;
+  return t.toLowerCase().includes(DOPLN_OHLAS) ? `Doplň místo ${DOPLN_OHLAS} v textu, pak to pošli.` : null;
+}
+export const pocetOhlasu = (n) => `${n} ${n === 1 ? 'ohlas' : n >= 2 && n <= 4 ? 'ohlasy' : 'ohlasů'}`;
+/** „před 3 min“, „před 2 h“, starší ne (volající ukáže datum). */
+export function predChvili(kdy, ted = Date.now()) {
+  const minut = Math.floor((ted - Date.parse(kdy)) / 60e3);
+  if (!(minut >= 0 && minut < 12 * 60)) return null;
+  return minut < 1 ? 'právě teď' : minut < 60 ? `před ${minut} min` : `před ${Math.floor(minut / 60)} h`;
+}
+
 /**
  * Zápisník po skupinách: otevřené úkoly (nejdřív s připomínkou podle času, pak nejnovější), poznámky (nejnovější),
  * hotové úkoly za posledních 30 dní (naposledy odškrtnuté nahoře, nejvýš 50).

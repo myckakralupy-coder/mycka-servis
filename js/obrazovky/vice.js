@@ -11,7 +11,7 @@ import { rezimTady } from '../oznameni.js';
 const litru = (x) => `${String(x).replace('.', ',')} l`;
 
 export async function obrazovkaVice(ctx) {
-  const [nakup, dily, navody, smeny, zadosti, zapisnik, zarizeni, vodomer, podnety, prodeje] = await Promise.all([
+  const [nakup, dily, navody, smeny, zadosti, zapisnik, zarizeni, vodomer, podnety, prodeje, ohlasy] = await Promise.all([
     ctx.data.nakup().catch(() => []), ctx.data.dily().catch(() => []), ctx.data.navody().catch(() => []),
     ctx.data.smeny(ctx.dnes, pridejDny(ctx.dnes, 14)).catch(() => []),
     ctx.spravce ? ctx.data.zadosti().catch(() => []) : [],
@@ -20,6 +20,7 @@ export async function obrazovkaVice(ctx) {
     ctx.brigada ? [] : ctx.data.vodomer().catch(() => []),
     ctx.nahled ? [] : ctx.data.podnety().catch(() => []),
     ctx.nahled || !prodejZapnuty(ctx.zaklad.nastaveni) ? [] : ctx.data.prodeje().catch(() => []),
+    ctx.spravce ? ctx.data.ohlasyCekaji() : null,
   ]);
   const { nove: novePodnety, odpovedi } = podnetyNaUvod(podnety, ctx.ja);
   const vede = poradiNapadu(podnety, ctx.zaklad?.osoby)[0];
@@ -44,7 +45,11 @@ export async function obrazovkaVice(ctx) {
   }).catch(() => {});
 
   // Poslední prvek: oblast (nahlížející vidí jen dlaždice svých oblastí).
+  const ceka = ohlasy?.seznam.length || 0;
   const dlazdice = [
+    // Instagram a Facebook: jen majitel, ostatní ani dlaždici (Michal 28. 12., db/061)
+    ...(ohlasy || ctx.data.majitel ? [['#/ohlasy', '📸', 'Instagram a Facebook', ceka ? `Čeká na reakci: ${ceka}` : ohlasy?.napojeni.pripojeno === null ? 'Ještě připojit' : 'Všechno vyřízené',
+      ceka ? 'cervena' : 'fialova', null]] : []),
     // Zápisník (3. 12.): úkoly a poznámky každého, vidí ho všichni kromě nahlížejících
     ...(ctx.nahled ? [] : [['#/zapisnik', '📝', 'Zápisník / upomínky',
       otevreneUkoly.length ? `${otevreneUkoly.length} ${otevreneUkoly.length === 1 ? 'úkol' : otevreneUkoly.length < 5 ? 'úkoly' : 'úkolů'}`
