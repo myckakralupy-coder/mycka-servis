@@ -81,7 +81,7 @@ const svet = {
       { id: 'k1', text: 'Super pěna!', username: 'ridic_a', timestamp: cas(200), replies: [] },
       { id: 'k2', text: 'Máte otevřeno?', username: 'ridic_b', timestamp: cas(300), replies: [
         { id: 'k2r', text: '@ridic_b pořád', username: JA, timestamp: cas(290) }, { id: 'k3', text: 'A kolik stojí vosk?', username: 'ridic_b', timestamp: cas(100) }] }] },
-    { id: 'p2', caption: 'Léto', permalink: 'https://www.instagram.com/p/p2/', timestamp: cas(60 * 24 * 90), komentare: [{ id: 'k9', text: 'Starý komentář', username: 'ridic_c', timestamp: cas(60 * 24 * 80), replies: [] }] },
+    { id: 'p2', caption: `Léto ${'a'.repeat(113)}🔵 a dál`, permalink: 'https://www.instagram.com/p/p2/', timestamp: cas(60 * 24 * 90), komentare: [{ id: 'k9', text: 'Starý komentář \ud83d', username: 'ridic_c', timestamp: cas(60 * 24 * 80), replies: [] }] },
     { id: 'p3', caption: 'Bez komentářů', permalink: 'https://www.instagram.com/p/p3/', timestamp: cas(9000), komentare: [] }],
   tagy: [{ id: 'm1', caption: 'Čisté jak nové, díky ehrle_mycka_kralupy', username: 'auto_a', permalink: 'https://www.instagram.com/p/m1/', timestamp: cas(500) },
     { id: 'm2', caption: 'Víkend', username: 'auto_b', permalink: 'https://www.instagram.com/p/m2/', timestamp: cas(600) }],
@@ -181,6 +181,8 @@ function claude(url, init) {
 globalThis.fetch = async (adresa, init = {}) => {
   const url = String(adresa);
   if (url.startsWith('https://projekt.test/rest/v1/')) {
+    // skutečná databáze odmítne tělo s půlkou smajlíku i s celým stažením (první ostré stažení 28. 12.)
+    if (/\\ud[89ab][0-9a-f]{2}(?!\\ud[c-f][0-9a-f]{2})|(?<!\\ud[89ab][0-9a-f]{2})\\ud[c-f][0-9a-f]{2}|\\u0000/i.test(init.body || '')) return json({ message: 'Empty or invalid json' }, 400);
     try { return json(await postgrest(url.slice('https://projekt.test/rest/v1/'.length), init.method || 'GET', init.body ? JSON.parse(init.body) : null, init.headers?.Prefer || '')); } catch (e) { return json({ message: e.message }, 400); }
   }
   if (url === 'https://projekt.test/auth/v1/user') {
@@ -471,6 +473,18 @@ over(n.zpravy.ig.ok && n.zpravy.ig.konverzaci === 0 && n.zpravy.ig.chyba.include
 porucha = () => null;
 await kontrola(false);
 over((await napojeni()).zpravy.ig.chyba === null, 'a když zprávy začnou chodit, upozornění zmizí');
+// novější aplikace u Mety: stránka zprávy z Instagramu nevydá, účet tokenem systémového uživatele ano
+pis('ig', 'kig8', 'ridic_p', 'Jede vysavač?');
+porucha = (m, c, q) => (c === 'S/conversations' && q.get('platform') === 'instagram' ? json({ data: [] })
+  : c === 'IG/conversations' ? json({ data: svet.konv.ig.map((k) => ({ id: k.id, updated_time: zmenena(k) })) }) : c === 'IG/messages' ? json({ message_id: 'mp1' }) : null);
+await kontrola();
+zp = (await zpravaOd('kig8'))[0];
+over(zp?.text === 'Jede vysavač?' && (await napojeni()).zpravy.ig.primo && volani.find((v) => v.cesta === 'kig8').token === 'systemovy', 'zprávy z Instagramu přímo od účtu', { zp, volani: volani.map((v) => `${v.token} ${v.cesta}`) });
+r = await posli({ akce: 'odpovedet', id: zp.id, text: 'Jede, nonstop.', videl: zp.externi_id });
+over(r.d.stav === 'odpovezeno' && volani.map((v) => `${v.token} ${v.metoda} ${v.cesta}`).join() === 'systemovy GET kig8,systemovy POST IG/messages', 'a stejnou cestou jde i odpověď', { r, v: volani.map((v) => `${v.token} ${v.metoda} ${v.cesta}`) });
+porucha = () => null;
+await kontrola(false);
+over(!(await napojeni()).zpravy.ig.primo, 'když je zase vydává stránka, jde se přes ni');
 
 // ---------- něco Meta nedá ----------
 porucha = (m, c) => (c === 'S/ratings' ? chybaMety(10, '(#10) This endpoint requires the pages_read_user_content permission') : c === 'IG/tags' ? json({ error: { code: 2, message: 'temporarily' } }, 500) : null);

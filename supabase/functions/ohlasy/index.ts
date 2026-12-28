@@ -81,7 +81,8 @@ async function rest(cesta: string, metoda = 'GET', telo?: unknown, prefer = 'ret
   const r = await fetch(`${URL_}/rest/v1/${cesta}`, {
     method: metoda,
     headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json', Prefer: prefer },
-    body: telo === undefined ? undefined : JSON.stringify(telo),
+    // půlku smajlíku nebo nulový znak v cizím textu by databáze odmítla i s celým stažením
+    body: telo === undefined ? undefined : JSON.stringify(telo, (_, v) => (typeof v === 'string' ? v.toWellFormed().replaceAll('\u0000', '') : v)),
   });
   const obsah = await r.text();
   const d = obsah ? JSON.parse(obsah) : null;
@@ -195,12 +196,12 @@ async function nactiKonverzaci(strankaToken: string, sit: 'ig' | 'fb', id: strin
   }
 }
 const NEVYDALA = {
-  ig: 'Meta neposlala žádnou. Zapni v aplikaci Instagram Nastavení → Zprávy a odpovědi na příběhy → Propojené nástroje → Povolit přístup ke zprávám. Když to nepomůže, chce Meta aplikaci nejdřív schválit.',
+  ig: 'Meta neposlala žádnou. V Instagramu myčky musí být zapnuté Zprávy a odpovědi na příběhy → Ovládací prvky zpráv → Povolit přístup ke zprávám a přijatá pozvánka v Aplikace a weby → Pozvánky pro testery. Když to nepomůže, chce Meta aplikaci nejdřív schválit.',
   fb: 'Meta neposlala žádnou. Jestli tam nějaké jsou, chce aplikaci nejdřív schválit.',
 };
 const BEZ_TEXTU = 'Meta ukázala konverzace, ale ne zprávy v nich. Nejspíš chce aplikaci nejdřív schválit.';
 /** Nové zprávy z obou sítí. Co nejde, nezastaví zbytek stahování; proč, je ve stavu a appka to ukáže. */
-async function stahniZpravy(n: Zaznam, stranka: Stranka, strankaToken: string, rychle: boolean) {
+async function stahniZpravy(n: Zaznam, stranka: Stranka, token: string, strankaToken: string, rychle: boolean) {
   const stav: Record<string, Zaznam> = { ...(n.zpravy || {}) };
   const konverzace: Konverzace[] = [];
   if (Date.parse(n.brzda_zprav_do) > Date.now()) return { konverzace, stav, brzda_do: n.brzda_zprav_do as string | null };
@@ -213,7 +214,13 @@ async function stahniZpravy(n: Zaznam, stranka: Stranka, strankaToken: string, r
     if (plno || (rychle && stav[sit]?.ok === false)) continue;   // naposledy je Meta nevydala: znovu se zkouší jen při velké kontrole
     const my = sit === 'ig' ? { id: stranka.ig_id, ucet: stranka.ig_jmeno || '' } : { id: stranka.id, ucet: '' };
     try {
-      const vse = await seznam(strankaToken, `${stranka.id}/conversations`, { platform: sit === 'ig' ? 'instagram' : 'messenger', fields: 'id,updated_time', limit: rychle ? 10 : 25 });
+      const dotaz = { platform: sit === 'ig' ? 'instagram' : 'messenger', fields: 'id,updated_time', limit: rychle ? 10 : 25 };
+      let vse = await seznam(strankaToken, `${stranka.id}/conversations`, dotaz);
+      let primo = false;   // novějším aplikacím dává Meta zprávy z Instagramu přímo od účtu, tokenem systémového uživatele (Unified Login)
+      if (sit === 'ig' && !vse.length) {
+        vse = await seznam(token, `${stranka.ig_id}/conversations`, dotaz).catch((e) => { if (e instanceof ChybaOhlasu && !['token', 'limit'].includes(e.druh)) return []; throw e; });
+        primo = vse.length > 0;
+      }
       const zmenene = vse.filter((k) => {
         const kdy = Date.parse(casMety(k.updated_time) || '');
         return k.id && kdy > Date.now() - 7 * DEN_MS && zname.get(`${sit}:${k.id}`) !== kdy;
@@ -223,7 +230,7 @@ async function stahniZpravy(n: Zaznam, stranka: Stranka, strankaToken: string, r
         if (i) await new Promise((dal) => { setTimeout(dal, 1000); });   // Meta dovolí dva dotazy na konverzace za vteřinu
         await Promise.all(zmenene.slice(i, i + 2).map(async (z) => {
           let k: Konverzace | null = null;
-          try { k = await nactiKonverzaci(strankaToken, sit, String(z.id), my); } catch (e) {
+          try { k = await nactiKonverzaci(primo ? token : strankaToken, sit, String(z.id), my); } catch (e) {
             if (!(e instanceof ChybaOhlasu) || ['token', 'limit', 'opravneni'].includes(e.druh)) throw e;
             if (e.druh === 'docasna') return;   // zkusí se příště
           }
@@ -232,7 +239,7 @@ async function stahniZpravy(n: Zaznam, stranka: Stranka, strankaToken: string, r
             externi_id: null, text: null, kdy: null, uzavreno: false, nase_odpoved: null, nase_kdy: null });
         }));
       }
-      stav[sit] = { ok: true, konverzaci: vse.length, chyba: !vse.length ? NEVYDALA[sit]
+      stav[sit] = { ok: true, ...(primo ? { primo } : {}), konverzaci: vse.length, chyba: !vse.length ? NEVYDALA[sit]
         : zmenene.length ? (prazdnych === zmenene.length ? BEZ_TEXTU : null) : stav[sit]?.konverzaci ? stav[sit].chyba ?? null : null };
     } catch (e) {
       if (!(e instanceof ChybaOhlasu) || e.druh === 'token') throw e;
@@ -365,7 +372,7 @@ async function stahni({ rychle = false, vse = false, chybi = [] as string[] } = 
     polozky.push(...r);
   });
   if (!povedlo) throw posledni || new ChybaOhlasu('Meta nic neposlala. Zkus to za chvíli.');
-  const zpravy = await stahniZpravy(n, stranka, strankaToken, rychle);
+  const zpravy = await stahniZpravy(n, stranka, token, strankaToken, rychle);
   souhrn.konverzaci_ig = zpravy.stav.ig?.konverzaci ?? 0;
   souhrn.konverzaci_fb = zpravy.stav.fb?.konverzaci ?? 0;
   if (!ig) varovani.push('Stránka nemá připojený Instagram, stahuje se jen Facebook.');
@@ -450,10 +457,11 @@ async function odpovedetZpravu(ja: string, puvodni: Zaznam, vstup: unknown, pres
   const t = pripravZpravu(vstup, puvodni.sit);
   if ('chyba' in t) throw new ChybaOhlasu(t.chyba, 400);
   if (!puvodni.odpovedet_na) throw new ChybaOhlasu('Tady Meta neřekla, komu odpovědět. Odpověz přímo v Instagramu nebo v Messengeru.', 400);
-  const { strankaToken, stranka, ig, igJmeno } = await tokeny();
+  const { token, strankaToken, stranka, ig, igJmeno, primo } = await tokeny();
+  const [klic, ucet] = puvodni.sit === 'ig' && primo ? [token, ig] : [strankaToken, stranka];
   let o = puvodni;
   if (o.stav === 'novy') {
-    const k = await nactiKonverzaci(strankaToken, o.sit, o.prispevek_id, o.sit === 'ig' ? { id: ig, ucet: igJmeno } : { id: stranka, ucet: '' })
+    const k = await nactiKonverzaci(klic, o.sit, o.prispevek_id, o.sit === 'ig' ? { id: ig, ucet: igJmeno } : { id: stranka, ucet: '' })
       .catch((e) => { if (e instanceof ChybaOhlasu && e.druh !== 'token') return null; throw e; });   // když to nejde zjistit, odesílání to nezastaví
     if (k) await rpc('ohlasy_uloz_zpravy', { p: { konverzace: [k] } });
     [o] = await rest(`ohlas?select=*&id=eq.${o.id}`);
@@ -467,7 +475,7 @@ async function odpovedetZpravu(ja: string, puvodni: Zaznam, vstup: unknown, pres
   if (Date.now() - Date.parse(o.kdy) > OKNO_MS) throw new ChybaOhlasu(PO_OKNU, 409, 'okno');
   await rpc('ohlasy_zamkni', { p_id: o.id, p_osoba: ja, p_text: t.text });
   return await odesli(o.id, async () => {
-    const d = await meta(strankaToken, `${stranka}/messages`, { recipient: JSON.stringify({ id: o.odpovedet_na }), message: JSON.stringify({ text: t.text }),
+    const d = await meta(klic, `${ucet}/messages`, { recipient: JSON.stringify({ id: o.odpovedet_na }), message: JSON.stringify({ text: t.text }),
       ...(o.sit === 'fb' ? { messaging_type: 'RESPONSE' } : {}) }, 'POST');
     return { stav: 'odpovezeno', odpoved_id: String(d.message_id || '') || null };
   });
@@ -514,7 +522,7 @@ async function tokeny() {
   const [n] = await rest('ohlas_napojeni?select=*&id=eq.1');
   if (!token || !n?.pripojeno) throw new ChybaOhlasu('Instagram a Facebook nejsou připojené. Vlož token ve Více → Instagram a Facebook.', 409);
   const s = await nactiStranku(token, n, true);
-  return { token, strankaToken: s.token || token, stranka: s.id, ig: s.ig_id, igJmeno: s.ig_jmeno || '' };
+  return { token, strankaToken: s.token || token, stranka: s.id, ig: s.ig_id, igJmeno: s.ig_jmeno || '', primo: n.zpravy?.ig?.primo === true };
 }
 /**
  * Pošle Metě a zapíše výsledek. Když Meta neodpoví, nechá ohlas zamčený: stahování pak samo zjistí, jestli odpověď odešla

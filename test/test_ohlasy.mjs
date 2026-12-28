@@ -32,6 +32,8 @@ over('odpověď v diskusi jde pod horní komentář a osloví člověka', [ig[1]
 over('komentář bez textu', ig[3].text, '(jen obrázek, nálepka nebo GIF)');
 over('popisek příspěvku zkrácený na jeden řádek', [ig[0].prispevek.length, ig[0].prispevek.startsWith('Zimní mytí aaa'), ig[0].autor], [120, true, '@ridic_a']);
 over('bez komentářů nic', komentareIg(p, undefined, MY), []);
+const smajlik = komentareIg({ id: 'P9', caption: `${'a'.repeat(118)}🔵 konec popisku` }, [{ id: 'K9', text: 'Ahoj', username: 'ridic_e', timestamp: t('14:00') }], MY)[0].prispevek;
+over('zkrácení nerozpůlí smajlík (databáze by odmítla celé stažení)', [smajlik.isWellFormed(), smajlik], [true, `${'a'.repeat(118)}…`]);
 
 // ---------- Facebook ----------
 const fb = komentareFb({ id: 'S_1', message: 'Myjeme i v zimě', permalink_url: 'https://fb/1' }, [

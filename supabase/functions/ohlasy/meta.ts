@@ -16,10 +16,12 @@ type Zaznam = Record<string, any>;
 export const OPRAVNENI = ['pages_show_list', 'pages_read_engagement', 'pages_read_user_content', 'pages_manage_engagement',
   'instagram_basic', 'instagram_manage_comments', 'instagram_manage_messages', 'pages_messaging', 'pages_manage_metadata'];
 
+/** Prvních n znaků, ale nikdy půlka smajlíku: rozpůlený znak databáze odmítne i s celým stažením. */
+export const useknout = (t: string, n: number): string => t.slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
 const zkrat = (t: unknown, n: number): string | null => {
   const s = String(t ?? '').replace(/\s+/g, ' ').trim();
   if (!s) return null;
-  return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
+  return s.length > n ? `${useknout(s, n - 1).trimEnd()}…` : s;
 };
 const text = (t: unknown): string | null => String(t ?? '').trim() || null;
 /** „2026-12-28T13:10:00+0000“ → ISO s dvojtečkou v pásmu (všechny prohlížeče i databáze mu rozumí). */
@@ -136,7 +138,7 @@ export function konverzaceMety(k: Zaznam, sit: 'ig' | 'fb', my: { id: string | n
   const jsme = (kdo: Zaznam | undefined) => String(kdo?.id || '') === String(my.id || '-') || stejne(kdo?.username, my.ucet);
   const clovek = ((k.participants?.data || []) as Zaznam[]).find((x) => !jsme(x));
   const zpravy = ((k.messages?.data || []) as Zaznam[]).filter((m) => m.id && casMety(m.created_time))
-    .map((m) => ({ id: String(m.id), my: jsme(m.from), kdo: m.from as Zaznam, text: textZpravy(m).slice(0, 1000), kdy: casMety(m.created_time)! }))
+    .map((m) => ({ id: String(m.id), my: jsme(m.from), kdo: m.from as Zaznam, text: useknout(textZpravy(m), 1000), kdy: casMety(m.created_time)! }))
     .reverse().sort((a, b) => (a.kdy < b.kdy ? -1 : a.kdy > b.kdy ? 1 : 0));   // Meta je posílá od nejnovější; dvě ve stejné vteřině zůstanou v pořadí
   const jeho = zpravy.filter((z) => !z.my).at(-1);
   if (!k.id || !zpravy.length || !(clovek || jeho)) return null;

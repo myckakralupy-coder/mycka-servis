@@ -4,6 +4,8 @@
 //
 // Hlas vychází z příspěvků na @ehrle_mycka_kralupy za rok 2026: krátké a osobní, barevná pěna, auta zákazníků.
 
+import { useknout } from './meta.ts';
+
 // deno-lint-ignore no-explicit-any
 type Zaznam = Record<string, any>;
 
@@ -79,7 +81,7 @@ export const POKYNY = `Jsi specialista na marketing samoobslužné myčky aut EH
 const NA_CO: Record<string, string> = {
   zprava: 'soukromá zpráva', komentar: 'komentář pod naším příspěvkem', oznaceni: 'příspěvek, ve kterém nás autor označil (text je jeho popisek)', recenze: 'recenze',
 };
-const jednoradkove = (t: unknown, n: number) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const jednoradkove = (t: unknown, n: number) => useknout(String(t ?? '').replace(/\s+/g, ' ').trim(), n);
 
 /**
  * Zadání pro jeden ohlas. Kdo to napsal, se neposílá. vzory: poslední odpovědi, které majitel opravdu odeslal.
@@ -98,7 +100,7 @@ export function zadaniNavrhu(o: Zaznam, vzory: Zaznam[] = [], ted = new Date()):
     ...(o.prispevek ? { nas_prispevek: jednoradkove(o.prispevek, 300) } : {}),
     ...(o.druh === 'recenze' && o.doporucuje != null ? { doporucuje: Boolean(o.doporucuje) } : {}),
     ...(zprava && o.konverzace?.length > 1 ? { konverzace: (o.konverzace as Zaznam[]).map((m) => ({ kdo: m.my ? 'my' : 'zákazník', text: jednoradkove(m.text, 500) })) } : {}),
-    text: String(o.text ?? '').trim().slice(0, 2000) || '(bez textu)',
+    text: useknout(String(o.text ?? '').trim(), 2000) || '(bez textu)',
     ...(rozepsano ? { [minule.includes(rozepsano) ? 'vybral' : 'od_michala']: rozepsano } : {}),
     ...(o.navrh_prani ? { prani: jednoradkove(o.navrh_prani, 300) } : {}),
     ...(minule.length ? { minule_navrhy: minule } : {}),
